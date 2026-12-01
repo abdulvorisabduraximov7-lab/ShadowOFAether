@@ -1,0 +1,187 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'abdulvorisabduraximov7@gmail.com';
+    }
+
+    function isValidUserProgress(data, targetUserId) {
+      return data.uid is string
+        && isValidId(data.uid)
+        && data.uid == targetUserId
+        && data.displayName is string
+        && data.displayName.size() <= 80
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && data.diamonds is int
+        && data.diamonds >= 0
+        && data.diamonds <= 9999999
+        && data.ownedSwords is list
+        && data.ownedSwords.size() <= 120
+        && (data.ownedSwords.size() == 0 || (data.ownedSwords[0] is string && data.ownedSwords[0].size() <= 64))
+        && data.equippedSwordId is string
+        && data.equippedSwordId.size() <= 64
+        && data.levelsCleared is list
+        && data.levelsCleared.size() <= 32
+        && (data.levelsCleared.size() == 0 || data.levelsCleared[0] is int)
+        && data.relicsFound is list
+        && data.relicsFound.size() <= 32
+        && (data.relicsFound.size() == 0 || data.relicsFound[0] is int)
+        && data.highScore is int
+        && data.highScore >= 0
+        && data.highScore <= 99999999
+        && (!('phase2Unlocked' in data) || data.phase2Unlocked is bool)
+        && (!('slainEnemies' in data) || (
+          data.slainEnemies is list
+          && data.slainEnemies.size() <= 80
+          && (data.slainEnemies.size() == 0 || (data.slainEnemies[0] is string && data.slainEnemies[0].size() <= 48))
+        ))
+        && (!('defeatedBosses' in data) || (
+          data.defeatedBosses is list
+          && data.defeatedBosses.size() <= 32
+          && (data.defeatedBosses.size() == 0 || (data.defeatedBosses[0] is string && data.defeatedBosses[0].size() <= 48))
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOwnerGift(data, targetGiftId) {
+      return data.giftId is string
+        && isValidId(data.giftId)
+        && data.giftId == targetGiftId
+        && data.senderUid is string
+        && isValidId(data.senderUid)
+        && data.senderEmail is string
+        && data.senderEmail.size() <= 160
+        && data.recipientUid is string
+        && isValidId(data.recipientUid)
+        && data.recipientEmail is string
+        && data.recipientEmail.size() <= 160
+        && data.recipientName is string
+        && data.recipientName.size() <= 80
+        && data.giftType in ['diamonds', 'sword', 'bundle']
+        && data.diamondsAmount is int
+        && data.diamondsAmount >= 0
+        && data.diamondsAmount <= 9999999
+        && data.swordIds is list
+        && data.swordIds.size() <= 20
+        && (data.swordIds.size() == 0 || (data.swordIds[0] is string && data.swordIds[0].size() <= 64))
+        && data.message is string
+        && data.message.size() <= 160
+        && data.status in ['pending', 'accepted']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      // PII-protected: user can get own doc; verified Owner can get/list players to dispatch gifts
+      allow get: if isVerifiedUser() && isValidId(userId) && (userId == request.auth.uid || isOwner());
+      allow list: if isOwner();
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserProgress(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().keys().hasAll([
+          'uid', 'displayName', 'email', 'diamonds', 'ownedSwords', 'equippedSwordId',
+          'levelsCleared', 'relicsFound', 'highScore', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'uid', 'displayName', 'email', 'diamonds', 'ownedSwords', 'equippedSwordId',
+          'levelsCleared', 'relicsFound', 'highScore', 'phase2Unlocked', 'slainEnemies', 'defeatedBosses',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserProgress(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'diamonds', 'ownedSwords', 'equippedSwordId',
+          'levelsCleared', 'relicsFound', 'highScore', 'phase2Unlocked', 'slainEnemies', 'defeatedBosses',
+          'updatedAt'
+        ])
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    match /owner_gifts/{giftId} {
+      allow get: if isVerifiedUser()
+        && isValidId(giftId)
+        && (isOwner() || existing().recipientUid == request.auth.uid);
+
+      allow list: if isVerifiedUser()
+        && (isOwner() || resource.data.recipientUid == request.auth.uid);
+
+      allow create: if isOwner()
+        && isValidId(giftId)
+        && isValidOwnerGift(incoming(), giftId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().senderEmail.lower() == 'abdulvorisabduraximov7@gmail.com'
+        && incoming().status == 'pending'
+        && exists(/databases/$(database)/documents/users/$(incoming().recipientUid))
+        && incoming().keys().hasAll([
+          'giftId', 'senderUid', 'senderEmail', 'recipientUid', 'recipientEmail',
+          'recipientName', 'giftType', 'diamondsAmount', 'swordIds', 'message',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'giftId', 'senderUid', 'senderEmail', 'recipientUid', 'recipientEmail',
+          'recipientName', 'giftType', 'diamondsAmount', 'swordIds', 'message',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(giftId)
+        && isValidOwnerGift(incoming(), giftId)
+        && existing().status == 'pending'
+        && incoming().status == 'accepted'
+        && (isOwner() || existing().recipientUid == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().giftId == existing().giftId
+        && incoming().senderUid == existing().senderUid
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(giftId)
+        && (isOwner() || (existing().recipientUid == request.auth.uid && existing().status == 'pending'));
+    }
+  }
+}

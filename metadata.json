@@ -1,0 +1,6 @@
+{
+  "name": "Shadow of Aether",
+  "description": "A heroic 8-bit pixel-art 2D action platformer where a young Aether mage jumps, dashes, and casts spells to seal dark portals and save the world.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

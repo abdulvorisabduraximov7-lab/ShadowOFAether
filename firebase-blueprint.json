@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Persistent player progression for Shadow of Aether including diamonds, owned/equipped swords, cleared worlds, and collected relics.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the player."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Player display name shown in header."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Verified account email stored in lowercase for Owner gift lookup."
+        },
+        "diamonds": {
+          "type": "integer",
+          "description": "Total diamond currency owned by the player."
+        },
+        "ownedSwords": {
+          "type": "array",
+          "description": "Unique sword IDs unlocked via Gacha or Owner gifts (max 120)."
+        },
+        "equippedSwordId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Currently equipped sword ID or empty string when unequipped."
+        },
+        "levelsCleared": {
+          "type": "array",
+          "description": "Cleared world indices across Phase 1 & Phase 2 (max 32)."
+        },
+        "relicsFound": {
+          "type": "array",
+          "description": "Found relic world indices across Phase 1 & Phase 2 (max 32)."
+        },
+        "highScore": {
+          "type": "integer",
+          "description": "Highest run score achieved."
+        },
+        "phase2Unlocked": {
+          "type": "boolean",
+          "description": "Whether Phase 2: The Hell has been unlocked by entering the Hell Portal."
+        },
+        "slainEnemies": {
+          "type": "array",
+          "description": "Unique enemy kinds defeated by the player across Phase 1 & Phase 2 (max 80)."
+        },
+        "defeatedBosses": {
+          "type": "array",
+          "description": "Unique boss kinds defeated by the player across Phase 1 & Phase 2 (max 32)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "diamonds",
+        "ownedSwords",
+        "equippedSwordId",
+        "levelsCleared",
+        "relicsFound",
+        "highScore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OwnerGift": {
+      "title": "OwnerGift",
+      "description": "Diamond and sword gift dispatched by the verified game Owner to a specific player account.",
+      "type": "object",
+      "properties": {
+        "giftId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique gift document identifier."
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "senderEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Verified Owner email."
+        },
+        "recipientUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Target player Firebase Auth UID."
+        },
+        "recipientEmail": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Target player email."
+        },
+        "recipientName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Target player display name."
+        },
+        "giftType": {
+          "type": "string",
+          "enum": ["diamonds", "sword", "bundle"],
+          "description": "Type of reward included in this gift."
+        },
+        "diamondsAmount": {
+          "type": "integer",
+          "description": "Number of diamonds granted when accepted."
+        },
+        "swordIds": {
+          "type": "array",
+          "description": "Sword IDs granted when accepted (max 20)."
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional note from the Owner."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted"],
+          "description": "Current claim status of the gift."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "giftId",
+        "senderUid",
+        "senderEmail",
+        "recipientUid",
+        "recipientEmail",
+        "recipientName",
+        "giftType",
+        "diamondsAmount",
+        "swordIds",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProgress"
+      },
+      "description": "Per-user game save storing diamonds, 76-sword armory unlocks, Phase 1 & Phase 2 cleared realms, relics, and Phase 2 Hell unlock status."
+    },
+    "/owner_gifts/{giftId}": {
+      "schema": {
+        "$ref": "#/entities/OwnerGift"
+      },
+      "description": "Owner-dispatched gifts for players to accept or decline in the Owner Gifts menu."
+    }
+  }
+}

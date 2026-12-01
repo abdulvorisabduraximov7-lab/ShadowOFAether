@@ -1,0 +1,4846 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { User } from 'firebase/auth';
+import {
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Compass,
+  Crown,
+  Flame,
+  Gift,
+  Globe,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  RotateCcw,
+  Search,
+  Shield,
+  SlidersHorizontal,
+  Sparkles,
+  Sword,
+  UserCheck,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { AccountModal } from './components/AccountModal';
+import { BestiaryModal } from './components/BestiaryModal';
+import { DiamondShopModal, type DiamondPackage } from './components/DiamondShopModal';
+import {
+  formatCountdownMs,
+  GachaModal,
+  getGachaBannerWindow,
+} from './components/GachaModal';
+import { IntroCinematic } from './components/IntroCinematic';
+import { OwnerGiftsModal } from './components/OwnerGiftsModal';
+import { OwnerPanelModal } from './components/OwnerPanelModal';
+import { Phase2IntroCinematic } from './components/Phase2IntroCinematic';
+import { PixelPortrait } from './components/PixelPortrait';
+import { SpinningDiamondIcon, SwordArt } from './components/SwordArt';
+import { SwordsModal } from './components/SwordsModal';
+import {
+  OWNER_EMAIL,
+  acceptOwnerGift,
+  declineOwnerGift,
+  isOwnerAccount,
+  loadOrInitUserProgress,
+  saveUserProgress,
+  signInWithGoogleAccount,
+  signOutAccount,
+  subscribeAuth,
+  subscribeUserPendingGifts,
+  type OwnerGiftRecord,
+} from './firebase';
+import { audio } from './game/audio';
+import { ShadowOfAetherEngine, WORLD_H, WORLD_W } from './game/engine';
+import {
+  LANGUAGES,
+  TRANSLATIONS,
+  loadSavedLanguage,
+  saveLanguagePreference,
+  type LanguageCode,
+} from './game/i18n';
+import { LEVELS } from './game/levels';
+import {
+  RARITY_META,
+  STARTER_COMMON_SWORD_ID,
+  SWORDS,
+  getRandomCommonSword,
+  getSwordById,
+  rollGachaSword,
+  type SwordDef,
+  type SwordRarity,
+} from './game/swords';
+import type { BossKind, HudSnapshot, SpellId } from './game/types';
+
+const GUEST_BESTIARY_KEY = 'soa_bestiary_guest';
+
+function loadGuestBestiary(): { slainEnemies: string[]; defeatedBosses: string[] } {
+  try {
+    const raw = window.localStorage.getItem(GUEST_BESTIARY_KEY);
+    if (!raw) return { slainEnemies: [], defeatedBosses: [] };
+    const parsed = JSON.parse(raw) as { slainEnemies?: unknown; defeatedBosses?: unknown };
+    return {
+      slainEnemies: Array.isArray(parsed.slainEnemies)
+        ? parsed.slainEnemies.filter((v): v is string => typeof v === 'string')
+        : [],
+      defeatedBosses: Array.isArray(parsed.defeatedBosses)
+        ? parsed.defeatedBosses.filter((v): v is string => typeof v === 'string')
+        : [],
+    };
+  } catch {
+    return { slainEnemies: [], defeatedBosses: [] };
+  }
+}
+
+function saveGuestBestiary(slainEnemies: string[], defeatedBosses: string[]): void {
+  try {
+    window.localStorage.setItem(
+      GUEST_BESTIARY_KEY,
+      JSON.stringify({ slainEnemies, defeatedBosses })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(err: Error) {
+    const tErr = TRANSLATIONS[loadSavedLanguage()];
+    return { hasError: true, message: err?.message || tErr.errorFallback };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Shadow of Aether UI Error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      const tErr = TRANSLATIONS[loadSavedLanguage()];
+      return (
+        <div className="min-h-screen bg-[#060913] text-slate-100 flex items-center justify-center p-6">
+          <div className="max-w-md w-full rounded-xl border border-rose-500/60 bg-[#0e1529] p-6 text-center space-y-4">
+            <h2 className="font-pixel text-base text-rose-400">{tErr.errorTitle}</h2>
+            <p className="text-xs text-slate-300 break-words">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer"
+            >
+              {tErr.reloadPage}
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+interface SpellMeta {
+  id: SpellId;
+  label: string;
+  keyHint: string;
+  cost: number;
+  summary: string;
+}
+
+type BossCrestVariant = 'abyssal' | 'arcane' | 'beast';
+
+function getBossCrestVariant(kind: BossKind, isHellWorld: boolean): BossCrestVariant {
+  if (
+    isHellWorld ||
+    kind === 'malakor' ||
+    kind === 'hell_emperor' ||
+    kind === 'brimstone_warden' ||
+    kind === 'ash_reaper' ||
+    kind === 'crimson_archfiend' ||
+    kind === 'void_serpent_lord' ||
+    kind === 'magma_colossus' ||
+    kind === 'chain_sovereign' ||
+    kind === 'hellforge_titan' ||
+    kind === 'nightmare_ducal' ||
+    kind === 'obsidian_monarch' ||
+    kind === 'inferno_overlord'
+  ) {
+    return 'abyssal';
+  }
+  if (
+    kind === 'timekeeper' ||
+    kind === 'crystal_tyrant' ||
+    kind === 'portal_keeper' ||
+    kind === 'ruins_sentinel' ||
+    kind === 'sandstone_golem'
+  ) {
+    return 'arcane';
+  }
+  return 'beast';
+}
+
+function BossCrest({
+  variant,
+  phase2,
+  isHell,
+}: {
+  variant: BossCrestVariant;
+  phase2: boolean;
+  isHell: boolean;
+}) {
+  const stroke = isHell
+    ? phase2
+      ? '#fb923c'
+      : '#fb7185'
+    : phase2
+    ? '#fbbf24'
+    : '#f43f5e';
+  const fillCore = isHell ? '#dc2626' : phase2 ? '#f59e0b' : '#a855f7';
+
+  if (variant === 'abyssal') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+        <path
+          d="M4 17L2.5 5.5L8 10L12 3.5L16 10L21.5 5.5L20 17H4Z"
+          fill="#1b0912"
+          stroke={stroke}
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        <polygon points="12,8.5 14.5,12.5 12,16 9.5,12.5" fill={fillCore} />
+        <path d="M5.5 19.5H18.5" stroke={stroke} strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (variant === 'arcane') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+        <polygon
+          points="12,2.5 20.5,8 17.5,19.5 6.5,19.5 3.5,8"
+          fill="#0d1326"
+          stroke={stroke}
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        <polygon points="12,6.5 15.5,12 12,16.5 8.5,12" fill={fillCore} />
+        <path d="M7 12H3.8M20.2 12H17" stroke={stroke} strokeWidth="1.3" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+      <path
+        d="M5 6L8.5 11.5L12 4.5L15.5 11.5L19 6L17.5 18.5L12 20.5L6.5 18.5L5 6Z"
+        fill="#140c1f"
+        stroke={stroke}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <polygon points="12,10 14.2,14.5 12,17.2 9.8,14.5" fill={fillCore} />
+    </svg>
+  );
+}
+
+function BossHudBar({
+  boss,
+  isHellWorld,
+  crystalShieldLabel,
+  shieldShatteredLabel,
+}: {
+  boss: NonNullable<HudSnapshot['boss']>;
+  isHellWorld: boolean;
+  crystalShieldLabel: string;
+  shieldShatteredLabel: string;
+}) {
+  const hpRatio = boss.maxHp > 0 ? Math.max(0, Math.min(1, boss.hp / boss.maxHp)) : 0;
+  const hpPctDisplay = Math.ceil(hpRatio * 100);
+  const shieldRatio =
+    boss.maxShieldHp > 0 ? Math.max(0, Math.min(1, boss.shieldHp / boss.maxShieldHp)) : 0;
+  const regenRatio = Math.max(0, Math.min(1, boss.shieldRegenPct / 100));
+
+  const [hpTrailRatio, setHpTrailRatio] = useState(hpRatio);
+  const prevHpRatioRef = useRef(hpRatio);
+
+  useEffect(() => {
+    if (hpRatio > prevHpRatioRef.current) {
+      prevHpRatioRef.current = hpRatio;
+      setHpTrailRatio(hpRatio);
+      return;
+    }
+    prevHpRatioRef.current = hpRatio;
+    const timer = window.setTimeout(() => {
+      setHpTrailRatio(hpRatio);
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [hpRatio]);
+
+  const crestVariant = getBossCrestVariant(boss.kind, isHellWorld);
+  const phase2 = boss.phase === 2;
+
+  const frameClass = isHellWorld
+    ? phase2
+      ? 'bg-[#14040a]/92 border-orange-400/80 shadow-[0_8px_28px_rgba(225,29,72,0.42)]'
+      : 'bg-[#12050b]/90 border-rose-500/75 shadow-[0_6px_22px_rgba(190,18,60,0.34)]'
+    : phase2
+    ? 'bg-[#0c1022]/92 border-amber-400/80 shadow-[0_8px_26px_rgba(245,158,11,0.32)]'
+    : 'bg-[#090e1e]/90 border-rose-500/65 shadow-[0_6px_22px_rgba(168,85,247,0.26)]';
+
+  const hpFillClass = isHellWorld
+    ? phase2
+      ? 'bg-gradient-to-r from-amber-500 via-orange-600 to-rose-700'
+      : 'bg-gradient-to-r from-orange-500 via-rose-600 to-purple-800'
+    : phase2
+    ? 'bg-gradient-to-r from-amber-400 via-rose-500 to-rose-600'
+    : 'bg-gradient-to-r from-fuchsia-500 via-rose-500 to-rose-600';
+
+  const trailFillClass = isHellWorld
+    ? 'bg-amber-300/75'
+    : phase2
+    ? 'bg-amber-200/80'
+    : 'bg-rose-200/75';
+
+  return (
+    <div
+      className={`absolute top-12 left-1/2 -translate-x-1/2 w-[88%] max-w-lg rounded-md px-3.5 py-2 pointer-events-none border backdrop-blur-md transition-colors duration-300 ${frameClass}`}
+    >
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <BossCrest variant={crestVariant} phase2={phase2} isHell={isHellWorld} />
+          <div className="min-w-0 flex items-baseline gap-1.5 truncate">
+            <span
+              className={`font-pixel text-[11px] tracking-wide truncate ${
+                isHellWorld
+                  ? phase2
+                    ? 'text-orange-300'
+                    : 'text-rose-200'
+                  : phase2
+                  ? 'text-amber-300'
+                  : 'text-rose-200'
+              }`}
+            >
+              {boss.name}
+            </span>
+            {boss.title && (
+              <span className="hidden sm:inline text-[11px] text-slate-400 truncate">
+                · {boss.title}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {boss.staggered && (
+            <span className="px-1.5 py-0.5 rounded-sm border border-amber-400/70 bg-amber-500/15 text-[9px] font-bold tracking-wider text-amber-200">
+              STAGGERED
+            </span>
+          )}
+          {boss.immune && (
+            <span className="px-1.5 py-0.5 rounded-sm border border-sky-400/70 bg-sky-500/15 text-[9px] font-bold tracking-wider text-sky-200">
+              IMMUNE
+            </span>
+          )}
+          {phase2 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-sm border text-[9px] font-bold tracking-wider ${
+                isHellWorld
+                  ? 'border-orange-400/75 bg-orange-500/20 text-orange-200'
+                  : 'border-rose-400/75 bg-rose-500/20 text-rose-200'
+              }`}
+            >
+              PHASE II
+            </span>
+          )}
+          <span className="tabular-nums text-[11px] font-semibold text-slate-200 ml-0.5">
+            {boss.hp}/{boss.maxHp}
+            <span className="text-slate-400 ml-1 text-[10px]">({hpPctDisplay}%)</span>
+          </span>
+        </div>
+      </div>
+
+      {/* Main Boss Health Track with Delayed Damage Trail & Phase II 50% Notch */}
+      <div className="relative h-2.5 w-full bg-[#050711] rounded-sm overflow-hidden border border-white/10">
+        <div
+          className={`absolute inset-0 origin-left transition-transform duration-300 ease-out ${trailFillClass}`}
+          style={{ transform: `scaleX(${hpTrailRatio})` }}
+        />
+        <div
+          className={`absolute inset-0 origin-left transition-transform duration-150 ease-out ${hpFillClass}`}
+          style={{ transform: `scaleX(${hpRatio})` }}
+        />
+        {/* Phase II threshold notch at 50% + subtle quarter marks */}
+        <span
+          aria-hidden="true"
+          className="absolute top-0 bottom-0 left-1/4 w-px bg-black/45 pointer-events-none"
+        />
+        <span
+          aria-hidden="true"
+          className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[2px] pointer-events-none ${
+            phase2 ? 'bg-amber-300/75' : 'bg-white/40'
+          }`}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute top-0 bottom-0 left-3/4 w-px bg-black/45 pointer-events-none"
+        />
+      </div>
+
+      {/* Shield / Reform Sub-bar */}
+      {boss.maxShieldHp > 0 && (
+        <div className="mt-1.5">
+          <div
+            className={`flex items-center justify-between text-[10px] mb-0.5 ${
+              boss.shieldHp > 0
+                ? isHellWorld
+                  ? 'text-orange-300'
+                  : 'text-sky-300'
+                : 'text-slate-400'
+            }`}
+          >
+            <span className="font-semibold tracking-wide">
+              {boss.shieldHp > 0
+                ? crystalShieldLabel
+                : boss.shieldRegenPct > 0
+                ? `${shieldShatteredLabel} · ${boss.shieldRegenPct}%`
+                : shieldShatteredLabel}
+            </span>
+            <span className="tabular-nums">
+              {boss.shieldHp > 0
+                ? `${boss.shieldHp}/${boss.maxShieldHp}`
+                : `${boss.shieldRegenPct}%`}
+            </span>
+          </div>
+          <div className="relative h-1.5 w-full bg-[#050711] rounded-sm overflow-hidden border border-white/10">
+            {boss.shieldHp > 0 ? (
+              <div
+                className={`absolute inset-0 origin-left transition-transform duration-150 ease-out ${
+                  isHellWorld
+                    ? 'bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500'
+                    : 'bg-gradient-to-r from-cyan-300 via-sky-400 to-indigo-400'
+                }`}
+                style={{ transform: `scaleX(${shieldRatio})` }}
+              />
+            ) : (
+              <div
+                className={`absolute inset-0 origin-left transition-transform duration-150 ease-linear ${
+                  isHellWorld ? 'bg-orange-500/45' : 'bg-sky-400/45'
+                }`}
+                style={{ transform: `scaleX(${regenRatio})` }}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ShadowOfAetherApp() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<ShadowOfAetherEngine | null>(null);
+
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [showIntro, setShowIntro] = useState(true);
+  const [showPhase2Intro, setShowPhase2Intro] = useState(false);
+  const phase2IntroOriginRef = useRef<'portal' | 'settings'>('portal');
+  const [muted, setMuted] = useState(false);
+  const [showWorldsModal, setShowWorldsModal] = useState(false);
+  const [showBestiaryModal, setShowBestiaryModal] = useState(false);
+  const [showControlsModal, setShowControlsModal] = useState(false);
+  const [language, setLanguage] = useState<LanguageCode>(() => loadSavedLanguage());
+  const [showLanguagePicker, setShowLanguagePicker] = useState(false);
+  const [languageSearch, setLanguageSearch] = useState('');
+  const [showGachaModal, setShowGachaModal] = useState(false);
+  const [showDiamondShopModal, setShowDiamondShopModal] = useState(false);
+  const [showSwordsModal, setShowSwordsModal] = useState(false);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showOwnerGiftsModal, setShowOwnerGiftsModal] = useState(false);
+  const [showOwnerPanelModal, setShowOwnerPanelModal] = useState(false);
+  const [showTouchControls, setShowTouchControls] = useState(false);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [menuIndex, setMenuIndex] = useState(0);
+  const [pauseIndex, setPauseIndex] = useState(0);
+  const [gameOverIndex, setGameOverIndex] = useState(0);
+  const [levelClearIndex, setLevelClearIndex] = useState(0);
+  const [victoryIndex, setVictoryIndex] = useState(0);
+  const [hpHitFlash, setHpHitFlash] = useState(false);
+  const [mpHitFlash, setMpHitFlash] = useState(false);
+  const prevHpRef = useRef<number | null>(null);
+  const prevMpRef = useRef<number | null>(null);
+
+  // Account & Meta Progress (Diamonds, 64 Swords, Cleared Worlds, Relics, Bestiary, Owner Gifts)
+  const [accountMode, setAccountMode] = useState<'prompt' | 'google' | 'guest'>('prompt');
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [diamonds, setDiamonds] = useState(0);
+  const [ownedSwords, setOwnedSwords] = useState<string[]>([]);
+  const [equippedSwordId, setEquippedSwordId] = useState('');
+  const [persistedLevelsCleared, setPersistedLevelsCleared] = useState<number[]>([]);
+  const [persistedRelicsFound, setPersistedRelicsFound] = useState<number[]>([]);
+  const [persistedPhase2Unlocked, setPersistedPhase2Unlocked] = useState(false);
+  const [slainEnemies, setSlainEnemies] = useState<string[]>(() => loadGuestBestiary().slainEnemies);
+  const [defeatedBosses, setDefeatedBosses] = useState<string[]>(() => loadGuestBestiary().defeatedBosses);
+  const [menuPhase, setMenuPhase] = useState<1 | 2>(() => {
+    try {
+      return window.localStorage.getItem('soa_menu_phase') === '2' ? 2 : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const [worldModalPhase, setWorldModalPhase] = useState<1 | 2>(1);
+  const [showHellPhaseModal, setShowHellPhaseModal] = useState(false);
+  const [highScore, setHighScore] = useState(0);
+  const [pendingGifts, setPendingGifts] = useState<OwnerGiftRecord[]>([]);
+  const [busyGiftId, setBusyGiftId] = useState<string | null>(null);
+  const [giftCelebration, setGiftCelebration] = useState<{
+    gift: OwnerGiftRecord;
+    diamondsAdded: number;
+    swordsAdded: SwordDef[];
+  } | null>(null);
+  const [diamondGainBadge, setDiamondGainBadge] = useState<{ amount: number; key: number } | null>(null);
+  const [starterGiftBanner, setStarterGiftBanner] = useState<{ sword: SwordDef; key: number } | null>(null);
+  const [secretRewardModal, setSecretRewardModal] = useState<number | null>(null);
+
+  // Latest-state ref so engine callbacks & async syncs never capture stale state
+  const metaRef = useRef({
+    accountMode,
+    authUser,
+    diamonds,
+    ownedSwords,
+    equippedSwordId,
+    persistedLevelsCleared,
+    persistedRelicsFound,
+    persistedPhase2Unlocked,
+    slainEnemies,
+    defeatedBosses,
+    highScore,
+  });
+  metaRef.current = {
+    accountMode,
+    authUser,
+    diamonds,
+    ownedSwords,
+    equippedSwordId,
+    persistedLevelsCleared,
+    persistedRelicsFound,
+    persistedPhase2Unlocked,
+    slainEnemies,
+    defeatedBosses,
+    highScore,
+  };
+
+  const progressLoadedRef = useRef(false);
+
+  const persistProgress = useCallback(
+    (overrides?: {
+      diamonds?: number;
+      ownedSwords?: string[];
+      equippedSwordId?: string;
+      levelsCleared?: number[];
+      relicsFound?: number[];
+      phase2Unlocked?: boolean;
+      slainEnemies?: string[];
+      defeatedBosses?: string[];
+      highScore?: number;
+    }) => {
+      const m = metaRef.current;
+      if (m.accountMode !== 'google' || !m.authUser || !progressLoadedRef.current) return;
+      void saveUserProgress(m.authUser, {
+        uid: m.authUser.uid,
+        displayName: m.authUser.displayName || 'Aether Knight',
+        diamonds: overrides?.diamonds ?? m.diamonds,
+        ownedSwords: overrides?.ownedSwords ?? m.ownedSwords,
+        equippedSwordId: overrides?.equippedSwordId ?? m.equippedSwordId,
+        levelsCleared: overrides?.levelsCleared ?? m.persistedLevelsCleared,
+        relicsFound: overrides?.relicsFound ?? m.persistedRelicsFound,
+        phase2Unlocked: overrides?.phase2Unlocked ?? m.persistedPhase2Unlocked,
+        slainEnemies: overrides?.slainEnemies ?? m.slainEnemies,
+        defeatedBosses: overrides?.defeatedBosses ?? m.defeatedBosses,
+        highScore: overrides?.highScore ?? m.highScore,
+      }).catch((err) => {
+        console.error('Progress save error:', err);
+      });
+    },
+    []
+  );
+
+  // Initialize Canvas Engine once
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const engine = new ShadowOfAetherEngine(canvas, (snapshot) => {
+      setHud(snapshot);
+    });
+    engineRef.current = engine;
+
+    engine.setRewardCallbacks(
+      (amount) => {
+        if (
+          metaRef.current.accountMode === 'google' &&
+          isOwnerAccount(metaRef.current.authUser)
+        ) {
+          return;
+        }
+        const nextDiamonds = metaRef.current.diamonds + amount;
+        metaRef.current.diamonds = nextDiamonds;
+        setDiamonds(nextDiamonds);
+        setDiamondGainBadge({ amount, key: Date.now() + Math.random() });
+        persistProgress({ diamonds: nextDiamonds });
+      },
+      (bonus) => {
+        const ownerAcc =
+          metaRef.current.accountMode === 'google' &&
+          isOwnerAccount(metaRef.current.authUser);
+        if (!ownerAcc) {
+          const nextDiamonds = metaRef.current.diamonds + bonus;
+          metaRef.current.diamonds = nextDiamonds;
+          setDiamonds(nextDiamonds);
+          persistProgress({ diamonds: nextDiamonds });
+        }
+        setSecretRewardModal(bonus);
+      }
+    );
+
+    engine.setOwnerMode(
+      metaRef.current.accountMode === 'google' &&
+        isOwnerAccount(metaRef.current.authUser)
+    );
+    engine.setOnHellPortalEntered(() => {
+      audio.unlock();
+      metaRef.current.persistedPhase2Unlocked = true;
+      setPersistedPhase2Unlocked(true);
+      setMenuPhase(2);
+      setWorldModalPhase(2);
+      try {
+        window.localStorage.setItem('soa_menu_phase', '2');
+      } catch {
+        // ignore
+      }
+      persistProgress({ phase2Unlocked: true });
+      setShowHellPhaseModal(false);
+      phase2IntroOriginRef.current = 'portal';
+      setShowPhase2Intro(true);
+    });
+    engine.setBestiaryCallbacks(
+      (enemyKind) => {
+        if (!metaRef.current.slainEnemies.includes(enemyKind)) {
+          const next = [...metaRef.current.slainEnemies, enemyKind];
+          metaRef.current.slainEnemies = next;
+          setSlainEnemies(next);
+          if (metaRef.current.accountMode === 'google') {
+            persistProgress({ slainEnemies: next });
+          } else {
+            saveGuestBestiary(next, metaRef.current.defeatedBosses);
+          }
+        }
+      },
+      (bossKind) => {
+        if (!metaRef.current.defeatedBosses.includes(bossKind)) {
+          const next = [...metaRef.current.defeatedBosses, bossKind];
+          metaRef.current.defeatedBosses = next;
+          setDefeatedBosses(next);
+          if (metaRef.current.accountMode === 'google') {
+            persistProgress({ defeatedBosses: next });
+          } else {
+            saveGuestBestiary(metaRef.current.slainEnemies, next);
+          }
+        }
+      }
+    );
+    engine.startLoop();
+    audio.stopMusic();
+
+    return () => {
+      engine.destroy();
+      engineRef.current = null;
+    };
+  }, [persistProgress]);
+
+  // Keep title music silent during cinematic intros, then launch title theme seamlessly in Main Menu
+  useEffect(() => {
+    if (showIntro || showPhase2Intro) {
+      if (showIntro) audio.stopMusic();
+    } else {
+      setMuted(audio.isMuted());
+      audio.playMusic('title');
+    }
+  }, [showIntro, showPhase2Intro]);
+
+  // Track native browser fullscreen state and exit when returning to Title Menu
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsNativeFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    if (hud?.gameState === 'TITLE_MENU' && document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }, [hud?.gameState]);
+
+  // Subscribe to Firebase Auth State
+  useEffect(() => {
+    let activeUserUid: string | null = null;
+
+    const hydrateUserProgress = async (user: User) => {
+      const ownerAcc = isOwnerAccount(user);
+      try {
+        const { progress } = await loadOrInitUserProgress(user);
+        if (activeUserUid !== user.uid) return;
+        progressLoadedRef.current = true;
+        let nextOwned = [...progress.ownedSwords];
+        let nextEquipped = progress.equippedSwordId;
+        let giftedSword: SwordDef | null = null;
+
+        if (ownerAcc) {
+          if (!nextEquipped) {
+            nextEquipped = 'absolution_blade';
+          }
+        } else {
+          // Gift 1 Common sword if player doesn't own any Common sword yet or has empty armory
+          const hasCommon = nextOwned.some((id) => getSwordById(id)?.rarity === 'common');
+          if (nextOwned.length === 0 || !hasCommon) {
+            const starter = getSwordById(STARTER_COMMON_SWORD_ID) ?? getRandomCommonSword();
+            if (!nextOwned.includes(starter.id)) {
+              nextOwned = [...nextOwned, starter.id];
+            }
+            if (!nextEquipped) {
+              nextEquipped = starter.id;
+            }
+            giftedSword = starter;
+          }
+        }
+
+        setDiamonds(progress.diamonds);
+        setOwnedSwords(nextOwned);
+        setEquippedSwordId(nextEquipped);
+        setPersistedLevelsCleared(progress.levelsCleared);
+        setPersistedRelicsFound(progress.relicsFound);
+        setPersistedPhase2Unlocked(Boolean(progress.phase2Unlocked));
+        const loadedSlain = progress.slainEnemies ?? [];
+        const loadedBosses = progress.defeatedBosses ?? [];
+        metaRef.current.slainEnemies = loadedSlain;
+        metaRef.current.defeatedBosses = loadedBosses;
+        setSlainEnemies(loadedSlain);
+        setDefeatedBosses(loadedBosses);
+        setHighScore(progress.highScore);
+        engineRef.current?.setEquippedSword(nextEquipped);
+
+        if (ownerAcc) {
+          const allWorldIds = LEVELS.map((l) => l.id);
+          engineRef.current?.syncMetaProgress(allWorldIds, allWorldIds);
+        } else {
+          engineRef.current?.syncMetaProgress(progress.levelsCleared, progress.relicsFound);
+        }
+
+        if (giftedSword) {
+          setStarterGiftBanner({ sword: giftedSword, key: Date.now() });
+          void saveUserProgress(user, {
+            ...progress,
+            ownedSwords: nextOwned,
+            equippedSwordId: nextEquipped,
+          }).catch((err) => console.error('Starter gift save error:', err));
+        }
+      } catch (err) {
+        console.error('Failed to load user progress:', err);
+      }
+    };
+
+    const unsub = subscribeAuth((user) => {
+      if (user) {
+        activeUserUid = user.uid;
+        progressLoadedRef.current = false;
+        const ownerAcc = isOwnerAccount(user);
+        setAuthUser(user);
+        setAccountMode('google');
+        setShowAccountModal(false);
+        engineRef.current?.setOwnerMode(ownerAcc);
+        void hydrateUserProgress(user);
+      } else {
+        activeUserUid = null;
+        progressLoadedRef.current = false;
+        setAuthUser(null);
+        setPendingGifts([]);
+        setShowOwnerPanelModal(false);
+        if (metaRef.current.accountMode === 'google') {
+          setAccountMode('prompt');
+          setDiamonds(0);
+          setOwnedSwords([]);
+          setEquippedSwordId('');
+          setPersistedLevelsCleared([]);
+          setPersistedRelicsFound([]);
+          setPersistedPhase2Unlocked(false);
+          const guestBestiary = loadGuestBestiary();
+          metaRef.current.slainEnemies = guestBestiary.slainEnemies;
+          metaRef.current.defeatedBosses = guestBestiary.defeatedBosses;
+          setSlainEnemies(guestBestiary.slainEnemies);
+          setDefeatedBosses(guestBestiary.defeatedBosses);
+          setMenuPhase(1);
+          setWorldModalPhase(1);
+          setShowHellPhaseModal(false);
+          setHighScore(0);
+          engineRef.current?.setOwnerMode(false);
+          engineRef.current?.setEquippedSword('');
+          engineRef.current?.syncMetaProgress([], []);
+        }
+      }
+    });
+
+    const handleOnline = () => {
+      const currentUser = metaRef.current.authUser;
+      if (currentUser && !progressLoadedRef.current) {
+        void hydrateUserProgress(currentUser);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      unsub();
+    };
+  }, []);
+
+  // Live subscription to pending Owner Gifts for signed-in Google accounts
+  useEffect(() => {
+    if (accountMode !== 'google' || !authUser || !authUser.emailVerified) {
+      setPendingGifts([]);
+      return;
+    }
+    const unsub = subscribeUserPendingGifts(authUser.uid, (gifts) => {
+      setPendingGifts(gifts);
+    });
+    return () => unsub();
+  }, [accountMode, authUser]);
+
+  // Auto-hide "+X" diamond gain badge & starter gift banner
+  useEffect(() => {
+    if (!diamondGainBadge) return;
+    const t = window.setTimeout(() => setDiamondGainBadge(null), 1300);
+    return () => window.clearTimeout(t);
+  }, [diamondGainBadge]);
+
+  useEffect(() => {
+    if (!starterGiftBanner) return;
+    const t = window.setTimeout(() => setStarterGiftBanner(null), 4200);
+    return () => window.clearTimeout(t);
+  }, [starterGiftBanner]);
+
+  // Sync newly cleared worlds, found relics, and high score to Firestore (Google mode only)
+  useEffect(() => {
+    if (!hud || accountMode !== 'google' || !authUser || !progressLoadedRef.current) return;
+    const mergedLevels = Array.from(new Set([...persistedLevelsCleared, ...hud.levelsCleared]));
+    const mergedRelics = Array.from(new Set([...persistedRelicsFound, ...hud.relicsFound]));
+    const nextHighScore = Math.max(highScore, hud.score);
+
+    const levelsChanged = mergedLevels.length !== persistedLevelsCleared.length;
+    const relicsChanged = mergedRelics.length !== persistedRelicsFound.length;
+    const scoreChanged = nextHighScore !== highScore;
+
+    if (levelsChanged || relicsChanged || scoreChanged) {
+      if (levelsChanged) setPersistedLevelsCleared(mergedLevels);
+      if (relicsChanged) setPersistedRelicsFound(mergedRelics);
+      if (scoreChanged) setHighScore(nextHighScore);
+      persistProgress({
+        levelsCleared: mergedLevels,
+        relicsFound: mergedRelics,
+        highScore: nextHighScore,
+      });
+    }
+  }, [
+    hud?.levelsCleared,
+    hud?.relicsFound,
+    hud?.score,
+    accountMode,
+    authUser,
+    persistedLevelsCleared,
+    persistedRelicsFound,
+    highScore,
+    persistProgress,
+  ]);
+
+  useEffect(() => {
+    if (!hud) return;
+    let hpTimer: number | undefined;
+    let mpTimer: number | undefined;
+    if (prevHpRef.current !== null && hud.hp < prevHpRef.current) {
+      setHpHitFlash(true);
+      hpTimer = window.setTimeout(() => setHpHitFlash(false), 360);
+    }
+    if (prevMpRef.current !== null && hud.mp < prevMpRef.current) {
+      setMpHitFlash(true);
+      mpTimer = window.setTimeout(() => setMpHitFlash(false), 360);
+    }
+    prevHpRef.current = hud.hp;
+    prevMpRef.current = hud.mp;
+    return () => {
+      if (hpTimer) window.clearTimeout(hpTimer);
+      if (mpTimer) window.clearTimeout(mpTimer);
+    };
+  }, [hud?.hp, hud?.mp]);
+
+  const isOwner = accountMode === 'google' && isOwnerAccount(authUser);
+  useEffect(() => {
+    engineRef.current?.setOwnerMode(isOwner);
+  }, [isOwner]);
+  const effectiveOwnedSwords = useMemo(
+    () => (isOwner ? SWORDS.map((s) => s.id) : ownedSwords),
+    [isOwner, ownedSwords]
+  );
+  const effectivePhase2Unlocked = isOwner || persistedPhase2Unlocked;
+  const activeMenuPhase: 1 | 2 = effectivePhase2Unlocked ? menuPhase : 1;
+  const upToLegendarySwords = useMemo(
+    () =>
+      SWORDS.filter((s) =>
+        s.rarity === 'common' ||
+        s.rarity === 'uncommon' ||
+        s.rarity === 'rare' ||
+        s.rarity === 'epic' ||
+        s.rarity === 'legendary'
+      ),
+    []
+  );
+  const ownedUpToLegendaryCount = useMemo(
+    () => upToLegendarySwords.filter((s) => effectiveOwnedSwords.includes(s.id)).length,
+    [upToLegendarySwords, effectiveOwnedSwords]
+  );
+  const ownsAllUpToLegendary = ownedUpToLegendaryCount >= upToLegendarySwords.length;
+  const eqSword = getSwordById(equippedSwordId);
+  const eqRarityMeta = eqSword ? RARITY_META[eqSword.rarity] : null;
+
+  const t = TRANSLATIONS[language];
+  const spells: SpellMeta[] = useMemo(
+    () => [
+      {
+        id: 'astral_cleave',
+        label: t.spellCleaveLabel,
+        keyHint: 'H',
+        cost: 0,
+        summary: t.spellCleaveSummary,
+      },
+      {
+        id: 'sword_wave',
+        label: t.spellWaveLabel,
+        keyHint: 'G',
+        cost: 0,
+        summary: t.spellWaveSummary,
+      },
+      {
+        id: 'void_cataclysm',
+        label: t.spellCataclysmLabel,
+        keyHint: 'K',
+        cost: 32,
+        summary: t.spellCataclysmSummary,
+      },
+    ],
+    [t]
+  );
+  const currentLangMeta = useMemo(
+    () => LANGUAGES.find((l) => l.code === language) ?? LANGUAGES[0],
+    [language]
+  );
+  const filteredLanguages = useMemo(() => {
+    const q = languageSearch.trim().toLowerCase();
+    if (!q) return LANGUAGES;
+    return LANGUAGES.filter(
+      (l) =>
+        l.nativeName.toLowerCase().includes(q) ||
+        l.englishName.toLowerCase().includes(q) ||
+        l.shortTag.toLowerCase().includes(q) ||
+        l.code.toLowerCase().includes(q)
+    );
+  }, [languageSearch]);
+
+  useEffect(() => {
+    saveLanguagePreference(language);
+  }, [language]);
+
+  const phase1Swords = useMemo(
+    () => SWORDS.filter((s) => s.rarity !== 'divine' && s.rarity !== 'demon'),
+    []
+  );
+  const visibleSwordPool = effectivePhase2Unlocked ? SWORDS : phase1Swords;
+  const visibleOwnedSwordCount = useMemo(
+    () => visibleSwordPool.filter((s) => effectiveOwnedSwords.includes(s.id)).length,
+    [visibleSwordPool, effectiveOwnedSwords]
+  );
+
+  const menuItems = useMemo(
+    () => [
+      {
+        label: t.play,
+        hint: t.playHint,
+        primary: true,
+        badgeCount: 0,
+        isOwnerAction: false,
+        icon: Play,
+        onClick: () => {
+          setShowWorldsModal(false);
+          setShowControlsModal(false);
+          const el = document.documentElement;
+          if (el && el.requestFullscreen && !document.fullscreenElement) {
+            el.requestFullscreen().catch(() => {});
+          }
+          engineRef.current?.startNewAdventure();
+        },
+      },
+      {
+        label: t.gacha,
+        hint: t.gachaHint,
+        primary: false,
+        badgeCount: 0,
+        isOwnerAction: false,
+        icon: Sparkles,
+        use3DDiamond: true,
+        onClick: () => {
+          audio.unlock();
+          audio.playSfx('ui');
+          setShowGachaModal(true);
+        },
+      },
+      {
+        label: t.swords,
+        hint: eqSword
+          ? `${visibleOwnedSwordCount}/${visibleSwordPool.length} · ${eqSword.name}`
+          : `${visibleOwnedSwordCount}/${visibleSwordPool.length} ${t.armory}`,
+        primary: false,
+        badgeCount: 0,
+        isOwnerAction: false,
+        icon: Sword,
+        onClick: () => {
+          audio.unlock();
+          audio.playSfx('ui');
+          setShowSwordsModal(true);
+        },
+      },
+      {
+        label: t.selectWorld,
+        hint: `${effectivePhase2Unlocked ? LEVELS.length : 11} ${t.realms}`,
+        primary: false,
+        badgeCount: 0,
+        isOwnerAction: false,
+        icon: Compass,
+        onClick: () => {
+          audio.unlock();
+          audio.playSfx('ui');
+          setWorldModalPhase(activeMenuPhase);
+          setShowWorldsModal(true);
+        },
+      },
+      {
+        label: t.bestiary,
+        hint: t.bestiaryHint,
+        primary: false,
+        badgeCount: 0,
+        isOwnerAction: false,
+        icon: BookOpen,
+        onClick: () => {
+          audio.unlock();
+          audio.playSfx('ui');
+          setShowBestiaryModal(true);
+        },
+      },
+      {
+        label: t.settings,
+        hint: t.settingsHint,
+        primary: false,
+        badgeCount: 0,
+        isOwnerAction: false,
+        icon: SlidersHorizontal,
+        onClick: () => {
+          audio.unlock();
+          audio.playSfx('ui');
+          setShowControlsModal(true);
+        },
+      },
+      {
+        label: t.ownerGifts,
+        hint:
+          pendingGifts.length > 0
+            ? `${pendingGifts.length} ${t.ownerGiftsHint}`
+            : t.ownerGiftsHint,
+        primary: false,
+        badgeCount: pendingGifts.length,
+        isOwnerAction: false,
+        icon: Gift,
+        onClick: () => {
+          audio.unlock();
+          audio.playSfx('ui');
+          setShowOwnerGiftsModal(true);
+        },
+      },
+      ...(isOwner
+        ? [
+            {
+              label: t.ownerPanel,
+              hint: t.ownerPanelHint,
+              primary: false,
+              badgeCount: 0,
+              isOwnerAction: true,
+              icon: Crown,
+              onClick: () => {
+                audio.unlock();
+                audio.playSfx('ui');
+                setShowOwnerPanelModal(true);
+              },
+            },
+          ]
+        : []),
+      {
+        label: t.switchAccount,
+        hint: isOwner
+          ? `Owner (${OWNER_EMAIL})`
+          : accountMode === 'google'
+          ? authUser?.displayName || t.googleAccount
+          : t.guestUnsaved,
+        primary: false,
+        badgeCount: 0,
+        isOwnerAction: false,
+        icon: UserCheck,
+        onClick: () => {
+          audio.unlock();
+          audio.playSfx('ui');
+          setShowAccountModal(true);
+        },
+      },
+    ],
+    [
+      accountMode,
+      activeMenuPhase,
+      authUser?.displayName,
+      effectivePhase2Unlocked,
+      eqSword,
+      isOwner,
+      pendingGifts.length,
+      t,
+      visibleOwnedSwordCount,
+      visibleSwordPool.length,
+    ]
+  );
+
+  useEffect(() => {
+    setMenuIndex((prev) => (prev >= menuItems.length ? 0 : prev));
+  }, [menuItems.length]);
+
+  const anyModalOpen =
+    showIntro ||
+    showPhase2Intro ||
+    showWorldsModal ||
+    showBestiaryModal ||
+    showControlsModal ||
+    showGachaModal ||
+    showDiamondShopModal ||
+    showSwordsModal ||
+    showAccountModal ||
+    showOwnerGiftsModal ||
+    showOwnerPanelModal ||
+    showHellPhaseModal ||
+    accountMode === 'prompt' ||
+    giftCelebration !== null ||
+    secretRewardModal !== null;
+
+  const isTitleMenuOpen =
+    (!hud || hud.gameState === 'TITLE_MENU') && !anyModalOpen;
+
+  useEffect(() => {
+    engineRef.current?.setMenuFocus(menuIndex);
+  }, [menuIndex]);
+
+  useEffect(() => {
+    if (!isTitleMenuOpen) return;
+    const onMenuKey = (e: KeyboardEvent) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        audio.unlock();
+        audio.playSfx('ui');
+        setMenuIndex((prev) => (prev + menuItems.length - 1) % menuItems.length);
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        audio.unlock();
+        audio.playSfx('ui');
+        setMenuIndex((prev) => (prev + 1) % menuItems.length);
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        audio.unlock();
+        menuItems[menuIndex]?.onClick();
+      }
+    };
+    window.addEventListener('keydown', onMenuKey);
+    return () => window.removeEventListener('keydown', onMenuKey);
+  }, [isTitleMenuOpen, menuIndex, menuItems]);
+
+  useEffect(() => {
+    if (
+      !showWorldsModal &&
+      !showBestiaryModal &&
+      !showControlsModal &&
+      !showGachaModal &&
+      !showDiamondShopModal &&
+      !showSwordsModal &&
+      !showOwnerGiftsModal &&
+      !showOwnerPanelModal &&
+      !showHellPhaseModal &&
+      !(showAccountModal && accountMode !== 'prompt') &&
+      giftCelebration === null &&
+      secretRewardModal === null
+    ) {
+      return;
+    }
+    const onModalEscape = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        audio.playSfx('uiClose');
+        setShowWorldsModal(false);
+        setShowBestiaryModal(false);
+        setShowControlsModal(false);
+        setShowLanguagePicker(false);
+        setLanguageSearch('');
+        setShowGachaModal(false);
+        setShowDiamondShopModal(false);
+        setShowSwordsModal(false);
+        setShowOwnerGiftsModal(false);
+        setShowOwnerPanelModal(false);
+        if (showHellPhaseModal) {
+          setShowHellPhaseModal(false);
+          setMenuPhase(2);
+          engineRef.current?.returnToTitle();
+        }
+        if (accountMode !== 'prompt') setShowAccountModal(false);
+        setGiftCelebration(null);
+        setSecretRewardModal(null);
+      }
+    };
+    window.addEventListener('keydown', onModalEscape, true);
+    return () => window.removeEventListener('keydown', onModalEscape, true);
+  }, [
+    showWorldsModal,
+    showBestiaryModal,
+    showControlsModal,
+    showGachaModal,
+    showDiamondShopModal,
+    showSwordsModal,
+    showOwnerGiftsModal,
+    showOwnerPanelModal,
+    showHellPhaseModal,
+    showAccountModal,
+    accountMode,
+    giftCelebration,
+    secretRewardModal,
+  ]);
+
+  const isPauseMenuActive = hud?.gameState === 'PAUSED' && !anyModalOpen;
+
+  useEffect(() => {
+    if (!isPauseMenuActive) {
+      setPauseIndex(0);
+      return;
+    }
+    const onPauseKey = (e: KeyboardEvent) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        audio.playSfx('ui');
+        setPauseIndex((prev) => (prev + 4) % 5);
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        audio.playSfx('ui');
+        setPauseIndex((prev) => (prev + 1) % 5);
+      } else if (e.code === 'Enter') {
+        e.preventDefault();
+        if (pauseIndex === 0) {
+          audio.playSfx('uiClose');
+          engineRef.current?.togglePause();
+        } else if (pauseIndex === 1) {
+          audio.playSfx('ui');
+          engineRef.current?.retryLevel();
+        } else if (pauseIndex === 2) {
+          audio.playSfx('ui');
+          setShowWorldsModal(true);
+        } else if (pauseIndex === 3) {
+          audio.playSfx('ui');
+          setShowControlsModal(true);
+        } else {
+          audio.playSfx('uiClose');
+          engineRef.current?.returnToTitle();
+        }
+      }
+    };
+    window.addEventListener('keydown', onPauseKey);
+    return () => window.removeEventListener('keydown', onPauseKey);
+  }, [isPauseMenuActive, pauseIndex]);
+
+  const isGameOverMenuActive = hud?.gameState === 'GAME_OVER' && !anyModalOpen;
+
+  useEffect(() => {
+    if (!isGameOverMenuActive) {
+      setGameOverIndex(0);
+      return;
+    }
+    const onGameOverKey = (e: KeyboardEvent) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        audio.playSfx('ui');
+        setGameOverIndex((prev) => (prev + 3) % 4);
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        audio.playSfx('ui');
+        setGameOverIndex((prev) => (prev + 1) % 4);
+      } else if (e.code === 'Enter') {
+        e.preventDefault();
+        if (gameOverIndex === 0) {
+          audio.playSfx('ui');
+          engineRef.current?.retryLevel();
+        } else if (gameOverIndex === 1) {
+          audio.playSfx('ui');
+          setShowSwordsModal(true);
+        } else if (gameOverIndex === 2) {
+          audio.playSfx('ui');
+          setShowWorldsModal(true);
+        } else {
+          audio.playSfx('uiClose');
+          engineRef.current?.returnToTitle();
+        }
+      }
+    };
+    window.addEventListener('keydown', onGameOverKey);
+    return () => window.removeEventListener('keydown', onGameOverKey);
+  }, [isGameOverMenuActive, gameOverIndex]);
+
+  const isLevelClearMenuActive = hud?.gameState === 'LEVEL_CLEAR' && !anyModalOpen;
+
+  useEffect(() => {
+    if (!isLevelClearMenuActive) {
+      setLevelClearIndex(0);
+      return;
+    }
+    const onClearKey = (e: KeyboardEvent) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        audio.playSfx('ui');
+        setLevelClearIndex((prev) => (prev + 2) % 3);
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        audio.playSfx('ui');
+        setLevelClearIndex((prev) => (prev + 1) % 3);
+      } else if (e.code === 'Enter') {
+        e.preventDefault();
+        if (levelClearIndex === 0) {
+          audio.playSfx('ui');
+          engineRef.current?.nextLevel();
+        } else if (levelClearIndex === 1) {
+          audio.playSfx('ui');
+          engineRef.current?.retryLevel();
+        } else {
+          audio.playSfx('uiClose');
+          engineRef.current?.returnToTitle();
+        }
+      }
+    };
+    window.addEventListener('keydown', onClearKey);
+    return () => window.removeEventListener('keydown', onClearKey);
+  }, [isLevelClearMenuActive, levelClearIndex]);
+
+  const isVictoryMenuActive = hud?.gameState === 'VICTORY' && !anyModalOpen;
+  const victoryIsPhase2 = (hud?.phase ?? 1) === 2;
+  const victorySecretTargetIdx = useMemo(() => {
+    const targetPhase = victoryIsPhase2 ? 2 : 1;
+    return LEVELS.findIndex((l) => l.isSecret && (l.phase ?? 1) === targetPhase);
+  }, [victoryIsPhase2]);
+  const victoryHasSecretBtn = Boolean(
+    hud?.gameState === 'VICTORY' &&
+      !hud.isSecret &&
+      victorySecretTargetIdx >= 0 &&
+      (isOwner ||
+        ((!victoryIsPhase2 || effectivePhase2Unlocked) &&
+          LEVELS.filter((l) => !l.isSecret && (l.phase ?? 1) === (victoryIsPhase2 ? 2 : 1)).every((l) =>
+            Array.from(new Set([...persistedLevelsCleared, ...(hud?.levelsCleared ?? [])])).includes(l.id)
+          )))
+  );
+
+  useEffect(() => {
+    if (!isVictoryMenuActive) {
+      setVictoryIndex(0);
+      return;
+    }
+    const count = victoryHasSecretBtn ? 3 : 2;
+    const onVictoryKey = (e: KeyboardEvent) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        audio.playSfx('ui');
+        setVictoryIndex((prev) => (prev + count - 1) % count);
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        audio.playSfx('ui');
+        setVictoryIndex((prev) => (prev + 1) % count);
+      } else if (e.code === 'Enter') {
+        e.preventDefault();
+        if (victoryHasSecretBtn) {
+          if (victoryIndex === 0) {
+            if (victorySecretTargetIdx >= 0) {
+              audio.playSfx('ui');
+              setShowWorldsModal(false);
+              engineRef.current?.startLevel(victorySecretTargetIdx, true);
+            }
+          } else if (victoryIndex === 1) {
+            audio.playSfx('ui');
+            engineRef.current?.startNewAdventure();
+          } else {
+            audio.playSfx('uiClose');
+            engineRef.current?.returnToTitle();
+          }
+        } else {
+          if (victoryIndex === 0) {
+            audio.playSfx('ui');
+            engineRef.current?.startNewAdventure();
+          } else {
+            audio.playSfx('uiClose');
+            engineRef.current?.returnToTitle();
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', onVictoryKey);
+    return () => window.removeEventListener('keydown', onVictoryKey);
+  }, [isVictoryMenuActive, victoryIndex, victoryHasSecretBtn, victorySecretTargetIdx]);
+
+  const requestGameFullscreen = useCallback(() => {
+    const el = document.documentElement;
+    if (el && el.requestFullscreen && !document.fullscreenElement) {
+      el.requestFullscreen().catch(() => {});
+    }
+  }, []);
+
+  const toggleNativeFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      requestGameFullscreen();
+    }
+  }, [requestGameFullscreen]);
+
+  const handleToggleMute = () => {
+    audio.unlock();
+    const nextMuted = audio.toggleMute();
+    setMuted(nextMuted);
+  };
+
+  const handleStartGame = () => {
+    setShowWorldsModal(false);
+    setShowControlsModal(false);
+    requestGameFullscreen();
+    engineRef.current?.startNewAdventure();
+  };
+
+  const handleSelectWorld = (index: number) => {
+    const targetLevel = LEVELS[index];
+    const ownerNow =
+      metaRef.current.accountMode === 'google' &&
+      isOwnerAccount(metaRef.current.authUser);
+    const clearedSet = new Set([
+      ...metaRef.current.persistedLevelsCleared,
+      ...(hud?.levelsCleared ?? []),
+    ]);
+    if (targetLevel?.isSecret) {
+      const targetPhase = targetLevel.phase ?? 1;
+      if (targetPhase === 2) {
+        const p2UnlockedNow = ownerNow || metaRef.current.persistedPhase2Unlocked;
+        const allHellMainCleared = LEVELS.filter((l) => !l.isSecret && (l.phase ?? 1) === 2).every((l) =>
+          clearedSet.has(l.id)
+        );
+        if (!ownerNow && (!p2UnlockedNow || !allHellMainCleared)) {
+          return;
+        }
+      } else {
+        const allMainCleared = LEVELS.filter((l) => !l.isSecret && (l.phase ?? 1) === 1).every((l) =>
+          clearedSet.has(l.id)
+        );
+        if (!ownerNow && !allMainCleared) {
+          return;
+        }
+      }
+    }
+    if ((targetLevel?.phase ?? 1) === 2 && !targetLevel?.isSecret) {
+      const p2UnlockedNow = ownerNow || metaRef.current.persistedPhase2Unlocked;
+      const prevHellCleared = targetLevel.id === 11 || clearedSet.has(targetLevel.id - 1);
+      if (!p2UnlockedNow || (!ownerNow && !prevHellCleared)) {
+        return;
+      }
+    }
+    setShowWorldsModal(false);
+    setShowBestiaryModal(false);
+    requestGameFullscreen();
+    engineRef.current?.startLevel(index, true);
+  };
+
+  const handleSpinBanner = useCallback(
+    (
+      rarity: SwordRarity
+    ): { ok: boolean; sword?: SwordDef; isNew?: boolean; error?: string } => {
+      const meta = RARITY_META[rarity];
+      const curT = TRANSLATIONS[language];
+      const ownerAcc =
+        metaRef.current.accountMode === 'google' &&
+        isOwnerAccount(metaRef.current.authUser);
+      if ((rarity === 'divine' || rarity === 'demon') && !ownerAcc && !metaRef.current.persistedPhase2Unlocked) {
+        return { ok: false, error: curT.gachaPhase2Locked };
+      }
+      const win = getGachaBannerWindow(rarity);
+      if (!ownerAcc && !win.isOpen) {
+        return {
+          ok: false,
+          error: `${meta.gachaName} ${curT.gachaBannerLocked} (${formatCountdownMs(win.remainingMs)})`,
+        };
+      }
+
+      const curDiamonds = metaRef.current.diamonds;
+      if (!ownerAcc && curDiamonds < meta.cost) {
+        return { ok: false, error: curT.notEnoughDiamonds };
+      }
+
+      const currentPoolOwned = ownerAcc
+        ? SWORDS.map((s) => s.id)
+        : metaRef.current.ownedSwords;
+      const { sword, isNew } = rollGachaSword(rarity, currentPoolOwned);
+      const nextDiamonds = ownerAcc ? curDiamonds : curDiamonds - meta.cost;
+      const nextOwned =
+        !ownerAcc && isNew
+          ? [...metaRef.current.ownedSwords, sword.id]
+          : metaRef.current.ownedSwords;
+
+      metaRef.current.diamonds = nextDiamonds;
+      metaRef.current.ownedSwords = nextOwned;
+      if (!ownerAcc) setDiamonds(nextDiamonds);
+      if (!ownerAcc && isNew) setOwnedSwords(nextOwned);
+
+      persistProgress({ diamonds: nextDiamonds, ownedSwords: nextOwned });
+      return { ok: true, sword, isNew };
+    },
+    [language, persistProgress]
+  );
+
+  const handleEquipSword = useCallback(
+    (swordId: string) => {
+      const ownerAcc =
+        metaRef.current.accountMode === 'google' &&
+        isOwnerAccount(metaRef.current.authUser);
+      if (!ownerAcc && !metaRef.current.ownedSwords.includes(swordId)) return;
+      audio.playSfx('swordEquip');
+      metaRef.current.equippedSwordId = swordId;
+      setEquippedSwordId(swordId);
+      engineRef.current?.setEquippedSword(swordId);
+      persistProgress({ equippedSwordId: swordId });
+    },
+    [persistProgress]
+  );
+
+  const handleUnequipSword = useCallback(() => {
+    audio.playSfx('swordEquip');
+    metaRef.current.equippedSwordId = '';
+    setEquippedSwordId('');
+    engineRef.current?.setEquippedSword('');
+    persistProgress({ equippedSwordId: '' });
+  }, [persistProgress]);
+
+  const handlePurchaseDiamonds = useCallback(
+    (pkg: DiamondPackage): number => {
+      const ownerAcc =
+        metaRef.current.accountMode === 'google' &&
+        isOwnerAccount(metaRef.current.authUser);
+      if (ownerAcc) {
+        return metaRef.current.diamonds;
+      }
+      const nextDiamonds = Math.min(9999999, metaRef.current.diamonds + pkg.diamonds);
+      metaRef.current.diamonds = nextDiamonds;
+      setDiamonds(nextDiamonds);
+      setDiamondGainBadge({ amount: pkg.diamonds, key: Date.now() + Math.random() });
+      persistProgress({ diamonds: nextDiamonds });
+      return nextDiamonds;
+    },
+    [persistProgress]
+  );
+
+  const handleSignInGoogle = useCallback(async () => {
+    const user = await signInWithGoogleAccount();
+    setAuthUser(user);
+    setAccountMode('google');
+    setShowAccountModal(false);
+  }, []);
+
+  const handleContinueGuest = useCallback(async () => {
+    if (authUser) {
+      await signOutAccount();
+    }
+    const gifted = getRandomCommonSword();
+    setAuthUser(null);
+    setAccountMode('guest');
+    setShowAccountModal(false);
+    setShowOwnerPanelModal(false);
+    setShowOwnerGiftsModal(false);
+    setPendingGifts([]);
+    setDiamonds(0);
+    setOwnedSwords([gifted.id]);
+    setEquippedSwordId(gifted.id);
+    setPersistedLevelsCleared([]);
+    setPersistedRelicsFound([]);
+    setPersistedPhase2Unlocked(false);
+    const guestBestiary = loadGuestBestiary();
+    metaRef.current.slainEnemies = guestBestiary.slainEnemies;
+    metaRef.current.defeatedBosses = guestBestiary.defeatedBosses;
+    setSlainEnemies(guestBestiary.slainEnemies);
+    setDefeatedBosses(guestBestiary.defeatedBosses);
+    setMenuPhase(1);
+    setWorldModalPhase(1);
+    setShowHellPhaseModal(false);
+    setHighScore(0);
+    setStarterGiftBanner({ sword: gifted, key: Date.now() });
+    engineRef.current?.setOwnerMode(false);
+    engineRef.current?.setPhase2State(false, false);
+    engineRef.current?.setMenuPhase(1);
+    engineRef.current?.setEquippedSword(gifted.id);
+    engineRef.current?.syncMetaProgress([], []);
+  }, [authUser]);
+
+  const handleAcceptGift = useCallback(async (gift: OwnerGiftRecord) => {
+    const user = metaRef.current.authUser;
+    if (!user || metaRef.current.accountMode !== 'google') return;
+    setBusyGiftId(gift.giftId);
+    try {
+      const res = await acceptOwnerGift(user, gift, {
+        displayName: user.displayName || 'Aether Knight',
+        diamonds: metaRef.current.diamonds,
+        ownedSwords: metaRef.current.ownedSwords,
+        equippedSwordId: metaRef.current.equippedSwordId,
+        levelsCleared: metaRef.current.persistedLevelsCleared,
+        relicsFound: metaRef.current.persistedRelicsFound,
+        highScore: metaRef.current.highScore,
+      });
+      metaRef.current.diamonds = res.newDiamonds;
+      metaRef.current.ownedSwords = res.newOwnedSwords;
+      setDiamonds(res.newDiamonds);
+      setOwnedSwords(res.newOwnedSwords);
+      setPendingGifts((prev) => prev.filter((g) => g.giftId !== gift.giftId));
+
+      const swordsAdded = gift.swordIds
+        .map((id) => getSwordById(id))
+        .filter((s): s is SwordDef => Boolean(s));
+
+      audio.unlock();
+      audio.playOwnerGiftFanfare();
+      setShowOwnerGiftsModal(false);
+      setGiftCelebration({
+        gift,
+        diamondsAdded: gift.diamondsAmount,
+        swordsAdded,
+      });
+    } catch (err) {
+      console.error('Accept gift error:', err);
+    } finally {
+      setBusyGiftId(null);
+    }
+  }, []);
+
+  const handleDeclineGift = useCallback(async (gift: OwnerGiftRecord) => {
+    if (!metaRef.current.authUser || metaRef.current.accountMode !== 'google') return;
+    setBusyGiftId(gift.giftId);
+    try {
+      await declineOwnerGift(gift.giftId);
+      audio.playSfx('uiClose');
+      setPendingGifts((prev) => prev.filter((g) => g.giftId !== gift.giftId));
+    } catch (err) {
+      console.error('Decline gift error:', err);
+    } finally {
+      setBusyGiftId(null);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    if (authUser) {
+      await signOutAccount();
+    }
+    setAuthUser(null);
+    setAccountMode('prompt');
+    setShowOwnerPanelModal(false);
+    setShowOwnerGiftsModal(false);
+    setPendingGifts([]);
+    setDiamonds(0);
+    setOwnedSwords([]);
+    setEquippedSwordId('');
+    setPersistedLevelsCleared([]);
+    setPersistedRelicsFound([]);
+    setPersistedPhase2Unlocked(false);
+    const guestBestiary = loadGuestBestiary();
+    metaRef.current.slainEnemies = guestBestiary.slainEnemies;
+    metaRef.current.defeatedBosses = guestBestiary.defeatedBosses;
+    setSlainEnemies(guestBestiary.slainEnemies);
+    setDefeatedBosses(guestBestiary.defeatedBosses);
+    setMenuPhase(1);
+    setWorldModalPhase(1);
+    setShowHellPhaseModal(false);
+    setHighScore(0);
+    engineRef.current?.setOwnerMode(false);
+    engineRef.current?.setPhase2State(false, false);
+    engineRef.current?.setMenuPhase(1);
+    engineRef.current?.setEquippedSword('');
+    engineRef.current?.syncMetaProgress([], []);
+  }, [authUser]);
+
+  const diamondDisplay: string | number = isOwner ? '∞' : diamonds;
+  const allCleared = isOwner
+    ? LEVELS.map((l) => l.id)
+    : Array.from(new Set([...persistedLevelsCleared, ...(hud?.levelsCleared ?? [])]));
+  const allRelics = isOwner
+    ? LEVELS.map((l) => l.id)
+    : Array.from(new Set([...persistedRelicsFound, ...(hud?.relicsFound ?? [])]));
+  const phase1MainCleared = LEVELS.filter((l) => !l.isSecret && (l.phase ?? 1) === 1).every((l) =>
+    allCleared.includes(l.id)
+  );
+  const phase2MainCleared = LEVELS.filter((l) => !l.isSecret && (l.phase ?? 1) === 2).every((l) =>
+    allCleared.includes(l.id)
+  );
+  const secretUnlocked = isOwner || phase1MainCleared;
+  const phase2SecretUnlocked = isOwner || (effectivePhase2Unlocked && phase2MainCleared);
+  const phase2Eligible = isOwner || (phase1MainCleared && ownsAllUpToLegendary);
+  const secretWorldIndex = LEVELS.findIndex((l) => l.isSecret && (l.phase ?? 1) === 1);
+  const phase2SecretWorldIndex = LEVELS.findIndex((l) => l.isSecret && (l.phase ?? 1) === 2);
+
+  useEffect(() => {
+    engineRef.current?.setPhase2State(effectivePhase2Unlocked, phase2Eligible);
+  }, [effectivePhase2Unlocked, phase2Eligible]);
+
+  useEffect(() => {
+    engineRef.current?.setMenuPhase(activeMenuPhase);
+  }, [activeMenuPhase]);
+
+  useEffect(() => {
+    if (!effectivePhase2Unlocked && worldModalPhase !== 1) {
+      setWorldModalPhase(1);
+    }
+  }, [effectivePhase2Unlocked, worldModalPhase]);
+
+  const bindHold = (code: string) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      e.preventDefault();
+      engineRef.current?.setVirtualInput(code, true);
+    },
+    onPointerUp: () => engineRef.current?.setVirtualInput(code, false),
+    onPointerLeave: () => engineRef.current?.setVirtualInput(code, false),
+    onPointerCancel: () => engineRef.current?.setVirtualInput(code, false),
+  });
+
+  const hpPct = hud ? Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100)) : 100;
+  const mpPct = hud ? Math.max(0, Math.min(100, (hud.mp / hud.maxMp) * 100)) : 100;
+
+  const onTitleScreen = !hud || hud.gameState === 'TITLE_MENU';
+  const isFullscreenTitle = onTitleScreen && isNativeFullscreen;
+
+  const isHellMenu = activeMenuPhase === 2;
+
+  return (
+    <div
+      className={`min-h-screen text-slate-100 flex flex-col relative overflow-x-hidden ${
+        onTitleScreen
+          ? isHellMenu
+            ? 'bg-[radial-gradient(ellipse_at_top,_rgba(239,68,68,0.18)_0%,_rgba(124,45,18,0.22)_38%,_#080306_84%)] bg-[#080306]'
+            : 'bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.14)_0%,_rgba(88,28,135,0.16)_38%,_#060913_82%)] bg-[#060913]'
+          : 'bg-[#0b1021]'
+      }`}
+    >
+      {/* Subtle ambient stage glow behind main menu viewport */}
+      {onTitleScreen && !isFullscreenTitle && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 overflow-hidden"
+        >
+          <div
+            className={`absolute -top-28 left-1/4 w-[38rem] h-[22rem] rounded-full blur-3xl animate-aura-breath ${
+              isHellMenu ? 'bg-rose-600/18' : 'bg-cyan-500/12'
+            }`}
+          />
+          <div
+            className={`absolute bottom-0 right-1/5 w-[36rem] h-[20rem] rounded-full blur-3xl animate-aura-breath ${
+              isHellMenu ? 'bg-orange-500/16' : 'bg-amber-500/10'
+            }`}
+          />
+        </div>
+      )}
+
+      {/* Clean Obsidian Top Bar (Windowed Title Menu only — Fullscreen & Gameplay expand 100% edge-to-edge) */}
+      {onTitleScreen && !isFullscreenTitle && (
+        <header
+          className={`relative z-10 w-full border-b backdrop-blur-md shadow-[0_4px_24px_rgba(2,6,23,0.65)] ${
+            isHellMenu ? 'border-orange-500/25 bg-[#0f0508]/92' : 'border-white/10 bg-[#070b18]/92'
+          }`}
+        >
+          <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-6">
+            <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.returnToTitle()}
+                className={`font-display text-base sm:text-lg font-extrabold tracking-wider uppercase text-transparent bg-clip-text hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  isHellMenu
+                    ? 'bg-gradient-to-r from-amber-200 via-orange-400 to-rose-400'
+                    : 'bg-gradient-to-r from-amber-200 via-amber-300 to-cyan-200'
+                }`}
+              >
+                Shadow of Aether
+              </button>
+              <span
+                className={`px-2 py-0.5 rounded border text-[10px] font-bold tracking-wider tabular-nums whitespace-nowrap shrink-0 ${
+                  isHellMenu
+                    ? 'bg-rose-950/80 border-orange-400/50 text-orange-200'
+                    : 'bg-slate-900/90 border-cyan-400/35 text-cyan-200'
+                }`}
+              >
+                v1.0
+              </span>
+              {isOwner && (
+                <span className="inline-flex items-center gap-1 text-xs text-amber-300 font-semibold whitespace-nowrap shrink-0">
+                  <Crown className="w-3.5 h-3.5" />
+                  <span>Owner</span>
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                aria-label={muted ? t.audioTurnOn : t.audioTurnOff}
+                className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/12 bg-slate-900/90 text-xs font-semibold text-slate-200 hover:border-cyan-400/55 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-sky-400" />}
+                <span className="hidden sm:inline">{muted ? t.muted : t.audioLabel}</span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleNativeFullscreen}
+                aria-label={isNativeFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                className="aaa-btn-forged inline-flex items-center justify-center w-8 h-8 rounded-lg border border-white/12 bg-slate-900/90 text-slate-300 hover:text-white hover:border-cyan-400/55 cursor-pointer shrink-0"
+              >
+                {isNativeFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+        </header>
+      )}
+
+      {/* Starter Common Sword Gift Notification Toast */}
+      {starterGiftBanner && (
+        <div
+          key={starterGiftBanner.key}
+          role="status"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 py-2.5 rounded-xl bg-slate-950/92 border border-amber-300/75 shadow-[0_0_28px_rgba(251,191,36,0.35)] flex items-center gap-2.5 animate-modal-reveal"
+        >
+          <Sword className="w-4 h-4 text-amber-300 shrink-0" />
+          <div className="text-xs">
+            <span className="text-amber-300 font-bold">{t.starterGiftLabel} </span>
+            <span className="text-white font-semibold">{starterGiftBanner.sword.name}</span>
+            <span className="text-slate-300"> (Common) {t.starterGiftSuffix}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Main Play Workspace */}
+      <main
+        className={`relative z-10 flex-1 w-full flex flex-col ${
+          onTitleScreen && !isFullscreenTitle
+            ? 'max-w-[1380px] mx-auto px-3 sm:px-5 py-2.5 gap-2 justify-center'
+            : ''
+        }`}
+      >
+        {/* Primary Game Viewport (Expands edge-to-edge in Fullscreen both for Main Menu and Gameplay!) */}
+        <section
+          className={
+            onTitleScreen && !isFullscreenTitle
+              ? `relative w-full aspect-video bg-slate-950 rounded-xl overflow-hidden border transition-shadow duration-300 ${
+                  isHellMenu
+                    ? 'border-orange-400/45 shadow-[0_32px_96px_-14px_rgba(220,38,38,0.48),0_0_0_1px_rgba(249,115,22,0.22),inset_0_1px_0_rgba(254,215,170,0.22)]'
+                    : 'border-cyan-300/35 shadow-[0_32px_96px_-14px_rgba(8,145,178,0.44),0_0_0_1px_rgba(251,191,36,0.18),inset_0_1px_0_rgba(255,255,255,0.2)]'
+                }`
+              : 'fixed inset-0 z-30 w-screen h-screen bg-[#050812] flex items-center justify-center overflow-hidden'
+          }
+        >
+          <canvas
+            ref={canvasRef}
+            width={WORLD_W * 3}
+            height={WORLD_H * 3}
+            className={
+              isFullscreenTitle
+                ? 'w-full h-full object-cover block'
+                : onTitleScreen
+                ? 'w-full h-full block'
+                : 'w-full h-full object-contain block'
+            }
+          />
+
+          {/* Compact Floating Top HUD Strip in Fullscreen Play Mode */}
+          {hud && hud.gameState !== 'TITLE_MENU' && (() => {
+            const isHellHud = hud.phase === 2;
+            const comboCritBonus = Math.min(18, Math.floor(hud.combatStreak / 3) * 6);
+            return (
+              <div
+                aria-label="Hero Status"
+                className="absolute top-2.5 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none"
+              >
+                {/* Left: Realm, Relics, Diamonds & Equipped Sword */}
+                <div
+                  className={`pointer-events-auto inline-flex flex-wrap items-center gap-2 backdrop-blur-sm rounded-full px-3 py-1 text-[11px] text-slate-200 shadow-lg border ${
+                    isHellHud
+                      ? 'bg-[#12040a]/82 border-rose-500/45 shadow-[0_6px_20px_rgba(190,18,60,0.28)]'
+                      : 'bg-slate-950/75 border-amber-500/35'
+                  }`}
+                >
+                  <Sword
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: eqRarityMeta?.color ?? (isHellHud ? '#fb923c' : '#67e8f9') }}
+                  />
+                  <span className={`font-semibold truncate max-w-[160px] ${isHellHud ? 'text-orange-300' : 'text-amber-300'}`}>
+                    {hud.levelName}
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span className="tabular-nums">
+                    {t.relics} <strong className={isHellHud ? 'text-orange-300' : 'text-amber-300'}>{allRelics.length}/{LEVELS.length}</strong>
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <div className="relative inline-flex items-center gap-1">
+                    <SpinningDiamondIcon size={14} />
+                    <strong
+                      key={String(diamondDisplay)}
+                      className={`tabular-nums ${isHellHud ? 'text-orange-100' : 'text-cyan-100'} ${diamondGainBadge ? 'animate-diamond-pop text-cyan-200' : ''}`}
+                    >
+                      {diamondDisplay}
+                    </strong>
+                    {diamondGainBadge && (
+                      <span
+                        key={diamondGainBadge.key}
+                        className="absolute -bottom-5 left-0 px-1.5 py-0.2 rounded-full bg-cyan-400 text-slate-950 text-[10px] font-extrabold shadow-[0_0_10px_#67e8f9] animate-diamond-pop pointer-events-none"
+                      >
+                        +{diamondGainBadge.amount}
+                      </span>
+                    )}
+                  </div>
+                  {eqSword && eqRarityMeta && (
+                    <>
+                      <span aria-hidden="true" className="text-slate-600 hidden md:inline">·</span>
+                      <span
+                        className="hidden md:inline font-bold truncate max-w-[130px]"
+                        style={{ color: eqRarityMeta.color }}
+                      >
+                        {eqSword.name}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {/* Right: Live Combat Streak + H & K Quick Cast + Mute + Fullscreen Toggle + Pause */}
+                <div className="pointer-events-auto flex items-center gap-1.5">
+                  {hud.gameState === 'PLAYING' && hud.combatStreak >= 2 && (
+                    <div
+                      key={hud.combatStreak}
+                      className={`animate-combo-pop aaa-chamfer-plate pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-extrabold tracking-wider uppercase tabular-nums shadow-lg ${
+                        hud.finisherReady
+                          ? isHellHud
+                            ? 'bg-gradient-to-r from-[#3a0718]/95 via-[#580c24]/95 to-[#240410]/95 border-orange-400/90 text-amber-200 shadow-[0_0_22px_rgba(251,146,60,0.55)] animate-pulse'
+                            : 'bg-gradient-to-r from-[#231144]/95 via-[#3b155f]/95 to-[#160a2c]/95 border-amber-300/90 text-amber-200 shadow-[0_0_22px_rgba(251,191,36,0.55)] animate-pulse'
+                          : isHellHud || hud.combatStreak >= 10
+                          ? 'bg-gradient-to-r from-[#2c0612]/92 to-[#19050e]/92 border-rose-500/75 text-orange-200 shadow-[0_0_16px_rgba(244,63,94,0.35)]'
+                          : 'bg-gradient-to-r from-[#0a1d36]/92 to-[#091224]/92 border-amber-400/70 text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.28)]'
+                      }`}
+                    >
+                      <span>{hud.combatStreak}x {hud.combatStreak >= 10 ? 'FURY' : 'HIT'}</span>
+                      {hud.finisherReady && hud.finisherName ? (
+                        <span className={`text-[9.5px] font-black ${isHellHud ? 'text-orange-300' : 'text-amber-300'}`}>
+                          · [H] {hud.finisherName}
+                        </span>
+                      ) : comboCritBonus > 0 ? (
+                        <span className={`text-[9.5px] font-bold ${isHellHud ? 'text-rose-300' : 'text-cyan-300'}`}>
+                          +{comboCritBonus}% CRIT
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+
+                  {spells.map((sp) => {
+                    const isK = sp.id === 'void_cataclysm';
+                    const isG = sp.id === 'sword_wave';
+                    const isH = !isK && !isG;
+                    const isFinisher = isH && hud.finisherReady && hud.gameState === 'PLAYING';
+                    const enoughMp = !isK || hud.mp >= sp.cost || hud.powerUpSeconds > 0;
+                    const cdVal = isK ? hud.skillKCooldown : isG ? hud.skillGCooldown : 0;
+                    const onCd = cdVal > 0;
+                    return (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        disabled={hud.gameState !== 'PLAYING' || (isK && (!enoughMp || onCd)) || (isG && onCd)}
+                        onClick={(e) => {
+                          (e.currentTarget as HTMLButtonElement).blur();
+                          engineRef.current?.castSpellFromUi(sp.id);
+                        }}
+                        title={isFinisher && hud.finisherName ? `FINISHER: ${hud.finisherName} (${sp.keyHint})` : `${sp.label} (${sp.keyHint})`}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed backdrop-blur-sm ${
+                          isG
+                            ? onCd
+                              ? 'bg-slate-950/75 border-slate-700 text-slate-500'
+                              : isHellHud
+                              ? 'bg-orange-950/80 hover:bg-orange-900/85 border-amber-400/60 text-amber-200'
+                              : 'bg-amber-950/75 hover:bg-amber-900/85 border-amber-400/60 text-amber-200'
+                            : isH
+                            ? isFinisher
+                              ? isHellHud
+                                ? 'bg-gradient-to-r from-rose-900/95 to-orange-900/95 border-orange-300 text-amber-200 shadow-[0_0_16px_rgba(251,146,60,0.65)] animate-pulse'
+                                : 'bg-gradient-to-r from-amber-900/95 to-fuchsia-900/95 border-amber-300 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.65)] animate-pulse'
+                              : isHellHud
+                              ? 'bg-rose-950/80 hover:bg-rose-900/85 border-orange-400/55 text-orange-200 disabled:opacity-45'
+                              : 'bg-cyan-950/75 hover:bg-cyan-900/85 border-cyan-400/55 text-cyan-200 disabled:opacity-45'
+                            : enoughMp && !onCd
+                            ? isHellHud
+                              ? 'bg-[#2a0715]/85 hover:bg-rose-900/85 border-rose-400/65 text-rose-200'
+                              : 'bg-fuchsia-950/75 hover:bg-fuchsia-900/85 border-fuchsia-400/60 text-fuchsia-200'
+                            : 'bg-slate-950/75 border-slate-700 text-slate-500'
+                        }`}
+                      >
+                        {isK ? (
+                          <Sparkles className="w-3 h-3" />
+                        ) : isG ? (
+                          <Flame className="w-3 h-3" />
+                        ) : (
+                          <Sword className="w-3 h-3" />
+                        )}
+                        <span>{isFinisher ? `${sp.keyHint}★` : sp.keyHint}</span>
+                        {onCd && <span className="text-[10px] tabular-nums">{cdVal.toFixed(1)}s</span>}
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={handleToggleMute}
+                    aria-label={muted ? t.audioTurnOn : t.audioTurnOff}
+                    className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-slate-950/80 border border-slate-700/80 text-slate-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer"
+                  >
+                    {muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-sky-400" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={toggleNativeFullscreen}
+                    aria-label={isNativeFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                    className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-slate-950/80 border border-slate-700/80 text-slate-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer"
+                  >
+                    {isNativeFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  </button>
+
+                  {(hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED') && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.togglePause()}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-slate-950 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        isHellHud ? 'bg-orange-400 hover:bg-orange-300' : 'bg-amber-400 hover:bg-amber-300'
+                      }`}
+                    >
+                      {hud.gameState === 'PAUSED' ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+                      <span>{hud.gameState === 'PAUSED' ? t.resumeShort : t.pauseShort}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Active Boss Confrontation Health & Shield Bar */}
+          {hud?.gameState === 'PLAYING' && hud.boss && hud.boss.active && !hud.boss.defeated && (
+            <BossHudBar
+              boss={hud.boss}
+              isHellWorld={hud.phase === 2}
+              crystalShieldLabel={t.crystalShield}
+              shieldShatteredLabel={t.shieldShattered}
+            />
+          )}
+
+          {/* Transient Unlock / Phase Banner */}
+          {hud?.gameState === 'PLAYING' && hud.bannerText && (
+            <div
+              className={`absolute top-14 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded text-xs font-semibold pointer-events-none whitespace-nowrap border ${
+                hud.phase === 2
+                  ? 'bg-[#14050b]/92 border-rose-400/75 text-orange-200 shadow-[0_0_16px_rgba(225,29,72,0.35)]'
+                  : 'bg-slate-950/88 border-amber-400/70 text-amber-200'
+              }`}
+            >
+              {hud.bannerText}
+            </div>
+          )}
+
+          {/* Active Shield Indicator */}
+          {hud?.gameState === 'PLAYING' && hud.shieldActive && (
+            <div
+              className={`absolute top-12 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold pointer-events-none border ${
+                hud.phase === 2
+                  ? 'bg-[#15050b]/85 border-orange-400/65 text-orange-300'
+                  : 'bg-slate-950/80 border-amber-400/60 text-amber-300'
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>{t.shieldActive}</span>
+            </div>
+          )}
+
+          {/* COMPACT UNOBTRUSIVE BOTTOM-LEFT ROUND GLASS HEALTH & AETHER LIQUID FLASKS */}
+          {hud && (hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED' || hud.gameState === 'CUTSCENE') && (
+            <div
+              aria-label="Health and Aether Flasks"
+              className="absolute bottom-2 left-2 z-20 flex items-center gap-2 pointer-events-none select-none bg-slate-950/30 backdrop-blur-[2px] rounded-full px-1.5 py-1 border border-white/10"
+            >
+              {/* Health Round Glass Flask */}
+              <div className="flex items-center gap-1">
+                <div
+                  className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-full p-[1.5px] bg-gradient-to-b from-amber-300/75 via-amber-600/60 to-amber-950/90 shadow-[0_3px_12px_rgba(225,29,72,0.32)] ${
+                    hpHitFlash
+                      ? 'animate-orb-shake ring-2 ring-rose-400/90'
+                      : hpPct <= 28 && hud.hp > 0
+                      ? 'animate-low-hp-pulse ring-2 ring-rose-500/85 shadow-[0_0_16px_rgba(244,63,94,0.65)]'
+                      : ''
+                  }`}
+                >
+                  <div className="relative w-full h-full rounded-full overflow-hidden bg-[#16070d] shadow-[inset_0_3px_10px_rgba(0,0,0,0.9)]">
+                    <div
+                      className="absolute inset-x-0 bottom-0 h-full transition-transform duration-300 ease-out"
+                      style={{ transform: `translateY(${100 - hpPct}%)` }}
+                    >
+                      <div className="absolute -top-[4px] left-0 w-[200%] h-[7px] animate-orb-wave opacity-90">
+                        <svg viewBox="0 0 120 12" preserveAspectRatio="none" className="w-full h-full">
+                          <path
+                            d="M0 6 Q 15 0 30 6 T 60 6 T 90 6 T 120 6 L 120 12 L 0 12 Z"
+                            fill="#fb7185"
+                          />
+                        </svg>
+                      </div>
+                      <div className="w-full h-full bg-gradient-to-b from-rose-500 via-red-600 to-rose-950 relative">
+                        <span
+                          className="absolute left-1.5 bottom-1 w-1 h-1 rounded-full bg-rose-200/75 animate-orb-bubble"
+                          style={{ '--bubble-dur': '2.1s', '--bubble-delay': '0s' } as React.CSSProperties}
+                        />
+                      </div>
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_24%,rgba(255,255,255,0.42)_0%,rgba(255,255,255,0.08)_26%,rgba(0,0,0,0.45)_85%)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="text-left drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] leading-none">
+                  <div className="text-[8px] font-semibold tracking-wider uppercase text-rose-300/95">
+                    HP
+                  </div>
+                  <div className="text-[10px] font-bold tabular-nums text-white mt-0.5">
+                    {Math.ceil(hud.hp)}/{hud.maxHp}
+                  </div>
+                </div>
+              </div>
+
+              {/* Aether Round Glass Flask */}
+              <div className="flex items-center gap-1 pr-1">
+                <div
+                  className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-full p-[1.5px] ${
+                    hud.powerUpSeconds > 0
+                      ? 'bg-gradient-to-b from-amber-200 via-amber-400 to-amber-800 shadow-[0_3px_14px_rgba(251,191,36,0.45)]'
+                      : 'bg-gradient-to-b from-cyan-300/75 via-sky-600/60 to-slate-900/90 shadow-[0_3px_12px_rgba(34,211,238,0.3)]'
+                  } ${mpHitFlash ? 'animate-orb-shake ring-2 ring-cyan-300/90' : ''}`}
+                >
+                  <div className="relative w-full h-full rounded-full overflow-hidden bg-[#06101f] shadow-[inset_0_3px_10px_rgba(0,0,0,0.9)]">
+                    <div
+                      className="absolute inset-x-0 bottom-0 h-full transition-transform duration-300 ease-out"
+                      style={{ transform: `translateY(${100 - mpPct}%)` }}
+                    >
+                      <div className="absolute -top-[4px] left-0 w-[200%] h-[7px] animate-orb-wave opacity-90">
+                        <svg viewBox="0 0 120 12" preserveAspectRatio="none" className="w-full h-full">
+                          <path
+                            d="M0 6 Q 15 0 30 6 T 60 6 T 90 6 T 120 6 L 120 12 L 0 12 Z"
+                            fill={hud.powerUpSeconds > 0 ? '#fde047' : '#67e8f9'}
+                          />
+                        </svg>
+                      </div>
+                      <div
+                        className={`w-full h-full relative ${
+                          hud.powerUpSeconds > 0
+                            ? 'bg-gradient-to-b from-amber-300 via-amber-500 to-orange-900'
+                            : 'bg-gradient-to-b from-cyan-400 via-sky-600 to-indigo-950'
+                        }`}
+                      >
+                        <span
+                          className="absolute left-1.5 bottom-1 w-1 h-1 rounded-full bg-cyan-100/80 animate-orb-bubble"
+                          style={{ '--bubble-dur': '2.3s', '--bubble-delay': '0.2s' } as React.CSSProperties}
+                        />
+                      </div>
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_24%,rgba(255,255,255,0.42)_0%,rgba(255,255,255,0.08)_26%,rgba(0,0,0,0.45)_85%)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="text-left drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] leading-none">
+                  <div className="text-[8px] font-semibold tracking-wider uppercase text-cyan-300/95">
+                    {hud.powerUpSeconds > 0 ? `Over ${hud.powerUpSeconds}s` : 'MP'}
+                  </div>
+                  <div className="text-[10px] font-bold tabular-nums text-white mt-0.5">
+                    {Math.floor(hud.mp)}/{hud.maxMp}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* EPIC AAA OBSIDIAN-AETHER / PHASE 2 HELL MAIN MENU OVERLAY */}
+          {(!hud || hud.gameState === 'TITLE_MENU') && (
+            <div className="absolute inset-0 flex flex-col justify-between p-4 sm:p-6 pointer-events-auto overflow-hidden">
+              {/* Subtle top specular highlight & drifting ember sparks */}
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent to-transparent ${
+                  isHellMenu ? 'via-orange-400/75' : 'via-cyan-300/60'
+                }`}
+              />
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                {(isHellMenu
+                  ? [
+                      { left: '8%', bottom: '8%', color: 'bg-orange-400', dur: '4.4s', delay: '0s', size: 'w-1.5 h-1.5' },
+                      { left: '16%', bottom: '4%', color: 'bg-rose-400', dur: '5.3s', delay: '0.7s', size: 'w-1.5 h-1.5' },
+                      { left: '28%', bottom: '10%', color: 'bg-amber-300', dur: '4.1s', delay: '1.4s', size: 'w-1.5 h-1.5' },
+                      { left: '42%', bottom: '6%', color: 'bg-orange-300', dur: '5.1s', delay: '0.4s', size: 'w-1 h-1' },
+                      { left: '66%', bottom: '9%', color: 'bg-rose-500', dur: '4.7s', delay: '1.1s', size: 'w-1.5 h-1.5' },
+                      { left: '82%', bottom: '12%', color: 'bg-amber-400', dur: '5.8s', delay: '2.0s', size: 'w-1.5 h-1.5' },
+                      { left: '92%', bottom: '6%', color: 'bg-orange-400', dur: '4.6s', delay: '1.7s', size: 'w-1 h-1' },
+                    ]
+                  : [
+                      { left: '8%', bottom: '8%', color: 'bg-cyan-300', dur: '5.5s', delay: '0s', size: 'w-1.5 h-1.5' },
+                      { left: '18%', bottom: '4%', color: 'bg-amber-300', dur: '6.8s', delay: '1.1s', size: 'w-1 h-1' },
+                      { left: '29%', bottom: '10%', color: 'bg-sky-300', dur: '4.9s', delay: '2.2s', size: 'w-1.5 h-1.5' },
+                      { left: '44%', bottom: '6%', color: 'bg-amber-200', dur: '6.2s', delay: '0.6s', size: 'w-1 h-1' },
+                      { left: '72%', bottom: '8%', color: 'bg-cyan-200', dur: '5.8s', delay: '1.8s', size: 'w-1.5 h-1.5' },
+                      { left: '86%', bottom: '12%', color: 'bg-rose-300', dur: '7.1s', delay: '2.7s', size: 'w-1 h-1' },
+                    ]
+                ).map((sp, sIdx) => (
+                  <span
+                    key={sIdx}
+                    className={`absolute rounded-full menu-ember ${sp.color} ${sp.size} shadow-[0_0_8px_currentColor]`}
+                    style={
+                      {
+                        left: sp.left,
+                        bottom: sp.bottom,
+                        '--ember-dur': sp.dur,
+                        '--ember-delay': sp.delay,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+              </div>
+
+              {/* Top Row: Sculpted Heroic Title Lockup (Left) + Obsidian Glass Status Console (Right) */}
+              <div className="relative z-10 flex items-start justify-between gap-4">
+                <div className="select-none w-fit animate-title-reveal">
+                  {isHellMenu && (
+                    <div className="inline-flex items-center gap-1.5 mb-1 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-rose-950/90 via-orange-950/85 to-rose-950/90 border border-orange-400/65 text-[10px] font-extrabold tracking-[0.18em] text-orange-200 uppercase shadow-[0_0_18px_rgba(249,115,22,0.45)]">
+                      <Flame className="w-3 h-3 text-orange-400 animate-pulse" />
+                      <span>{t.hellMenuLabel}</span>
+                    </div>
+                  )}
+                  <div className="relative inline-flex items-center gap-2 sm:gap-3">
+                    <h1
+                      className={`flex items-center gap-2 sm:gap-3 font-display font-extrabold text-lg sm:text-2xl md:text-[30px] tracking-[0.06em] text-white uppercase whitespace-nowrap ${
+                        isHellMenu
+                          ? 'drop-shadow-[0_4px_22px_rgba(239,68,68,0.8)]'
+                          : 'drop-shadow-[0_4px_20px_rgba(34,211,238,0.65)]'
+                      }`}
+                    >
+                      <span
+                        className={`bg-clip-text text-transparent ${
+                          isHellMenu
+                            ? 'bg-gradient-to-b from-amber-100 via-orange-300 to-rose-500'
+                            : 'bg-gradient-to-b from-white via-cyan-100 to-sky-300'
+                        }`}
+                      >
+                        SHADOW
+                      </span>
+
+                      <span className="relative inline-flex items-center justify-center w-8 h-10 sm:w-10 sm:h-12 shrink-0">
+                        <svg
+                          viewBox="0 0 44 44"
+                          className={`absolute inset-0 w-full h-full animate-emblem-rotate ${
+                            isHellMenu ? 'text-orange-400/75' : 'text-cyan-300/60'
+                          }`}
+                          aria-hidden="true"
+                        >
+                          <circle
+                            cx="22"
+                            cy="22"
+                            r="19"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.2"
+                            strokeDasharray="5 4"
+                          />
+                          <polygon
+                            points="22,3 25,8 19,8"
+                            fill={isHellMenu ? '#fb923c' : '#fde047'}
+                          />
+                        </svg>
+                        <svg
+                          viewBox="0 0 24 32"
+                          className={`relative w-5 h-7 sm:w-7 sm:h-9 animate-flame-float ${
+                            isHellMenu
+                              ? 'text-orange-300 drop-shadow-[0_0_20px_rgba(249,115,22,0.98)]'
+                              : 'text-cyan-200 drop-shadow-[0_0_18px_rgba(56,189,248,0.98)]'
+                          }`}
+                          aria-hidden="true"
+                        >
+                          <path
+                            fill="currentColor"
+                            d="M12 1C12 6 6 9 7 15C5 13 4 10 5 8C2 12 2 19 6 24C8 27 11 30 12 31C14 29 18 26 20 22C23 16 20 9 15 6C16 9 15 12 13 13C14 8 13 4 12 1ZM12 17L15 21L12 25L9 21L12 17Z"
+                          />
+                        </svg>
+                      </span>
+
+                      <span
+                        className={`bg-clip-text text-transparent ${
+                          isHellMenu
+                            ? 'bg-gradient-to-b from-amber-100 via-rose-300 to-amber-400'
+                            : 'bg-gradient-to-b from-white via-amber-100 to-amber-300'
+                        }`}
+                      >
+                        {isHellMenu ? 'OF HELL' : 'OF AETHER'}
+                      </span>
+                    </h1>
+                  </div>
+
+                  {/* Ornamental Forged Divider Line with Sweeping Light Gleam */}
+                  <div className="relative mt-1 flex items-center gap-2">
+                    <SpinningDiamondIcon size={13} className="shrink-0" />
+                    <div
+                      className={`relative h-[2px] flex-1 overflow-hidden bg-gradient-to-r to-transparent ${
+                        isHellMenu
+                          ? 'from-orange-400 via-rose-500/95 shadow-[0_0_14px_rgba(249,115,22,0.9)]'
+                          : 'from-cyan-300 via-amber-300/90 shadow-[0_0_12px_rgba(34,211,238,0.85)]'
+                      }`}
+                    >
+                      <div className="absolute inset-y-0 w-16 bg-gradient-to-r from-transparent via-white to-transparent menu-sheen-bar" />
+                    </div>
+                  </div>
+                  <p
+                    className={`mt-1 text-[10px] sm:text-xs tracking-[0.18em] font-medium drop-shadow-[0_2px_8px_rgba(5,4,14,0.98)] ${
+                      isHellMenu ? 'text-orange-100/90' : 'text-cyan-100/85'
+                    }`}
+                  >
+                    {t.tagline}
+                  </p>
+                </div>
+
+                {/* Top-Right Sculpted Obsidian Armory & Balance Card + Fullscreen Controls */}
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {isFullscreenTitle && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleToggleMute}
+                        aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                        className="aaa-btn-forged inline-flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 bg-[#070b18]/85 backdrop-blur-md text-slate-200 hover:border-cyan-400/60 cursor-pointer"
+                      >
+                        {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-sky-400" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={toggleNativeFullscreen}
+                        aria-label="Exit Fullscreen"
+                        className="aaa-btn-forged inline-flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 bg-[#070b18]/85 backdrop-blur-md text-slate-200 hover:border-cyan-400/60 cursor-pointer"
+                      >
+                        <Minimize2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                  <div
+                    className={`flex items-center gap-2 sm:gap-3 px-3 sm:px-3.5 py-2 rounded-xl border backdrop-blur-md shadow-[0_12px_32px_rgba(2,6,23,0.7),inset_0_1px_0_rgba(255,255,255,0.16)] shrink-0 ${
+                      isHellMenu
+                        ? 'border-orange-500/35 bg-[#160609]/84'
+                        : 'border-white/15 bg-[#070b18]/80'
+                    }`}
+                  >
+                    <div className="relative flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.unlock();
+                          audio.playSfx('ui');
+                          setShowGachaModal(true);
+                        }}
+                        className="inline-flex items-center gap-2 group cursor-pointer"
+                        title={t.gacha}
+                      >
+                        <SpinningDiamondIcon size={19} />
+                        <div className="text-left leading-tight">
+                          <div className="text-xs font-extrabold tabular-nums text-white group-hover:text-cyan-200 transition-colors">
+                            {diamondDisplay}
+                          </div>
+                          <div className="text-[9px] uppercase tracking-wider text-cyan-300/80">
+                            {t.diamonds}
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.unlock();
+                          audio.playSfx('ui');
+                          setShowDiamondShopModal(true);
+                        }}
+                        aria-label={t.buyDiamondsTitle}
+                        title={t.buyDiamondsTitle}
+                        className="group/shop relative inline-flex items-center justify-center w-6 h-6 rounded-md border border-cyan-300/45 bg-gradient-to-br from-cyan-500/22 to-amber-400/15 hover:from-cyan-400/35 hover:to-amber-300/30 hover:border-cyan-200 text-cyan-200 hover:text-white shadow-[0_0_12px_rgba(34,211,238,0.24)] transition-all duration-150 cursor-pointer active:scale-95"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5 group-hover/shop:translate-x-0.5 transition-transform" />
+                      </button>
+
+                      {diamondGainBadge && (
+                        <span
+                          key={diamondGainBadge.key}
+                          className="absolute -bottom-6 left-0 px-2 py-0.5 rounded-full bg-cyan-300 text-slate-950 text-[10px] font-extrabold shadow-[0_0_12px_#67e8f9] animate-diamond-pop pointer-events-none whitespace-nowrap"
+                        >
+                          +{diamondGainBadge.amount.toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+
+                  {eqSword && eqRarityMeta && (
+                    <>
+                      <span aria-hidden="true" className="hidden sm:inline-block w-px h-7 bg-white/12" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.unlock();
+                          audio.playSfx('ui');
+                          setShowSwordsModal(true);
+                        }}
+                        className="hidden sm:inline-flex items-center gap-2 group cursor-pointer"
+                        title={t.openArmoryTitle}
+                      >
+                        <SwordArt sword={eqSword} size={26} animate />
+                        <div className="text-left leading-tight">
+                          <div
+                            className="text-[11px] font-bold truncate max-w-[130px] group-hover:brightness-125 transition-all"
+                            style={{ color: eqRarityMeta.color }}
+                          >
+                            {eqSword.name}
+                          </div>
+                          <div className="text-[9px] text-amber-300/90 tabular-nums">
+                            +{eqSword.damageBonus} DMG · {eqRarityMeta.label}
+                          </div>
+                        </div>
+                      </button>
+                    </>
+                  )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Left-Aligned Chamfered Crest Navigation Rail (Aether vs Fiery Hell Variant) */}
+              <nav
+                aria-label="Main Menu"
+                className="relative z-10 flex flex-col items-start gap-1.5 sm:gap-2 w-64 sm:w-[300px] my-auto"
+              >
+                {menuItems.map((item, idx) => {
+                  const active = menuIndex === idx;
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onMouseEnter={() => {
+                        if (menuIndex !== idx) {
+                          setMenuIndex(idx);
+                          audio.unlock();
+                          audio.playSfx('uiHover');
+                        }
+                      }}
+                      onFocus={() => setMenuIndex(idx)}
+                      onClick={item.onClick}
+                      style={{ animationDelay: `${idx * 50}ms` }}
+                      className={`group relative w-full text-left cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 ${
+                        isHellMenu ? 'focus-visible:ring-orange-300/80' : 'focus-visible:ring-cyan-300/80'
+                      } transition-[transform,filter,opacity] duration-150 ease-out active:scale-[0.985] animate-menu-item ${
+                        active ? 'translate-x-2.5' : 'hover:translate-x-1.5'
+                      }`}
+                    >
+                      {/* Outer Radiant Glow Aura when Active */}
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute -inset-1 blur-md transition-opacity duration-200 ${
+                          isHellMenu
+                            ? active
+                              ? 'bg-gradient-to-r from-orange-500/70 via-rose-600/45 to-transparent opacity-100'
+                              : 'opacity-20 group-hover:opacity-75 bg-gradient-to-r from-orange-500/45 via-rose-600/25 to-transparent'
+                            : active
+                            ? item.primary
+                              ? 'bg-gradient-to-r from-cyan-400/60 via-sky-400/35 to-transparent opacity-100'
+                              : item.isOwnerAction
+                              ? 'bg-gradient-to-r from-amber-400/55 via-yellow-400/25 to-transparent opacity-100'
+                              : 'bg-gradient-to-r from-amber-300/45 via-cyan-400/25 to-transparent opacity-100'
+                            : 'opacity-0 group-hover:opacity-60 bg-gradient-to-r from-cyan-400/30 to-transparent'
+                        }`}
+                      />
+
+                      {/* Chamfered Forged Plate */}
+                      <div
+                        className={`relative overflow-hidden ${
+                          item.primary ? 'aaa-chamfer-primary py-2.5 sm:py-3 px-4' : 'aaa-chamfer-plate py-1.5 sm:py-2 px-3.5 sm:px-4'
+                        } border transition-all duration-150 flex items-center justify-between gap-2.5 backdrop-blur-md ${
+                          isHellMenu
+                            ? active
+                              ? item.primary
+                                ? 'aaa-hell-fire-btn bg-gradient-to-r from-[#6c1614]/96 via-[#461015]/94 to-[#180509]/92 border-orange-300/95 text-white'
+                                : item.isOwnerAction
+                                ? 'aaa-hell-fire-btn bg-gradient-to-r from-[#57270e]/95 via-[#351314]/92 to-[#140508]/90 border-amber-300/90 text-amber-100'
+                                : 'aaa-hell-fire-btn bg-gradient-to-r from-[#52121a]/95 via-[#310d17]/94 to-[#140509]/90 border-orange-400/90 text-orange-50'
+                              : item.badgeCount > 0
+                              ? 'bg-gradient-to-r from-[#451710]/90 via-[#280b10]/86 to-[#110408]/78 border-amber-400/70 text-amber-100 hover:border-orange-300'
+                              : 'bg-gradient-to-r from-[#26090e]/88 via-[#1b070c]/82 to-[#0b0306]/72 border-orange-500/40 text-orange-100/90 hover:border-orange-400/80 hover:text-white shadow-[inset_0_1px_0_rgba(251,146,60,0.2)]'
+                            : active
+                            ? item.primary
+                              ? 'bg-gradient-to-r from-[#0e3f5e]/96 via-[#12294b]/94 to-[#0a1328]/90 border-cyan-300/95 text-white shadow-[inset_0_1px_0_rgba(224,242,254,0.6),inset_0_-2px_0_rgba(6,182,212,0.35)]'
+                              : item.isOwnerAction
+                              ? 'bg-gradient-to-r from-[#3a2611]/95 via-[#221a30]/92 to-[#0d1022]/88 border-amber-300/90 text-amber-100 shadow-[inset_0_1px_0_rgba(254,240,138,0.5)]'
+                              : 'bg-gradient-to-r from-[#281b38]/95 via-[#171834]/94 to-[#0b0f21]/88 border-amber-300/85 text-amber-50 shadow-[inset_0_1px_0_rgba(253,224,71,0.42)]'
+                            : item.badgeCount > 0
+                            ? 'bg-gradient-to-r from-[#2b1b12]/90 via-[#16152c]/86 to-[#090d1a]/75 border-amber-400/70 text-amber-100 hover:border-amber-300'
+                            : item.isOwnerAction
+                            ? 'bg-gradient-to-r from-[#241b12]/88 via-[#141428]/84 to-[#090d1a]/70 border-amber-400/50 text-amber-100 hover:border-amber-300'
+                            : 'bg-gradient-to-r from-[#0a1021]/88 via-[#0d152a]/80 to-[#070b17]/68 border-white/15 text-slate-200 hover:border-cyan-300/55 hover:text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                        }`}
+                      >
+                        {/* Top Flame Crest Glow in Phase 2 Hell */}
+                        {isHellMenu && (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] aaa-hell-flame-crest bg-gradient-to-r from-amber-300/70 via-orange-500/85 to-rose-500/70"
+                          />
+                        )}
+
+                        {/* Top specular edge bevel */}
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute inset-x-0 top-0 h-px ${
+                            isHellMenu
+                              ? active
+                                ? 'bg-gradient-to-r from-amber-200/90 via-orange-300/75 to-transparent'
+                                : 'bg-gradient-to-r from-orange-400/45 via-rose-500/20 to-transparent'
+                              : active
+                              ? item.primary
+                                ? 'bg-gradient-to-r from-cyan-200/85 via-white/70 to-transparent'
+                                : 'bg-gradient-to-r from-amber-200/80 via-white/50 to-transparent'
+                              : 'bg-gradient-to-r from-white/20 via-white/5 to-transparent'
+                          }`}
+                        />
+
+                        {/* Left forged energy edge notch */}
+                        <span
+                          aria-hidden="true"
+                          className={`absolute left-0 top-1 bottom-1 w-[3.5px] transition-transform duration-200 origin-center ${
+                            isHellMenu
+                              ? active
+                                ? 'scale-y-100 bg-gradient-to-b from-amber-200 via-orange-500 to-rose-500 shadow-[0_0_14px_#f97316]'
+                                : 'scale-y-50 bg-gradient-to-b from-orange-400/60 to-rose-600/60'
+                              : active
+                              ? item.primary
+                                ? 'scale-y-100 bg-gradient-to-b from-white via-cyan-300 to-sky-400 shadow-[0_0_12px_#38bdf8]'
+                                : 'scale-y-100 bg-gradient-to-b from-amber-100 via-amber-400 to-amber-200 shadow-[0_0_12px_#fbbf24]'
+                              : 'scale-y-0 bg-slate-500'
+                          }`}
+                        />
+
+                        {/* Active light sweep */}
+                        {active && (
+                          <span
+                            aria-hidden="true"
+                            className={`pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-transparent to-transparent menu-sheen-bar ${
+                              isHellMenu ? 'via-orange-200/30' : 'via-white/25'
+                            }`}
+                          />
+                        )}
+
+                        <div className="relative flex items-center gap-3 min-w-0">
+                          <span
+                            aria-hidden="true"
+                            className={`inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-sm border transition-all duration-200 ${
+                              isHellMenu
+                                ? active
+                                  ? 'border-orange-200 bg-orange-500/30 text-amber-100 rotate-45 scale-105 shadow-[0_0_14px_rgba(249,115,22,0.75)]'
+                                  : 'border-orange-500/45 bg-rose-950/80 text-orange-200 rotate-0 group-hover:border-orange-300 group-hover:text-amber-100'
+                                : active
+                                ? item.primary
+                                  ? 'border-cyan-200 bg-cyan-400/25 text-white rotate-45 scale-105 shadow-[0_0_14px_rgba(34,211,238,0.65)]'
+                                  : 'border-amber-200 bg-amber-400/25 text-amber-100 rotate-45 scale-105 shadow-[0_0_14px_rgba(251,191,36,0.55)]'
+                                : 'border-slate-600/70 bg-slate-900/80 text-slate-300 rotate-0 group-hover:border-cyan-400/60 group-hover:text-cyan-200'
+                            }`}
+                          >
+                            {'use3DDiamond' in item && item.use3DDiamond ? (
+                              <span className={`inline-flex items-center justify-center transition-transform duration-200 ${active ? '-rotate-45' : ''}`}>
+                                <SpinningDiamondIcon size={14} />
+                              </span>
+                            ) : (
+                              <Icon
+                                className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                  active ? '-rotate-45' : ''
+                                }`}
+                              />
+                            )}
+                          </span>
+
+                          <div className="flex flex-col min-w-0">
+                            <span
+                              className={`font-display font-bold tracking-wider leading-tight ${
+                                item.primary ? 'text-sm sm:text-base' : 'text-xs sm:text-[13.5px]'
+                              }`}
+                            >
+                              {item.label}
+                            </span>
+                            <span
+                              className={`text-[9.5px] sm:text-[10px] tracking-wide truncate transition-colors duration-150 ${
+                                item.badgeCount > 0
+                                  ? 'text-amber-300 font-bold'
+                                  : isHellMenu
+                                  ? active
+                                    ? 'text-orange-200/90'
+                                    : 'text-rose-200/70'
+                                  : active
+                                  ? 'text-cyan-100/85'
+                                  : 'text-slate-400/90'
+                              }`}
+                            >
+                              {item.hint}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="relative flex items-center gap-1.5 shrink-0">
+                          {item.badgeCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold tabular-nums shadow-[0_0_10px_rgba(251,191,36,0.65)]">
+                              {item.badgeCount}
+                            </span>
+                          )}
+                          <ChevronRight
+                            aria-hidden="true"
+                            className={`w-4 h-4 transition-all duration-150 ${
+                              active
+                                ? isHellMenu
+                                  ? 'text-orange-200 translate-x-0.5 opacity-100'
+                                  : item.primary
+                                  ? 'text-cyan-200 translate-x-0.5 opacity-100'
+                                  : 'text-amber-200 translate-x-0.5 opacity-100'
+                                : 'text-slate-500/70 -translate-x-1 opacity-45 group-hover:opacity-85 group-hover:translate-x-0'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {/* Quiet Unboxed Bottom Controls, Version 1.0 & Progress Whisper */}
+              <div className="relative z-10 flex items-center justify-between gap-4 text-[10px] sm:text-[11px] text-slate-200/85 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] select-none">
+                <div className="flex items-center gap-2">
+                  <span>{t.navigateHint}</span>
+                  <span aria-hidden="true" className={isHellMenu ? 'text-orange-400/85' : 'text-cyan-300/75'}>·</span>
+                  <span>{t.enterConfirm}</span>
+                  <span aria-hidden="true" className={isHellMenu ? 'text-orange-400/85' : 'text-cyan-300/75'}>·</span>
+                  <span className={isHellMenu ? 'text-orange-200 font-semibold' : 'text-cyan-200 font-semibold'}>
+                    {t.versionLabel}
+                  </span>
+                </div>
+                <div className="hidden sm:flex items-center gap-2 tabular-nums text-slate-300/90">
+                  {isHellMenu ? (
+                    <span>
+                      Hell {allCleared.filter((id) => id >= 11).length}/11
+                    </span>
+                  ) : (
+                    <span>
+                      {t.realms} {allCleared.filter((id) => id < 10).length}/10
+                    </span>
+                  )}
+                  <span aria-hidden="true" className="text-amber-300/75">·</span>
+                  <span>{t.relics} {allRelics.length}/{LEVELS.length}</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* PIXEL CUTSCENE DIALOGUE OVERLAY */}
+          {hud?.gameState === 'CUTSCENE' && hud.dialogue[hud.dialogueIndex] && (
+            <div className="absolute inset-0 bg-slate-950/55 flex items-end justify-center p-4 sm:p-6">
+              <div className="w-full max-w-3xl bg-[#0e172f]/95 border-2 border-sky-400/70 rounded-lg p-4 sm:p-5 flex items-start gap-4 shadow-xl">
+                <PixelPortrait kind={hud.dialogue[hud.dialogueIndex].portrait} size={64} />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="font-pixel text-xs text-amber-300">
+                      {hud.dialogue[hud.dialogueIndex].speaker}
+                    </span>
+                    <span className="text-[11px] tabular-nums text-slate-400">
+                      {hud.dialogueIndex + 1} / {hud.dialogue.length}
+                    </span>
+                  </div>
+                  <p className="text-sm sm:text-base text-slate-100 leading-relaxed mb-3">
+                    {hud.dialogue[hud.dialogueIndex].text}
+                  </p>
+                  <div className="flex items-center justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.skipCutscene()}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
+                    >
+                      {t.skip}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.advanceDialogue()}
+                      className="px-4 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded transition-colors cursor-pointer"
+                    >
+                      {t.continueSpace}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* REVAMPED OBSIDIAN-AETHER ESC PAUSE OVERLAY */}
+          {hud?.gameState === 'PAUSED' && (() => {
+            const currentLvl = LEVELS[hud.levelIndex];
+            const cleanRealmName = hud.levelName.replace(/^World \d+:\s*|^Secret:\s*|^Secret World:\s*/i, '');
+            const realmCode = hud.isSecret ? 'SECRET' : `W${hud.levelIndex + 1}`;
+            const relicCollected = currentLvl ? hud.relicsFound.includes(currentLvl.id) : false;
+            const pauseActions = [
+              {
+                label: t.resume,
+                hint: t.continueBattle,
+                primary: true,
+                danger: false,
+                icon: Play,
+                onClick: () => {
+                  audio.playSfx('uiClose');
+                  engineRef.current?.togglePause();
+                },
+              },
+              {
+                label: t.restartRealm,
+                hint: t.restartHint,
+                primary: false,
+                danger: false,
+                icon: RotateCcw,
+                onClick: () => {
+                  audio.playSfx('ui');
+                  engineRef.current?.retryLevel();
+                },
+              },
+              {
+                label: t.selectWorld,
+                hint: `${LEVELS.length} ${t.realms}`,
+                primary: false,
+                danger: false,
+                icon: Compass,
+                onClick: () => {
+                  audio.playSfx('ui');
+                  setWorldModalPhase((hud.phase ?? 1) === 2 ? 2 : activeMenuPhase);
+                  setShowWorldsModal(true);
+                },
+              },
+              {
+                label: t.settings,
+                hint: t.settingsHint,
+                primary: false,
+                danger: false,
+                icon: SlidersHorizontal,
+                onClick: () => {
+                  audio.playSfx('ui');
+                  setShowControlsModal(true);
+                },
+              },
+              {
+                label: t.titleMenu,
+                hint: t.titleMenuHint,
+                primary: false,
+                danger: true,
+                icon: ChevronLeft,
+                onClick: () => {
+                  audio.playSfx('uiClose');
+                  engineRef.current?.returnToTitle();
+                },
+              },
+            ];
+
+            const isHellPause = (hud.phase ?? 1) === 2;
+            return (
+              <div className="absolute inset-0 z-20 bg-slate-950/78 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+                {/* Ambient Aether / Hell Sanctuary Aura */}
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                  <div
+                    className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[30rem] h-[22rem] rounded-full blur-3xl animate-crest-pulse ${
+                      isHellPause ? 'bg-rose-600/20' : 'bg-cyan-500/16'
+                    }`}
+                  />
+                  <div
+                    className={`absolute top-1/3 left-1/2 -translate-x-1/2 w-[18rem] h-[12rem] rounded-full blur-2xl animate-crest-pulse ${
+                      isHellPause ? 'bg-orange-500/14' : 'bg-amber-400/10'
+                    }`}
+                  />
+                </div>
+
+                <div
+                  className={`relative rounded-xl max-w-md w-full p-4 sm:p-5 space-y-3.5 animate-modal-reveal overflow-hidden border ${
+                    isHellPause
+                      ? 'bg-gradient-to-b from-[#230610]/96 via-[#15040b]/96 to-[#0b0206]/98 border-rose-500/50 shadow-[0_28px_80px_rgba(225,29,72,0.34),inset_0_1px_0_rgba(251,146,60,0.22)]'
+                      : 'bg-gradient-to-b from-[#101833]/96 via-[#0b1124]/96 to-[#070b18]/98 border-cyan-400/45 shadow-[0_28px_80px_rgba(8,145,178,0.34),inset_0_1px_0_rgba(165,243,252,0.22)]'
+                  }`}
+                >
+                  {/* Top Specular Edge Gleam */}
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute top-0 left-8 right-8 h-[1.5px] bg-gradient-to-r from-transparent to-transparent ${
+                      isHellPause ? 'via-orange-400/80' : 'via-cyan-300/80'
+                    }`}
+                  />
+
+                  {/* Pause Header Lockup */}
+                  <div className="flex items-start justify-between gap-3 border-b border-slate-800/85 pb-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className="relative inline-flex items-center justify-center w-9 h-9 shrink-0"
+                      >
+                        <span
+                          className={`absolute inset-0 rounded-md border rotate-45 ${
+                            isHellPause
+                              ? 'border-orange-400/55 bg-rose-500/20 shadow-[0_0_16px_rgba(244,63,94,0.36)]'
+                              : 'border-cyan-400/50 bg-cyan-500/15 shadow-[0_0_16px_rgba(34,211,238,0.32)]'
+                          }`}
+                        />
+                        <Pause className={`relative w-4 h-4 ${isHellPause ? 'text-orange-200' : 'text-cyan-200 drop-shadow-[0_0_8px_rgba(56,189,248,0.9)]'}`} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h2 className="font-pixel text-sm sm:text-base text-amber-300 tracking-wide drop-shadow-[0_0_12px_rgba(251,191,36,0.45)]">
+                            {t.paused}
+                          </h2>
+                          <span className="text-[10px] font-bold tracking-wider text-cyan-300/90 tabular-nums">
+                            {realmCode}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold text-slate-100 truncate mt-0.5">
+                          {cleanRealmName}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.playSfx('uiClose');
+                        engineRef.current?.togglePause();
+                      }}
+                      className="px-2.5 py-1 rounded border border-slate-700/80 bg-slate-900/85 text-[11px] font-semibold text-slate-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer shrink-0"
+                    >
+                      Esc
+                    </button>
+                  </div>
+
+                  {/* Clean Unboxed Live Run Telemetry Strip */}
+                  <div className="grid grid-cols-4 gap-2 py-2 border-b border-slate-800/75 text-center text-[11px]">
+                    <div>
+                      <div className="text-slate-400">{t.health}</div>
+                      <div className={`font-bold tabular-nums ${hpPct <= 28 ? 'text-rose-400' : 'text-emerald-300'}`}>
+                        {Math.ceil(hud.hp)}/{hud.maxHp}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">{t.aether}</div>
+                      <div className="font-bold text-cyan-300 tabular-nums">
+                        {Math.floor(hud.mp)}/{hud.maxMp}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">{t.diamonds}</div>
+                      <div className="font-bold text-sky-300 tabular-nums inline-flex items-center justify-center gap-1">
+                        <SpinningDiamondIcon size={12} />
+                        <span>{diamondDisplay}</span>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">{t.relics}</div>
+                      <div className="font-bold text-amber-300 tabular-nums">
+                        {allRelics.length}/{LEVELS.length}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Realm Guardian & Relic Status Line */}
+                  {currentLvl && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 px-0.5">
+                      <span className="flex items-center gap-1.5 min-w-0 truncate">
+                        <Flame className={`w-3.5 h-3.5 shrink-0 ${hud.boss?.active ? 'text-rose-400 animate-pulse' : 'text-amber-400/80'}`} />
+                        <span className="truncate">
+                          {currentLvl.boss ? `${currentLvl.boss.name}` : currentLvl.subtitle}
+                        </span>
+                      </span>
+                      <span className={`shrink-0 font-semibold ${relicCollected ? 'text-amber-300' : 'text-slate-500'}`}>
+                        {relicCollected ? 'Relic ★' : `${hud.elapsedSeconds}s`}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Sculpted Crest Action Buttons */}
+                  <div className="flex flex-col gap-2">
+                    {pauseActions.map((act, idx) => {
+                      const active = pauseIndex === idx;
+                      const Icon = act.icon;
+                      return (
+                        <button
+                          key={act.label}
+                          type="button"
+                          onMouseEnter={() => {
+                            if (pauseIndex !== idx) {
+                              setPauseIndex(idx);
+                              audio.playSfx('ui');
+                            }
+                          }}
+                          onFocus={() => setPauseIndex(idx)}
+                          onClick={act.onClick}
+                          className={`group relative w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80 transition-transform duration-150 ease-out active:scale-[0.985] ${
+                            active ? 'translate-x-1' : 'hover:translate-x-0.5'
+                          }`}
+                        >
+                          <div
+                            className={`relative menu-crest-clip overflow-hidden px-4 py-2 border transition-colors duration-150 flex items-center justify-between gap-3 ${
+                              active
+                                ? act.primary
+                                  ? 'bg-gradient-to-r from-[#0e344e]/95 via-[#0f2442]/92 to-[#091224]/88 border-cyan-300/90 text-white shadow-[inset_0_1px_0_rgba(165,243,252,0.45)]'
+                                  : act.danger
+                                  ? 'bg-gradient-to-r from-[#2e1421]/95 via-[#1c1328]/92 to-[#0b0f21]/88 border-rose-400/75 text-rose-100'
+                                  : 'bg-gradient-to-r from-[#2c1a2e]/95 via-[#181632]/92 to-[#0b0f21]/88 border-amber-300/80 text-amber-100'
+                                : 'bg-gradient-to-r from-[#0b1020]/88 via-[#0d1428]/78 to-[#090d1a]/70 border-slate-700/65 text-slate-200 hover:border-cyan-300/50'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`absolute left-0 top-1 bottom-1 w-[3px] rounded-full transition-transform duration-200 origin-center ${
+                                active
+                                  ? act.primary
+                                    ? 'scale-y-100 bg-gradient-to-b from-cyan-200 via-sky-400 to-cyan-200 shadow-[0_0_8px_#38bdf8]'
+                                    : act.danger
+                                    ? 'scale-y-100 bg-gradient-to-b from-rose-200 via-rose-400 to-rose-200 shadow-[0_0_8px_#fb7185]'
+                                    : 'scale-y-100 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-200 shadow-[0_0_8px_#fbbf24]'
+                                  : 'scale-y-0 bg-slate-500'
+                              }`}
+                            />
+
+                            {active && (
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-y-0 left-0 w-20 bg-gradient-to-r from-transparent via-white/20 to-transparent menu-sheen-bar"
+                              />
+                            )}
+
+                            <div className="relative flex items-center gap-2.5 min-w-0">
+                              <span
+                                aria-hidden="true"
+                                className={`inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-sm border transition-transform duration-200 ${
+                                  active
+                                    ? act.primary
+                                      ? 'border-cyan-300/80 bg-cyan-400/20 text-cyan-200 rotate-45'
+                                      : act.danger
+                                      ? 'border-rose-300/80 bg-rose-400/20 text-rose-200 rotate-45'
+                                      : 'border-amber-300/80 bg-amber-400/20 text-amber-200 rotate-45'
+                                    : 'border-slate-700/80 bg-slate-900/75 text-slate-400'
+                                }`}
+                              >
+                                <Icon className={`w-3.5 h-3.5 ${active ? '-rotate-45' : ''}`} />
+                              </span>
+                              <div className="flex flex-col min-w-0">
+                                <span className="text-xs sm:text-sm font-bold tracking-wide leading-tight">
+                                  {act.label}
+                                </span>
+                                <span className={`text-[10px] ${active ? 'text-cyan-100/80' : 'text-slate-400/80'}`}>
+                                  {act.hint}
+                                </span>
+                              </div>
+                            </div>
+
+                            <ChevronRight
+                              aria-hidden="true"
+                              className={`relative w-4 h-4 shrink-0 transition-transform duration-150 ${
+                                active ? 'text-cyan-200 translate-x-0.5' : 'text-slate-500/60 opacity-50'
+                              }`}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Quick Audio Toggle & Keyboard Hint Footer */}
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] text-slate-400">
+                    <button
+                      type="button"
+                      onClick={handleToggleMute}
+                      className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                    >
+                      {muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-cyan-300" />}
+                      <span>{muted ? t.audioMuted : t.audioOn}</span>
+                    </button>
+                    <span className="select-none">{t.navigateHint}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* MODERN AAA OBSIDIAN-AETHER PORTAL SEALED OVERLAY */}
+          {hud?.gameState === 'LEVEL_CLEAR' && (() => {
+            const currentLvl = LEVELS[hud.levelIndex];
+            const cleanRealmName = hud.levelName.replace(/^World \d+:\s*|^Secret:\s*|^Secret World:\s*/i, '');
+            const realmCode = hud.isSecret ? 'SECRET' : `W${hud.levelIndex + 1}`;
+            const relicCollected = currentLvl ? allRelics.includes(currentLvl.id) : false;
+            const clearActions = [
+              {
+                label: t.nextWorld,
+                hint: t.nextWorldHint,
+                primary: true,
+                icon: Sparkles,
+                onClick: () => {
+                  audio.unlock();
+                  audio.playSfx('ui');
+                  engineRef.current?.nextLevel();
+                },
+              },
+              {
+                label: t.replayRealm,
+                hint: t.replayRealmHint,
+                primary: false,
+                icon: RotateCcw,
+                onClick: () => {
+                  audio.unlock();
+                  audio.playSfx('ui');
+                  engineRef.current?.retryLevel();
+                },
+              },
+              {
+                label: t.titleMenu,
+                hint: t.titleMenuHint,
+                primary: false,
+                icon: ChevronLeft,
+                onClick: () => {
+                  audio.unlock();
+                  audio.playSfx('uiClose');
+                  engineRef.current?.returnToTitle();
+                },
+              },
+            ];
+
+            const isHellClear = (hud.phase ?? 1) === 2;
+            return (
+              <div className="absolute inset-0 z-20 bg-[#040712]/84 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+                {/* Celestial Cyan or Hell Ember Portal Aura */}
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                  <div
+                    className={`absolute inset-0 ${
+                      isHellClear
+                        ? 'bg-[radial-gradient(circle_at_center,rgba(244,63,94,0.18)_0%,rgba(249,115,22,0.09)_38%,rgba(12,2,6,0.95)_100%)]'
+                        : 'bg-[radial-gradient(circle_at_center,rgba(34,211,238,0.16)_0%,rgba(251,191,36,0.08)_38%,rgba(3,6,18,0.94)_100%)]'
+                    }`}
+                  />
+                  <div
+                    className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[32rem] h-[20rem] rounded-full blur-3xl animate-crest-pulse ${
+                      isHellClear ? 'bg-rose-600/20' : 'bg-cyan-500/18'
+                    }`}
+                  />
+                  <div
+                    className={`absolute top-1/3 left-1/2 -translate-x-1/2 w-[18rem] h-[11rem] rounded-full blur-2xl animate-crest-pulse ${
+                      isHellClear ? 'bg-orange-500/16' : 'bg-amber-400/14'
+                    }`}
+                  />
+                  {[
+                    { left: '15%', bottom: '12%', dur: '4.6s', delay: '0s', col: isHellClear ? 'bg-rose-400' : 'bg-cyan-300' },
+                    { left: '32%', bottom: '8%', dur: '5.5s', delay: '1.1s', col: isHellClear ? 'bg-orange-400' : 'bg-amber-300' },
+                    { left: '68%', bottom: '10%', dur: '4.9s', delay: '0.5s', col: isHellClear ? 'bg-amber-400' : 'bg-sky-300' },
+                    { left: '85%', bottom: '7%', dur: '5.8s', delay: '1.7s', col: isHellClear ? 'bg-rose-300' : 'bg-amber-200' },
+                  ].map((em, eIdx) => (
+                    <span
+                      key={eIdx}
+                      className={`absolute w-1.5 h-1.5 rounded-full menu-ember ${em.col} shadow-[0_0_8px_currentColor]`}
+                      style={
+                        {
+                          left: em.left,
+                          bottom: em.bottom,
+                          '--ember-dur': em.dur,
+                          '--ember-delay': em.delay,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+                </div>
+
+                <div
+                  className={`relative rounded-2xl max-w-md w-full p-4 sm:p-5 space-y-3.5 animate-modal-reveal overflow-hidden border ${
+                    isHellClear
+                      ? 'bg-gradient-to-b from-[#230610]/96 via-[#14040a]/96 to-[#090205]/98 border-rose-500/55 shadow-[0_28px_90px_rgba(225,29,72,0.36),0_0_0_1px_rgba(251,146,60,0.18),inset_0_1px_0_rgba(251,146,60,0.28)]'
+                      : 'bg-gradient-to-b from-[#0e1938]/96 via-[#0a1126]/96 to-[#060914]/98 border-cyan-400/50 shadow-[0_28px_90px_rgba(6,182,212,0.34),0_0_0_1px_rgba(253,224,71,0.16),inset_0_1px_0_rgba(165,243,252,0.28)]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute top-0 left-8 right-8 h-[1.5px] bg-gradient-to-r from-transparent to-transparent ${
+                      isHellClear ? 'via-orange-400/85' : 'via-amber-300/85'
+                    }`}
+                  />
+
+                  {/* Sealed Astral / Hell Portal Crest Header */}
+                  <div className="flex items-center gap-3.5 pb-2">
+                    <div className="relative inline-flex items-center justify-center w-12 h-12 shrink-0">
+                      <span
+                        className={`absolute inset-0 border animate-emblem-rotate ${
+                          isHellClear ? 'rounded-md rotate-45 border-rose-400/60' : 'rounded-full border-cyan-300/55'
+                        }`}
+                      />
+                      <span
+                        className={`absolute inset-1.5 rounded-md border rotate-45 ${
+                          isHellClear
+                            ? 'border-orange-400/65 bg-gradient-to-br from-rose-600/30 to-orange-500/20 shadow-[0_0_22px_rgba(244,63,94,0.45)]'
+                            : 'border-amber-300/60 bg-gradient-to-br from-cyan-500/25 to-amber-400/15 shadow-[0_0_22px_rgba(34,211,238,0.45)]'
+                        }`}
+                      />
+                      <Sparkles className={`relative w-5 h-5 animate-flame-float ${isHellClear ? 'text-orange-300' : 'text-amber-200 drop-shadow-[0_0_10px_rgba(253,224,71,0.95)]'}`} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <h2
+                          className={`font-display text-base sm:text-lg font-extrabold tracking-wider uppercase bg-clip-text text-transparent ${
+                            isHellClear
+                              ? 'bg-gradient-to-r from-orange-200 via-amber-300 to-rose-300'
+                              : 'bg-gradient-to-r from-amber-200 via-yellow-200 to-cyan-200 drop-shadow-[0_0_14px_rgba(56,189,248,0.45)]'
+                          }`}
+                        >
+                          {t.portalSealed}
+                        </h2>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold tracking-wider tabular-nums shrink-0 border ${
+                            isHellClear
+                              ? 'bg-rose-500/15 border-rose-400/45 text-orange-200'
+                              : 'bg-cyan-500/15 border-cyan-300/40 text-cyan-200'
+                          }`}
+                        >
+                          {realmCode}
+                        </span>
+                      </div>
+                      <p className="text-[11px] sm:text-xs text-slate-300/95 mt-0.5 truncate">
+                        {cleanRealmName} · {relicCollected ? `${t.relic} ★` : t.darkRiftBanished}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Ornamental Forged Divider */}
+                  <div className="flex items-center gap-2.5" aria-hidden="true">
+                    <span className="h-px flex-1 bg-gradient-to-r from-transparent via-cyan-400/45 to-amber-300/60" />
+                    <SpinningDiamondIcon size={12} />
+                    <span className="h-px flex-1 bg-gradient-to-l from-transparent via-cyan-400/45 to-amber-300/60" />
+                  </div>
+
+                  {/* Clean Unboxed Realm Telemetry Strip */}
+                  <div className="grid grid-cols-3 gap-2 py-2 border-b border-slate-800/80 text-center text-[11px]">
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase tracking-wider">{t.diamonds}</div>
+                      <div className="font-bold text-cyan-300 tabular-nums inline-flex items-center justify-center gap-1 mt-0.5">
+                        <SpinningDiamondIcon size={12} />
+                        <span>{diamondDisplay}</span>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase tracking-wider">{t.relics}</div>
+                      <div className="font-bold text-amber-300 tabular-nums mt-0.5">
+                        {allRelics.length}/{LEVELS.length}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase tracking-wider">{t.clearTime}</div>
+                      <div className="font-bold text-sky-200 tabular-nums mt-0.5">
+                        {hud.elapsedSeconds}s
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Chamfered Crest Navigation Actions */}
+                  <div className="flex flex-col gap-2">
+                    {clearActions.map((act, idx) => {
+                      const active = levelClearIndex === idx;
+                      const Icon = act.icon;
+                      return (
+                        <button
+                          key={act.label}
+                          type="button"
+                          onMouseEnter={() => {
+                            if (levelClearIndex !== idx) {
+                              setLevelClearIndex(idx);
+                              audio.playSfx('ui');
+                            }
+                          }}
+                          onFocus={() => setLevelClearIndex(idx)}
+                          onClick={act.onClick}
+                          className={`group relative w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80 transition-transform duration-150 ease-out active:scale-[0.985] ${
+                            active ? 'translate-x-1' : 'hover:translate-x-0.5'
+                          }`}
+                        >
+                          <div
+                            className={`relative ${
+                              act.primary ? 'aaa-chamfer-primary py-2.5 px-4' : 'aaa-chamfer-plate py-2 px-4'
+                            } border transition-all duration-150 flex items-center justify-between gap-3 overflow-hidden ${
+                              active
+                                ? act.primary
+                                  ? 'bg-gradient-to-r from-[#0e3f5e]/96 via-[#12294b]/94 to-[#0a1328]/90 border-cyan-300/95 text-white shadow-[inset_0_1px_0_rgba(224,242,254,0.6),0_0_24px_rgba(34,211,238,0.28)]'
+                                  : 'bg-gradient-to-r from-[#281b38]/95 via-[#171834]/94 to-[#0b0f21]/88 border-amber-300/85 text-amber-50 shadow-[inset_0_1px_0_rgba(253,224,71,0.42)]'
+                                : 'bg-gradient-to-r from-[#0a1021]/88 via-[#0d152a]/80 to-[#070b17]/68 border-white/14 text-slate-200 hover:border-cyan-300/50'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`absolute left-0 top-1 bottom-1 w-[3px] transition-transform duration-200 origin-center ${
+                                active
+                                  ? act.primary
+                                    ? 'scale-y-100 bg-gradient-to-b from-white via-cyan-300 to-sky-400 shadow-[0_0_10px_#38bdf8]'
+                                    : 'scale-y-100 bg-gradient-to-b from-amber-100 via-amber-400 to-amber-200 shadow-[0_0_10px_#fbbf24]'
+                                  : 'scale-y-0 bg-slate-500'
+                              }`}
+                            />
+                            {active && (
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-transparent via-white/25 to-transparent menu-sheen-bar"
+                              />
+                            )}
+                            <div className="relative flex items-center gap-2.5 min-w-0">
+                              <span
+                                aria-hidden="true"
+                                className={`inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-sm border transition-all duration-200 ${
+                                  active
+                                    ? act.primary
+                                      ? 'border-cyan-200 bg-cyan-400/25 text-white rotate-45 shadow-[0_0_12px_rgba(34,211,238,0.6)]'
+                                      : 'border-amber-200 bg-amber-400/25 text-amber-100 rotate-45 shadow-[0_0_12px_rgba(251,191,36,0.5)]'
+                                    : 'border-slate-700/80 bg-slate-900/75 text-slate-400'
+                                }`}
+                              >
+                                <Icon className={`w-3.5 h-3.5 ${active ? '-rotate-45' : ''}`} />
+                              </span>
+                              <div className="flex flex-col min-w-0">
+                                <span className={`font-display font-bold tracking-wider leading-tight ${act.primary ? 'text-sm' : 'text-xs sm:text-[13px]'}`}>
+                                  {act.label}
+                                </span>
+                                <span className={`text-[10px] truncate ${active ? 'text-cyan-100/85' : 'text-slate-400/85'}`}>
+                                  {act.hint}
+                                </span>
+                              </div>
+                            </div>
+                            <ChevronRight
+                              aria-hidden="true"
+                              className={`relative w-4 h-4 shrink-0 transition-transform duration-150 ${
+                                active ? (act.primary ? 'text-cyan-200 translate-x-0.5' : 'text-amber-200 translate-x-0.5') : 'text-slate-500/60 opacity-45'
+                              }`}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/80 text-[10.5px] text-slate-400 select-none">
+                    <span>{t.navigateHint}</span>
+                    <span className="text-cyan-300/90 font-semibold tabular-nums">{t.score} {hud.score}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* MODERN AAA OBSIDIAN-CRIMSON GAME OVER / DEATH MENU */}
+          {hud?.gameState === 'GAME_OVER' && (() => {
+            const currentLvl = LEVELS[hud.levelIndex];
+            const cleanRealmName = hud.levelName.replace(/^World \d+:\s*|^Secret:\s*|^Secret World:\s*/i, '');
+            const realmCode = hud.isSecret ? 'SECRET' : `W${hud.levelIndex + 1}`;
+            const bossAlive = Boolean(hud.boss && hud.boss.active && !hud.boss.defeated);
+            const bossHpPct = hud.boss && hud.boss.maxHp > 0
+              ? Math.max(0, Math.round((hud.boss.hp / hud.boss.maxHp) * 100))
+              : 0;
+
+            const deathActions = [
+              {
+                label: t.riseAgain,
+                hint: t.riseAgainHint,
+                primary: true,
+                danger: false,
+                icon: RotateCcw,
+                onClick: () => {
+                  audio.unlock();
+                  audio.playSfx('ui');
+                  engineRef.current?.retryLevel();
+                },
+              },
+              {
+                label: t.swordArmory,
+                hint: eqSword ? `${eqSword.name} (+${eqSword.damageBonus} DMG)` : `${effectiveOwnedSwords.length} ${t.swords}`,
+                primary: false,
+                danger: false,
+                icon: Sword,
+                onClick: () => {
+                  audio.unlock();
+                  audio.playSfx('ui');
+                  setShowSwordsModal(true);
+                },
+              },
+              {
+                label: t.selectWorld,
+                hint: `${LEVELS.length} ${t.realms}`,
+                primary: false,
+                danger: false,
+                icon: Compass,
+                onClick: () => {
+                  audio.unlock();
+                  audio.playSfx('ui');
+                  setWorldModalPhase((hud.phase ?? 1) === 2 ? 2 : activeMenuPhase);
+                  setShowWorldsModal(true);
+                },
+              },
+              {
+                label: t.titleMenu,
+                hint: t.titleMenuHint,
+                primary: false,
+                danger: true,
+                icon: ChevronLeft,
+                onClick: () => {
+                  audio.unlock();
+                  audio.playSfx('uiClose');
+                  engineRef.current?.returnToTitle();
+                },
+              },
+            ];
+
+            return (
+              <div className="absolute inset-0 z-20 bg-[#05030a]/86 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+                {/* Crimson Shadow Vignette & Rising Ash Embers */}
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                  <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(225,29,72,0.16)_0%,rgba(15,6,20,0.45)_52%,rgba(3,2,8,0.92)_100%)]" />
+                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[32rem] h-[20rem] rounded-full bg-rose-600/18 blur-3xl animate-crest-pulse" />
+                  <div className="absolute bottom-1/4 left-1/2 -translate-x-1/2 w-[18rem] h-[10rem] rounded-full bg-amber-500/10 blur-2xl animate-crest-pulse" />
+                  {[
+                    { left: '16%', bottom: '12%', dur: '4.8s', delay: '0s', col: 'bg-rose-400' },
+                    { left: '34%', bottom: '6%', dur: '5.6s', delay: '1.2s', col: 'bg-amber-300' },
+                    { left: '66%', bottom: '10%', dur: '5.1s', delay: '0.6s', col: 'bg-rose-300' },
+                    { left: '84%', bottom: '8%', dur: '6.0s', delay: '1.8s', col: 'bg-cyan-300' },
+                  ].map((em, eIdx) => (
+                    <span
+                      key={eIdx}
+                      className={`absolute w-1.5 h-1.5 rounded-full menu-ember ${em.col} shadow-[0_0_8px_currentColor]`}
+                      style={
+                        {
+                          left: em.left,
+                          bottom: em.bottom,
+                          '--ember-dur': em.dur,
+                          '--ember-delay': em.delay,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+                </div>
+
+                <div className="relative bg-gradient-to-b from-[#1a0d1d]/96 via-[#100a1a]/96 to-[#070610]/98 border border-rose-500/50 rounded-2xl max-w-md w-full p-4 sm:p-5 space-y-3.5 shadow-[0_28px_90px_rgba(225,29,72,0.34),0_0_0_1px_rgba(251,191,36,0.12),inset_0_1px_0_rgba(253,164,175,0.22)] animate-modal-reveal overflow-hidden">
+                  {/* Top Crimson-Gold Specular Gleam */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-0 left-8 right-8 h-[1.5px] bg-gradient-to-r from-transparent via-rose-400/85 to-transparent"
+                  />
+
+                  {/* Shattered Aether Crest Header */}
+                  <div className="flex items-center gap-3.5 border-b border-rose-950/80 pb-3.5">
+                    <div className="relative inline-flex items-center justify-center w-11 h-11 shrink-0">
+                      <span className="absolute inset-0 rounded-md border border-rose-400/55 bg-gradient-to-br from-rose-500/25 to-amber-500/10 rotate-45 shadow-[0_0_20px_rgba(244,63,94,0.4)]" />
+                      {/* Custom Shattered Aether Diamond SVG (non-religious geometric crystal) */}
+                      <svg
+                        viewBox="0 0 28 28"
+                        className="relative w-6 h-6 drop-shadow-[0_0_10px_rgba(251,113,133,0.9)]"
+                        aria-hidden="true"
+                      >
+                        <polygon points="14,2 22,12 14,15 7,11" fill="#fda4af" />
+                        <polygon points="6,14 13,17 14,26 5,18" fill="#fb7185" />
+                        <polygon points="22,14 23,19 15,25 16,17" fill="#fde047" opacity="0.88" />
+                        <path d="M5 12 L13 15 L23 13" stroke="#fff1f2" strokeWidth="1.2" fill="none" />
+                      </svg>
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <h2 className="font-display text-base sm:text-lg font-extrabold tracking-wider uppercase bg-gradient-to-r from-rose-200 via-rose-400 to-amber-200 bg-clip-text text-transparent drop-shadow-[0_0_14px_rgba(244,63,94,0.45)]">
+                          {t.fallenInShadow}
+                        </h2>
+                        <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-400/35 text-[9.5px] font-bold tracking-wider text-rose-200 tabular-nums shrink-0">
+                          {realmCode}
+                        </span>
+                      </div>
+                      <p className="text-[11px] sm:text-xs text-slate-300/90 mt-0.5 truncate">
+                        {cleanRealmName} · {t.fallenWhisper}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Clean Battle Recap Telemetry Strip */}
+                  <div className="grid grid-cols-3 gap-2 py-2 border-b border-rose-950/70 text-center text-[11px]">
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase tracking-wider">{t.time}</div>
+                      <div className="font-bold text-slate-100 tabular-nums mt-0.5">
+                        {hud.elapsedSeconds}s
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase tracking-wider">
+                        {bossAlive ? t.bossLeft : t.relics}
+                      </div>
+                      <div className={`font-bold tabular-nums mt-0.5 ${bossAlive ? 'text-rose-300' : 'text-amber-300'}`}>
+                        {bossAlive ? `${bossHpPct}% HP` : `${allRelics.length}/${LEVELS.length}`}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase tracking-wider">{t.diamonds}</div>
+                      <div className="font-bold text-cyan-300 tabular-nums inline-flex items-center justify-center gap-1 mt-0.5">
+                        <SpinningDiamondIcon size={12} />
+                        <span>{diamondDisplay}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {currentLvl?.boss && bossAlive && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-rose-950/35 border border-rose-500/25 text-[11px]">
+                      <span className="inline-flex items-center gap-1.5 text-rose-200 font-medium truncate">
+                        <Flame className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        <span className="truncate">{currentLvl.boss.name}</span>
+                      </span>
+                      <span className="text-rose-300/90 font-semibold tabular-nums shrink-0">
+                        {hud.boss?.hp}/{hud.boss?.maxHp}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Sculpted Crest Action Buttons */}
+                  <div className="flex flex-col gap-2">
+                    {deathActions.map((act, idx) => {
+                      const active = gameOverIndex === idx;
+                      const Icon = act.icon;
+                      return (
+                        <button
+                          key={act.label}
+                          type="button"
+                          onMouseEnter={() => {
+                            if (gameOverIndex !== idx) {
+                              setGameOverIndex(idx);
+                              audio.playSfx('ui');
+                            }
+                          }}
+                          onFocus={() => setGameOverIndex(idx)}
+                          onClick={act.onClick}
+                          className={`group relative w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300/80 transition-transform duration-150 ease-out active:scale-[0.985] ${
+                            active ? 'translate-x-1' : 'hover:translate-x-0.5'
+                          }`}
+                        >
+                          <div
+                            className={`relative ${
+                              act.primary ? 'aaa-chamfer-primary py-2.5 px-4' : 'aaa-chamfer-plate py-2 px-4'
+                            } border transition-all duration-150 flex items-center justify-between gap-3 overflow-hidden ${
+                              active
+                                ? act.primary
+                                  ? 'bg-gradient-to-r from-[#58162c]/96 via-[#3d1532]/94 to-[#140c22]/90 border-amber-300/90 text-white shadow-[inset_0_1px_0_rgba(254,240,138,0.48),0_0_24px_rgba(244,63,94,0.28)]'
+                                  : act.danger
+                                  ? 'bg-gradient-to-r from-[#2e111d]/95 via-[#1c0f22]/92 to-[#0b0915]/88 border-rose-400/75 text-rose-100'
+                                  : 'bg-gradient-to-r from-[#1f1c3d]/95 via-[#131834]/92 to-[#090d1c]/88 border-cyan-300/80 text-cyan-50 shadow-[inset_0_1px_0_rgba(165,243,252,0.35)]'
+                                : 'bg-gradient-to-r from-[#110c1c]/88 via-[#0d1022]/80 to-[#080912]/72 border-white/12 text-slate-200 hover:border-rose-300/45'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`absolute left-0 top-1 bottom-1 w-[3px] transition-transform duration-200 origin-center ${
+                                active
+                                  ? act.primary
+                                    ? 'scale-y-100 bg-gradient-to-b from-amber-200 via-amber-400 to-rose-400 shadow-[0_0_10px_#fbbf24]'
+                                    : act.danger
+                                    ? 'scale-y-100 bg-gradient-to-b from-rose-200 via-rose-400 to-rose-500 shadow-[0_0_8px_#fb7185]'
+                                    : 'scale-y-100 bg-gradient-to-b from-cyan-200 via-sky-400 to-cyan-200 shadow-[0_0_8px_#38bdf8]'
+                                  : 'scale-y-0 bg-slate-500'
+                              }`}
+                            />
+
+                            {active && (
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-transparent via-white/22 to-transparent menu-sheen-bar"
+                              />
+                            )}
+
+                            <div className="relative flex items-center gap-2.5 min-w-0">
+                              <span
+                                aria-hidden="true"
+                                className={`inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-sm border transition-all duration-200 ${
+                                  active
+                                    ? act.primary
+                                      ? 'border-amber-200 bg-amber-400/25 text-amber-100 rotate-45 shadow-[0_0_12px_rgba(251,191,36,0.5)]'
+                                      : act.danger
+                                      ? 'border-rose-300/80 bg-rose-400/20 text-rose-200 rotate-45'
+                                      : 'border-cyan-300/80 bg-cyan-400/20 text-cyan-200 rotate-45'
+                                    : 'border-slate-700/80 bg-slate-900/75 text-slate-400'
+                                }`}
+                              >
+                                <Icon className={`w-3.5 h-3.5 ${active ? '-rotate-45' : ''}`} />
+                              </span>
+                              <div className="flex flex-col min-w-0">
+                                <span className={`font-display font-bold tracking-wider leading-tight ${act.primary ? 'text-sm' : 'text-xs sm:text-[13px]'}`}>
+                                  {act.label}
+                                </span>
+                                <span className={`text-[10px] truncate ${active ? 'text-amber-100/85' : 'text-slate-400/85'}`}>
+                                  {act.hint}
+                                </span>
+                              </div>
+                            </div>
+
+                            <ChevronRight
+                              aria-hidden="true"
+                              className={`relative w-4 h-4 shrink-0 transition-transform duration-150 ${
+                                active
+                                  ? act.primary
+                                    ? 'text-amber-200 translate-x-0.5'
+                                    : 'text-cyan-200 translate-x-0.5'
+                                  : 'text-slate-500/60 opacity-45'
+                              }`}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-rose-950/75 text-[10.5px] text-slate-400 select-none">
+                    <span>{t.navigateHint}</span>
+                    {eqSword && eqRarityMeta && (
+                      <span className="font-semibold truncate max-w-[150px]" style={{ color: eqRarityMeta.color }}>
+                        {eqSword.name}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* MODERN AAA OBSIDIAN-GOLD VICTORY OVERLAY */}
+          {hud?.gameState === 'VICTORY' && (() => {
+            const isPhase2Victory = (hud.phase ?? 1) === 2;
+            const targetSecretIdx = isPhase2Victory ? phase2SecretWorldIndex : secretWorldIndex;
+            const canChallengeSecret = isPhase2Victory ? phase2SecretUnlocked : secretUnlocked;
+            const showVictorySecretBtn = Boolean(canChallengeSecret && !hud.isSecret && targetSecretIdx >= 0);
+            const victoryActions = [
+                  ...(showVictorySecretBtn
+                ? [
+                    {
+                      label: isPhase2Victory ? t.enterSecretHellBtn : t.enterSecretWorldBtn,
+                      hint: isPhase2Victory
+                        ? t.enterSecretHellHint
+                        : t.enterSecretWorldHint,
+                      primary: true,
+                      icon: Crown,
+                      onClick: () => {
+                        audio.unlock();
+                        audio.playSfx('ui');
+                        handleSelectWorld(targetSecretIdx);
+                      },
+                    },
+                  ]
+                : []),
+              {
+                label: t.playAgain,
+                hint: t.playAgainHint,
+                primary: !showVictorySecretBtn,
+                icon: RotateCcw,
+                onClick: () => {
+                  audio.unlock();
+                  audio.playSfx('ui');
+                  handleStartGame();
+                },
+              },
+              {
+                label: t.titleMenu,
+                hint: t.titleMenuHint,
+                primary: false,
+                icon: ChevronLeft,
+                onClick: () => {
+                  audio.unlock();
+                  audio.playSfx('uiClose');
+                  engineRef.current?.returnToTitle();
+                },
+              },
+            ];
+
+            return (
+              <div className="absolute inset-0 z-20 bg-[#040712]/86 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+                {/* Radiant Sun-Gold & Aether Triumph Aura + Floating Embers */}
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                  <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.18)_0%,rgba(56,189,248,0.1)_45%,rgba(3,5,15,0.95)_100%)]" />
+                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[34rem] h-[22rem] rounded-full bg-amber-400/18 blur-3xl animate-crest-pulse" />
+                  <div className="absolute bottom-1/3 left-1/2 -translate-x-1/2 w-[20rem] h-[12rem] rounded-full bg-cyan-400/14 blur-2xl animate-crest-pulse" />
+                  {[
+                    { left: '14%', bottom: '10%', dur: '4.5s', delay: '0s', col: 'bg-amber-300' },
+                    { left: '30%', bottom: '6%', dur: '5.2s', delay: '0.8s', col: 'bg-cyan-300' },
+                    { left: '70%', bottom: '9%', dur: '4.8s', delay: '0.4s', col: 'bg-yellow-200' },
+                    { left: '86%', bottom: '7%', dur: '5.6s', delay: '1.4s', col: 'bg-sky-300' },
+                  ].map((em, eIdx) => (
+                    <span
+                      key={eIdx}
+                      className={`absolute w-1.5 h-1.5 rounded-full menu-ember ${em.col} shadow-[0_0_8px_currentColor]`}
+                      style={
+                        {
+                          left: em.left,
+                          bottom: em.bottom,
+                          '--ember-dur': em.dur,
+                          '--ember-delay': em.delay,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+                </div>
+
+                <div className="relative bg-gradient-to-b from-[#171636]/96 via-[#0d1128]/96 to-[#060914]/98 border border-amber-300/60 rounded-2xl max-w-md w-full p-4 sm:p-5 space-y-3.5 shadow-[0_28px_90px_rgba(251,191,36,0.28),0_0_0_1px_rgba(56,189,248,0.2),inset_0_1px_0_rgba(254,240,138,0.3)] animate-modal-reveal overflow-hidden">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-0 left-8 right-8 h-[1.5px] bg-gradient-to-r from-transparent via-amber-200/90 to-transparent"
+                  />
+
+                  <div className="flex items-center gap-3.5 pb-2">
+                    <div className="relative inline-flex items-center justify-center w-12 h-12 shrink-0">
+                      <span className="absolute inset-0 rounded-full border border-amber-300/60 animate-emblem-rotate" />
+                      <span className="absolute inset-1.5 rounded-md border border-cyan-300/60 bg-gradient-to-br from-amber-400/25 to-cyan-500/15 rotate-45 shadow-[0_0_24px_rgba(251,191,36,0.5)]" />
+                      <Crown className="relative w-5 h-5 text-amber-200 drop-shadow-[0_0_12px_rgba(253,224,71,0.95)] animate-flame-float" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="font-display text-base sm:text-lg font-extrabold tracking-wider uppercase bg-gradient-to-r from-amber-100 via-yellow-300 to-cyan-200 bg-clip-text text-transparent drop-shadow-[0_0_14px_rgba(251,191,36,0.5)]">
+                        {t.lightRestored}
+                      </h2>
+                      <p className="text-[11px] sm:text-xs text-slate-300/95 mt-0.5 leading-snug">
+                        {hud.isSecret && (hud.phase ?? 1) === 2
+                          ? t.victorySecretHellDesc
+                          : (hud.phase ?? 1) === 2
+                          ? t.victoryPhase2Desc
+                          : hud.isSecret
+                          ? t.victorySecretAetherDesc
+                          : t.victoryPhase1Desc}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Ornamental Forged Divider */}
+                  <div className="flex items-center gap-2.5" aria-hidden="true">
+                    <span className="h-px flex-1 bg-gradient-to-r from-transparent via-amber-400/55 to-cyan-300/60" />
+                    <SpinningDiamondIcon size={12} />
+                    <span className="h-px flex-1 bg-gradient-to-l from-transparent via-amber-400/55 to-cyan-300/60" />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 py-2 border-b border-slate-800/80 text-center text-[11px]">
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase tracking-wider">{t.diamonds}</div>
+                      <div className="font-bold text-cyan-300 tabular-nums inline-flex items-center justify-center gap-1 mt-0.5">
+                        <SpinningDiamondIcon size={12} />
+                        <span>{diamondDisplay}</span>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase tracking-wider">{t.relicsFound}</div>
+                      <div className="font-bold text-amber-300 tabular-nums mt-0.5">
+                        {allRelics.length}/{LEVELS.length}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase tracking-wider">{t.clearTime}</div>
+                      <div className="font-bold text-sky-200 tabular-nums mt-0.5">
+                        {hud.elapsedSeconds}s
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    {victoryActions.map((act, idx) => {
+                      const active = victoryIndex === idx;
+                      const Icon = act.icon;
+                      return (
+                        <button
+                          key={act.label}
+                          type="button"
+                          onMouseEnter={() => {
+                            if (victoryIndex !== idx) {
+                              setVictoryIndex(idx);
+                              audio.playSfx('ui');
+                            }
+                          }}
+                          onFocus={() => setVictoryIndex(idx)}
+                          onClick={act.onClick}
+                          className={`group relative w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 transition-transform duration-150 ease-out active:scale-[0.985] ${
+                            active ? 'translate-x-1' : 'hover:translate-x-0.5'
+                          }`}
+                        >
+                          <div
+                            className={`relative ${
+                              act.primary ? 'aaa-chamfer-primary py-2.5 px-4' : 'aaa-chamfer-plate py-2 px-4'
+                            } border transition-all duration-150 flex items-center justify-between gap-3 overflow-hidden ${
+                              active
+                                ? act.primary
+                                  ? 'bg-gradient-to-r from-[#453112]/96 via-[#232040]/94 to-[#0a1328]/90 border-amber-300/95 text-white shadow-[inset_0_1px_0_rgba(254,240,138,0.6),0_0_24px_rgba(251,191,36,0.3)]'
+                                  : 'bg-gradient-to-r from-[#1f1c3d]/95 via-[#131834]/92 to-[#090d1c]/88 border-cyan-300/80 text-cyan-50 shadow-[inset_0_1px_0_rgba(165,243,252,0.35)]'
+                                : 'bg-gradient-to-r from-[#0a1021]/88 via-[#0d152a]/80 to-[#070b17]/68 border-white/14 text-slate-200 hover:border-amber-300/50'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`absolute left-0 top-1 bottom-1 w-[3px] transition-transform duration-200 origin-center ${
+                                active
+                                  ? act.primary
+                                    ? 'scale-y-100 bg-gradient-to-b from-amber-100 via-amber-400 to-cyan-300 shadow-[0_0_10px_#fbbf24]'
+                                    : 'scale-y-100 bg-gradient-to-b from-cyan-200 via-sky-400 to-cyan-200 shadow-[0_0_10px_#38bdf8]'
+                                  : 'scale-y-0 bg-slate-500'
+                              }`}
+                            />
+                            {active && (
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-transparent via-white/25 to-transparent menu-sheen-bar"
+                              />
+                            )}
+                            <div className="relative flex items-center gap-2.5 min-w-0">
+                              <span
+                                aria-hidden="true"
+                                className={`inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-sm border transition-all duration-200 ${
+                                  active
+                                    ? act.primary
+                                      ? 'border-amber-200 bg-amber-400/25 text-amber-100 rotate-45 shadow-[0_0_12px_rgba(251,191,36,0.55)]'
+                                      : 'border-cyan-200 bg-cyan-400/20 text-cyan-100 rotate-45 shadow-[0_0_12px_rgba(34,211,238,0.5)]'
+                                    : 'border-slate-700/80 bg-slate-900/75 text-slate-400'
+                                }`}
+                              >
+                                <Icon className={`w-3.5 h-3.5 ${active ? '-rotate-45' : ''}`} />
+                              </span>
+                              <div className="flex flex-col min-w-0">
+                                <span className={`font-display font-bold tracking-wider leading-tight ${act.primary ? 'text-sm' : 'text-xs sm:text-[13px]'}`}>
+                                  {act.label}
+                                </span>
+                                <span className={`text-[10px] truncate ${active ? 'text-amber-100/85' : 'text-slate-400/85'}`}>
+                                  {act.hint}
+                                </span>
+                              </div>
+                            </div>
+                            <ChevronRight
+                              aria-hidden="true"
+                              className={`relative w-4 h-4 shrink-0 transition-transform duration-150 ${
+                                active ? (act.primary ? 'text-amber-200 translate-x-0.5' : 'text-cyan-200 translate-x-0.5') : 'text-slate-500/60 opacity-45'
+                              }`}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/80 text-[10.5px] text-slate-400 select-none">
+                    <span>{t.navigateHint}</span>
+                    <span className="text-amber-300/90 font-semibold tabular-nums">{t.score} {hud.score}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Optional Floating On-Screen Touch / Click Pad inside Fullscreen Stage */}
+          {hud && hud.gameState === 'PLAYING' && (
+            <div
+              aria-label="Touch Arcade Controls"
+              className={`${
+                showTouchControls ? 'flex' : 'flex md:hidden'
+              } absolute bottom-2 right-2 z-20 items-center justify-end gap-2 bg-slate-950/45 backdrop-blur-sm border border-white/15 rounded-xl px-2.5 py-2 select-none`}
+            >
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  {...bindHold('ArrowLeft')}
+                  aria-label="Move Left"
+                  className="w-10 h-10 flex items-center justify-center bg-slate-900/80 active:bg-sky-600 rounded-lg border border-slate-700"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  {...bindHold('ArrowRight')}
+                  aria-label="Move Right"
+                  className="w-10 h-10 flex items-center justify-center bg-slate-900/80 active:bg-sky-600 rounded-lg border border-slate-700"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  {...bindHold('KeyH')}
+                  className={`px-2.5 h-10 text-xs font-semibold rounded-lg border ${
+                    hud?.finisherReady && hud.gameState === 'PLAYING'
+                      ? 'bg-gradient-to-r from-amber-700/95 to-rose-700/95 border-amber-300 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.6)] animate-pulse'
+                      : 'bg-cyan-950/85 active:bg-cyan-600 border-cyan-400/55 text-cyan-200'
+                  }`}
+                >
+                  {hud?.finisherReady && hud.gameState === 'PLAYING' ? 'H★' : 'H'}
+                </button>
+                <button
+                  type="button"
+                  {...bindHold('KeyG')}
+                  className="px-2.5 h-10 text-xs font-semibold bg-amber-950/85 active:bg-amber-600 rounded-lg border border-amber-400/55 text-amber-200"
+                >
+                  G
+                </button>
+                <button
+                  type="button"
+                  {...bindHold('KeyK')}
+                  className="px-2.5 h-10 text-xs font-semibold bg-fuchsia-950/85 active:bg-fuchsia-600 rounded-lg border border-fuchsia-400/55 text-fuchsia-200"
+                >
+                  K
+                </button>
+                <button
+                  type="button"
+                  {...bindHold('Space')}
+                  aria-label="Jump"
+                  className="w-11 h-10 flex items-center justify-center bg-amber-400 active:bg-amber-300 text-slate-950 font-bold rounded-lg"
+                >
+                  <ChevronUp className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Revamped AAA Obsidian-Aether & Phase 2 Hell Select World Modal */}
+      {showWorldsModal && (() => {
+        const effectiveWorldModalPhase: 1 | 2 = effectivePhase2Unlocked ? worldModalPhase : 1;
+        const isPhase2Tab = effectiveWorldModalPhase === 2;
+        const visibleLevels = LEVELS.map((lvl, idx) => ({ lvl, idx })).filter(
+          ({ lvl }) => (lvl.phase ?? 1) === effectiveWorldModalPhase
+        );
+        const phaseMainLevels = visibleLevels.filter(({ lvl }) => !lvl.isSecret);
+        const phaseClearedCount = phaseMainLevels.filter(({ lvl }) =>
+          allCleared.includes(lvl.id)
+        ).length;
+        const totalPhaseCount = phaseMainLevels.length;
+        const pct = Math.round((phaseClearedCount / Math.max(1, totalPhaseCount)) * 100);
+        const phase1MainProgress = LEVELS.filter(
+          (l) => !l.isSecret && (l.phase ?? 1) === 1 && allCleared.includes(l.id)
+        ).length;
+
+        return (
+          <div className="fixed inset-0 z-40 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+            <div
+              className={`relative rounded-2xl max-w-3xl w-full p-5 sm:p-6 space-y-4 animate-modal-reveal overflow-hidden border ${
+                isPhase2Tab
+                  ? 'aaa-hell-panel border-orange-500/50'
+                  : 'aaa-glass-panel border-cyan-400/40'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent to-transparent ${
+                  isPhase2Tab ? 'via-orange-400/85' : 'via-cyan-300/80'
+                }`}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`inline-flex items-center justify-center w-10 h-10 rounded-xl border ${
+                      isPhase2Tab
+                        ? 'bg-gradient-to-br from-rose-600/30 to-orange-950/50 border-orange-400/60 text-orange-200 shadow-[0_0_20px_rgba(249,115,22,0.3)]'
+                        : 'bg-gradient-to-br from-cyan-500/25 to-sky-900/40 border-cyan-300/50 text-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.25)]'
+                    }`}
+                  >
+                    {isPhase2Tab ? <Flame className="w-5 h-5" /> : <Compass className="w-5 h-5" />}
+                  </span>
+                  <div>
+                    <h2
+                      className={`font-display text-base sm:text-lg font-extrabold tracking-wider uppercase ${
+                        isPhase2Tab ? 'text-orange-200' : 'text-amber-200'
+                      }`}
+                    >
+                      {t.selectWorld} · {isPhase2Tab ? t.hellMenuLabel : t.phase1MenuLabel}
+                    </h2>
+                    <p className="text-[11px] text-slate-400 tabular-nums">
+                      {t.mainRealmsCleared}:{' '}
+                      <strong className={isPhase2Tab ? 'text-orange-300' : 'text-cyan-200'}>
+                        {phaseClearedCount}/{totalPhaseCount}
+                      </strong>{' '}
+                      · {visibleLevels.length} {t.realms}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 ml-auto">
+                  <div className="hidden sm:flex items-center gap-2 min-w-[140px]">
+                    <div className="h-1.5 flex-1 rounded-full bg-slate-900 overflow-hidden border border-white/10">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          isPhase2Tab
+                            ? 'bg-gradient-to-r from-rose-500 to-amber-400'
+                            : 'bg-gradient-to-r from-cyan-400 to-amber-300'
+                        }`}
+                        style={{ width: `${Math.max(4, pct)}%` }}
+                      />
+                    </div>
+                    <span
+                      className={`text-[11px] font-bold tabular-nums ${
+                        isPhase2Tab ? 'text-orange-200' : 'text-cyan-200'
+                      }`}
+                    >
+                      {pct}%
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.playSfx('uiClose');
+                      setShowWorldsModal(false);
+                    }}
+                    className="aaa-btn-forged inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-white/15 bg-slate-900/90 text-xs font-semibold text-slate-200 hover:text-white hover:border-cyan-400/60 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>{t.close}</span>
+                  </button>
+                </div>
+              </div>
+
+              {isPhase2Tab && !effectivePhase2Unlocked && (
+                <div className="rounded-xl border border-orange-500/45 bg-rose-950/45 px-4 py-3 text-xs space-y-1.5">
+                  <div className="flex items-center gap-2 font-bold text-orange-200">
+                    <Lock className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                    <span>{t.hellRequirementHint}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-rose-200/85 tabular-nums">
+                    <span>{t.worlds1to10Label}: {phase1MainProgress}/10</span>
+                    <span>{t.swordsReqLabel}: {ownedUpToLegendaryCount}/{upToLegendarySwords.length}</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[58vh] overflow-y-auto aether-scroll pr-1.5">
+                {visibleLevels.map(({ lvl, idx }) => {
+                  const isSecret = Boolean(lvl.isSecret);
+                  const isHellWorld = (lvl.phase ?? 1) === 2;
+                  const lockedSecret = isSecret && (isHellWorld ? !phase2SecretUnlocked : !secretUnlocked);
+                  const lockedHell =
+                    isHellWorld &&
+                    !isSecret &&
+                    (!effectivePhase2Unlocked || (!isOwner && lvl.id > 11 && !allCleared.includes(lvl.id - 1)));
+                  const isLocked = lockedSecret || lockedHell;
+                  const cleared = allCleared.includes(lvl.id);
+                  const relicFound = allRelics.includes(lvl.id);
+
+                  return (
+                    <button
+                      key={lvl.key}
+                      type="button"
+                      disabled={isLocked}
+                      onClick={() => handleSelectWorld(idx)}
+                      className={`group relative overflow-hidden aaa-card-interactive text-left p-4 rounded-xl border flex flex-col justify-between gap-2.5 cursor-pointer disabled:cursor-not-allowed ${
+                        isLocked
+                          ? isSecret
+                            ? isHellWorld
+                              ? 'sm:col-span-2 bg-[#110409]/85 border-rose-900/75 text-slate-500'
+                              : 'sm:col-span-2 bg-slate-950/75 border-slate-800 text-slate-500'
+                            : 'bg-[#12070b]/80 border-rose-950/70 text-slate-500'
+                          : isSecret
+                          ? isHellWorld
+                            ? 'sm:col-span-2 bg-gradient-to-r from-[#2c0512]/95 via-[#17041c]/95 to-[#2b0c06]/90 hover:border-rose-400 border-rose-500/75 text-slate-100 shadow-[0_0_32px_rgba(244,63,94,0.32)]'
+                            : 'sm:col-span-2 bg-gradient-to-r from-indigo-950/90 via-[#151336]/95 to-amber-950/80 hover:border-amber-300 border-amber-400/60 text-slate-100 shadow-[0_0_28px_rgba(251,191,36,0.2)]'
+                          : isHellWorld
+                          ? 'bg-gradient-to-b from-[#2b0b12]/95 to-[#120509]/95 hover:border-orange-400/80 border-rose-500/35 text-slate-100 shadow-[inset_0_1px_0_rgba(251,146,60,0.16)]'
+                          : 'bg-gradient-to-b from-[#111b36]/95 to-[#090e1d]/95 hover:border-cyan-300/70 border-white/12 text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                      }`}
+                    >
+                      {!isLocked && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 -left-16 w-24 bg-gradient-to-r from-transparent via-white/12 to-transparent -skew-x-12 group-hover:translate-x-[520%] transition-transform duration-700"
+                        />
+                      )}
+
+                      <div className="relative flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-[11px] font-bold tracking-wider uppercase">
+                            <span
+                              className={
+                                isSecret
+                                  ? isHellWorld
+                                    ? 'text-rose-400'
+                                    : 'text-amber-300'
+                                  : isHellWorld
+                                  ? 'text-orange-300'
+                                  : 'text-cyan-300'
+                              }
+                            >
+                              {isSecret ? (isHellWorld ? t.secretHellRealmTag : t.secretRealmTag) : isHellWorld ? `${t.hellLabelPrefix} ${lvl.id - 10}` : `${t.worldLabelPrefix} ${idx + 1}`}
+                            </span>
+                            <span aria-hidden="true" className="text-slate-600">·</span>
+                            <span className="text-slate-400 font-medium truncate">
+                              {lvl.theme}
+                            </span>
+                          </div>
+                          <div
+                            className={`mt-1 text-sm sm:text-[15px] font-bold truncate transition-colors ${
+                              isLocked
+                                ? 'text-slate-400'
+                                : isHellWorld
+                                ? 'text-white group-hover:text-orange-100'
+                                : 'text-white group-hover:text-cyan-100'
+                            }`}
+                          >
+                            {lvl.name.replace(/^World \d+:\s*|^Secret World:\s*|^Secret Hell:\s*|^Secret:\s*|^Hell [IVXLCDM]+:\s*/i, '')}
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-400 line-clamp-1">
+                            {lockedSecret
+                              ? isHellWorld
+                                ? t.hellSecretClearRule
+                                : t.worldProgressClearRule
+                              : lockedHell
+                              ? !effectivePhase2Unlocked
+                                ? t.locked
+                                : `${t.clearPrevHell} ${lvl.id - 11}`
+                              : lvl.subtitle}
+                          </p>
+                        </div>
+
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-bold shrink-0 px-2.5 py-1 rounded-md border ${
+                            isLocked
+                              ? 'bg-slate-900 border-slate-700 text-slate-400'
+                              : relicFound
+                              ? 'bg-amber-400/20 text-amber-200 border-amber-400/50'
+                              : cleared
+                              ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
+                              : isHellWorld
+                              ? 'bg-orange-500/18 text-orange-200 border-orange-400/55 group-hover:bg-orange-500/30'
+                              : 'bg-cyan-500/15 text-cyan-200 border-cyan-400/45 group-hover:bg-cyan-400/25'
+                          }`}
+                        >
+                          {isLocked ? (
+                            <>
+                              <Lock className="w-3 h-3" />
+                              <span>{t.locked}</span>
+                            </>
+                          ) : relicFound ? (
+                            <>
+                              <Sparkles className="w-3 h-3" />
+                              <span>{t.relic}</span>
+                            </>
+                          ) : cleared ? (
+                            <>
+                              <Check className="w-3 h-3" />
+                              <span>{t.cleared}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-3 h-3" />
+                              <span>{t.play}</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+
+                      {lockedSecret ? (
+                        <div className="relative pt-2 border-t border-slate-800/80 flex items-center gap-3 text-[11px] text-slate-400">
+                          <div className="h-1.5 flex-1 rounded-full bg-slate-900 overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-cyan-400 to-amber-300"
+                              style={{ width: `${Math.max(2, pct)}%` }}
+                            />
+                          </div>
+                          <span className="tabular-nums font-semibold text-slate-300">
+                            {phaseClearedCount}/{totalPhaseCount} {t.cleared}
+                          </span>
+                        </div>
+                      ) : (
+                        lvl.boss && (
+                          <div className="relative flex items-center justify-between text-[11px] pt-2 border-t border-white/10 text-slate-400">
+                            <span className="flex items-center gap-1.5 truncate">
+                              <Flame className={`w-3.5 h-3.5 shrink-0 ${isHellWorld ? 'text-orange-400' : 'text-rose-400'}`} />
+                              <span className="truncate text-slate-300">{lvl.boss.name}</span>
+                            </span>
+                            <span className="tabular-nums text-slate-400 shrink-0 font-semibold">
+                              {lvl.boss.hp} HP
+                            </span>
+                          </div>
+                        )
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Phase 1 <-> Phase 2 Corner Switcher Bar (1 phase <- bottom-left | 2 phase -> bottom-right) */}
+              <div className="flex items-center justify-between pt-2 border-t border-white/10">
+                <div>
+                  {isPhase2Tab && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.unlock();
+                        audio.playSfx('ui');
+                        setWorldModalPhase(1);
+                      }}
+                      className="aaa-btn-forged inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-cyan-300/60 bg-gradient-to-r from-cyan-950/90 to-slate-900/90 hover:border-cyan-200 text-xs font-extrabold tracking-wide text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.28)] cursor-pointer"
+                    >
+                      <span>{t.phase1Button}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  {!isPhase2Tab && effectivePhase2Unlocked && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.unlock();
+                        audio.playSfx('ui');
+                        setWorldModalPhase(2);
+                      }}
+                      className="aaa-btn-forged inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-orange-400/75 bg-gradient-to-r from-rose-950/95 via-orange-950/90 to-amber-950/85 hover:border-orange-300 text-xs font-extrabold tracking-wide text-orange-100 shadow-[0_0_20px_rgba(249,115,22,0.38)] cursor-pointer"
+                    >
+                      <Flame className="w-3.5 h-3.5 text-orange-400" />
+                      <span>{t.phase2Button}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Revamped AAA Obsidian-Aether Settings Modal */}
+      {showControlsModal && (
+        <div className="fixed inset-0 z-40 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="relative aaa-glass-panel border border-cyan-400/40 rounded-2xl max-w-lg w-full max-h-[88vh] overflow-y-auto aether-scroll p-5 sm:p-6 space-y-4 animate-modal-reveal">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/75 to-transparent"
+            />
+            <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500/25 to-amber-900/40 border border-amber-300/50 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.22)]">
+                  <SlidersHorizontal className="w-5 h-5" />
+                </span>
+                <div>
+                  <h2 className="font-display text-base sm:text-lg font-extrabold text-amber-200 tracking-wider uppercase">
+                    {t.settings}
+                  </h2>
+                  <p className="text-[11px] text-slate-400">{t.settingsSubtitle}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  audio.playSfx('uiClose');
+                  setShowLanguagePicker(false);
+                  setLanguageSearch('');
+                  setShowControlsModal(false);
+                }}
+                className="aaa-btn-forged inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-white/15 bg-slate-900/90 text-xs font-semibold text-slate-200 hover:text-white hover:border-cyan-400/60 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{t.close}</span>
+              </button>
+            </div>
+
+            {/* Interactive Sculpted Switches */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                className="aaa-card-interactive flex items-center justify-between px-4 py-3 rounded-xl border border-white/12 bg-gradient-to-b from-[#111936] to-[#0a1024] hover:border-cyan-400/60 text-xs cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+              >
+                <div className="text-left">
+                  <div className="text-slate-100 font-bold">{t.soundMusic}</div>
+                  <div className="text-[10px] text-slate-400">{muted ? t.muted : t.active}</div>
+                </div>
+                <span
+                  className={`inline-flex items-center w-12 h-6 rounded-full p-0.5 border transition-colors ${
+                    !muted
+                      ? 'bg-gradient-to-r from-cyan-500 to-sky-400 border-cyan-200/70 justify-end shadow-[0_0_14px_rgba(34,211,238,0.45)]'
+                      : 'bg-slate-800 border-slate-600 justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-white shadow-md" />
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audio.playSfx('ui');
+                  setShowTouchControls((v) => !v);
+                }}
+                className="aaa-card-interactive flex items-center justify-between px-4 py-3 rounded-xl border border-white/12 bg-gradient-to-b from-[#111936] to-[#0a1024] hover:border-amber-400/60 text-xs cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+              >
+                <div className="text-left">
+                  <div className="text-slate-100 font-bold">{t.touchPad}</div>
+                  <div className="text-[10px] text-slate-400">{showTouchControls ? t.shown : t.mobileOnly}</div>
+                </div>
+                <span
+                  className={`inline-flex items-center w-12 h-6 rounded-full p-0.5 border transition-colors ${
+                    showTouchControls
+                      ? 'bg-gradient-to-r from-amber-400 to-yellow-300 border-amber-200/70 justify-end shadow-[0_0_14px_rgba(251,191,36,0.45)]'
+                      : 'bg-slate-800 border-slate-600 justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-white shadow-md" />
+                </span>
+              </button>
+            </div>
+
+            {/* 30-Language Selector Button & Expandable Picker */}
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                aria-expanded={showLanguagePicker}
+                onClick={() => {
+                  audio.playSfx('ui');
+                  setShowLanguagePicker((v) => !v);
+                }}
+                className={`aaa-card-interactive w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition-all ${
+                  showLanguagePicker
+                    ? 'border-cyan-300/75 bg-gradient-to-r from-[#102646] via-[#121c3a] to-[#0a1124] shadow-[0_0_22px_rgba(34,211,238,0.22)]'
+                    : 'border-white/15 bg-gradient-to-r from-[#101833] via-[#0d142c] to-[#090e1f] hover:border-cyan-400/60'
+                }`}
+              >
+                <div className="flex items-center gap-3 text-left min-w-0">
+                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500/25 to-sky-700/25 border border-cyan-300/50 text-cyan-200 shrink-0 shadow-[0_0_12px_rgba(34,211,238,0.25)]">
+                    <Globe className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-slate-100 font-bold truncate">{t.languageLabel}</div>
+                    <div className="text-[10px] text-cyan-200/80 truncate">{t.languageSubtitle}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-500/15 border border-cyan-300/45 text-[11px] font-bold text-cyan-100">
+                    <span className="text-amber-300 font-extrabold">{currentLangMeta.shortTag}</span>
+                    <span>{currentLangMeta.nativeName}</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-cyan-200 transition-transform duration-200 ${
+                      showLanguagePicker ? 'rotate-180' : ''
+                    }`}
+                  />
+                </div>
+              </button>
+
+              {showLanguagePicker && (
+                <div className="rounded-xl border border-cyan-400/35 bg-[#070c1b]/95 p-3 space-y-2.5 shadow-[inset_0_1px_0_rgba(165,243,252,0.12),0_16px_40px_rgba(2,6,23,0.65)] animate-modal-reveal">
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={languageSearch}
+                        onChange={(e) => setLanguageSearch(e.target.value)}
+                        placeholder={t.searchLanguage}
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0b1227] border border-white/15 focus:border-cyan-300/75 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500"
+                      />
+                    </div>
+                    <span className="px-2 py-1 rounded-md bg-slate-900 border border-white/10 text-[10px] font-bold tabular-nums text-cyan-200 shrink-0">
+                      {filteredLanguages.length}/{LANGUAGES.length}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-52 overflow-y-auto aether-scroll pr-1">
+                    {filteredLanguages.map((lang) => {
+                      const isSelected = lang.code === language;
+                      return (
+                        <button
+                          key={lang.code}
+                          type="button"
+                          onClick={() => {
+                            audio.unlock();
+                            audio.playSfx('ui');
+                            setLanguage(lang.code);
+                          }}
+                          className={`group relative flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-left transition-all cursor-pointer ${
+                            isSelected
+                              ? 'border-cyan-300/85 bg-gradient-to-r from-cyan-500/25 via-sky-500/20 to-amber-400/15 text-white shadow-[0_0_14px_rgba(34,211,238,0.28)]'
+                              : 'border-white/10 bg-[#0d1429]/85 text-slate-200 hover:border-cyan-300/50 hover:bg-[#121c38]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`text-[9px] font-extrabold px-1 py-0.2 rounded ${
+                                  isSelected
+                                    ? 'bg-amber-300 text-slate-950'
+                                    : 'bg-slate-800 text-cyan-300'
+                                }`}
+                              >
+                                {lang.shortTag}
+                              </span>
+                              <span className="text-[11px] font-bold truncate">
+                                {lang.nativeName}
+                              </span>
+                            </div>
+                            <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
+                              {lang.englishName}
+                            </div>
+                          </div>
+                          {isSelected && (
+                            <Check className="w-3.5 h-3.5 text-cyan-200 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Main Menu Phase Switcher (Unlocked after Hell Portal or Owner VIP) */}
+            {effectivePhase2Unlocked && (
+              <div className="rounded-xl border border-orange-400/45 bg-gradient-to-r from-[#240b12]/90 via-[#180a16]/90 to-[#0e0c1f]/90 p-3.5 space-y-2.5 shadow-[inset_0_1px_0_rgba(251,146,60,0.18)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-orange-200">
+                    <Flame className="w-4 h-4 text-orange-400 shrink-0" />
+                    <span>{t.mainMenuPhaseSetting}</span>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    {activeMenuPhase === 2 ? t.hellMenuLabel : t.phase1MenuLabel}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.unlock();
+                      audio.playSfx('ui');
+                      setMenuPhase(1);
+                      try {
+                        window.localStorage.setItem('soa_menu_phase', '1');
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className={`px-3 py-2 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                      activeMenuPhase === 1
+                        ? 'border-cyan-300 bg-cyan-500/25 text-white shadow-[0_0_14px_rgba(34,211,238,0.3)]'
+                        : 'border-white/12 bg-slate-900/80 text-slate-300 hover:border-cyan-400/50'
+                    }`}
+                  >
+                    {t.phase1MenuLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.unlock();
+                      audio.playSfx('ui');
+                      setMenuPhase(2);
+                      try {
+                        window.localStorage.setItem('soa_menu_phase', '2');
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className={`px-3 py-2 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                      activeMenuPhase === 2
+                        ? 'border-orange-300 bg-gradient-to-r from-rose-600/35 to-orange-500/30 text-orange-100 shadow-[0_0_16px_rgba(249,115,22,0.38)]'
+                        : 'border-white/12 bg-slate-900/80 text-slate-300 hover:border-orange-400/50'
+                    }`}
+                  >
+                    {t.hellMenuLabel}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Replay Intro Actions (Strictly visible on Title Menu only: 1st = Intro 1, 2nd = Intro 2) */}
+            {onTitleScreen && (
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.playSfx('ui');
+                    setShowLanguagePicker(false);
+                    setLanguageSearch('');
+                    setShowControlsModal(false);
+                    setShowIntro(true);
+                  }}
+                  className="aaa-card-interactive w-full flex items-center justify-between px-4 py-3 rounded-xl border border-cyan-400/35 bg-gradient-to-r from-[#0e1f3d] via-[#101835] to-[#0a1024] hover:border-cyan-300/75 text-xs cursor-pointer shadow-[inset_0_1px_0_rgba(165,243,252,0.16)]"
+                >
+                  <div className="flex items-center gap-3 text-left">
+                    <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-300/50 text-cyan-200">
+                      <Play className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <div className="text-slate-100 font-bold">{t.replayIntroTitle}</div>
+                      <div className="text-[10px] text-cyan-200/80">{t.replayIntroDesc}</div>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-cyan-400/20 border border-cyan-300/45 text-[11px] font-bold text-cyan-100">
+                    {t.watch}
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+
+                {effectivePhase2Unlocked && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.playSfx('ui');
+                      setShowLanguagePicker(false);
+                      setLanguageSearch('');
+                      setShowControlsModal(false);
+                      phase2IntroOriginRef.current = 'settings';
+                      setShowPhase2Intro(true);
+                    }}
+                    className="aaa-card-interactive w-full flex items-center justify-between px-4 py-3 rounded-xl border border-orange-500/40 bg-gradient-to-r from-[#280a16] via-[#1b0816] to-[#0d040c] hover:border-orange-400/80 text-xs cursor-pointer shadow-[inset_0_1px_0_rgba(251,146,60,0.18)]"
+                  >
+                    <div className="flex items-center gap-3 text-left">
+                      <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-orange-500/20 border border-orange-400/55 text-orange-300">
+                        <Flame className="w-4 h-4" />
+                      </span>
+                      <div>
+                        <div className="text-orange-100 font-bold">{t.replayIntro2Title}</div>
+                        <div className="text-[10px] text-orange-200/80">{t.replayIntro2Desc}</div>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-orange-500/25 border border-orange-400/50 text-[11px] font-bold text-orange-100">
+                      {t.watch}
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Keycap Bindings */}
+            <div className="space-y-2 text-xs">
+              {[
+                {
+                  action: t.keyRun,
+                  keys: ['A', 'D', '←', '→'],
+                  tone: 'text-white border-slate-500/80 bg-gradient-to-b from-slate-700 to-slate-900',
+                },
+                {
+                  action: t.keyJump,
+                  keys: ['Space', 'W', '↑'],
+                  tone: 'text-amber-100 border-amber-400/65 bg-gradient-to-b from-amber-800/80 to-amber-950',
+                },
+                {
+                  action: t.keyCleave,
+                  keys: ['H'],
+                  tone: 'text-cyan-100 border-cyan-400/75 bg-gradient-to-b from-cyan-800/80 to-cyan-950',
+                },
+                {
+                  action: t.keyWave,
+                  keys: ['G'],
+                  tone: 'text-amber-100 border-amber-400/75 bg-gradient-to-b from-amber-800/80 to-amber-950',
+                },
+                {
+                  action: t.keyCataclysm,
+                  keys: ['K'],
+                  tone: 'text-fuchsia-100 border-fuchsia-400/75 bg-gradient-to-b from-fuchsia-800/80 to-fuchsia-950',
+                },
+                {
+                  action: t.keyPause,
+                  keys: ['Esc', 'P'],
+                  tone: 'text-slate-100 border-slate-500/80 bg-gradient-to-b from-slate-700 to-slate-900',
+                },
+              ].map((row) => (
+                <div
+                  key={row.action}
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#090f20]/90 border border-white/10"
+                >
+                  <span className="text-slate-200 font-medium">{row.action}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {row.keys.map((k) => (
+                      <kbd
+                        key={k}
+                        className={`aaa-keycap px-2.5 py-1 rounded-md border text-[11px] font-bold ${row.tone}`}
+                      >
+                        {k}
+                      </kbd>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Shadow of Aether</span>
+              <span className="font-bold text-cyan-200">{t.versionLabel}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dual-Phase World Atlas & Codex Bestiary Modal */}
+      {showBestiaryModal && (
+        <BestiaryModal
+          lang={language}
+          t={t}
+          slainEnemies={slainEnemies}
+          defeatedBosses={defeatedBosses}
+          levelsCleared={allCleared}
+          relicsFound={allRelics}
+          phase2Unlocked={effectivePhase2Unlocked}
+          isOwner={isOwner}
+          onEnterWorld={(idx) => handleSelectWorld(idx)}
+          onClose={() => setShowBestiaryModal(false)}
+        />
+      )}
+
+      {/* Sword Gacha Modal */}
+      {showGachaModal && (
+        <GachaModal
+          lang={language}
+          t={t}
+          diamonds={diamonds}
+          isInfiniteDiamonds={isOwner}
+          isOwner={isOwner}
+          phase2Unlocked={effectivePhase2Unlocked}
+          ownedSwords={effectiveOwnedSwords}
+          equippedSwordId={equippedSwordId}
+          onSpinBanner={handleSpinBanner}
+          onEquipSword={handleEquipSword}
+          onClose={() => setShowGachaModal(false)}
+        />
+      )}
+
+      {/* Diamond Packages Shop & Universal Card Checkout Modal */}
+      {showDiamondShopModal && (
+        <DiamondShopModal
+          lang={language}
+          diamonds={diamonds}
+          isOwner={isOwner}
+          t={t}
+          onPurchaseComplete={handlePurchaseDiamonds}
+          onClose={() => setShowDiamondShopModal(false)}
+        />
+      )}
+
+      {/* Sword Armory Modal */}
+      {showSwordsModal && (
+        <SwordsModal
+          lang={language}
+          t={t}
+          diamonds={diamonds}
+          isInfiniteDiamonds={isOwner}
+          phase2Unlocked={effectivePhase2Unlocked}
+          ownedSwords={effectiveOwnedSwords}
+          equippedSwordId={equippedSwordId}
+          onEquipSword={handleEquipSword}
+          onUnequipSword={handleUnequipSword}
+          onOpenGacha={() => {
+            setShowSwordsModal(false);
+            setShowGachaModal(true);
+          }}
+          onClose={() => setShowSwordsModal(false)}
+        />
+      )}
+
+      {/* Owner Gifts Inbox Modal */}
+      {showOwnerGiftsModal && (
+        <OwnerGiftsModal
+          lang={language}
+          t={t}
+          pendingGifts={pendingGifts}
+          busyGiftId={busyGiftId}
+          onAcceptGift={handleAcceptGift}
+          onDeclineGift={handleDeclineGift}
+          onClose={() => setShowOwnerGiftsModal(false)}
+        />
+      )}
+
+      {/* Owner Control Panel Modal (Verified Owner Gmail Only) */}
+      {showOwnerPanelModal && isOwner && authUser && (
+        <OwnerPanelModal
+          lang={language}
+          t={t}
+          authUser={authUser}
+          onClose={() => setShowOwnerPanelModal(false)}
+        />
+      )}
+
+      {/* Celebratory Owner Gift Acceptance Overlay */}
+      {giftCelebration && (
+        <div className="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-lg flex items-center justify-center p-4">
+          <div className="relative overflow-hidden rounded-2xl border-2 border-amber-300/90 bg-gradient-to-b from-[#1e173a] via-[#0e152f] to-slate-950 max-w-lg w-full p-6 text-center space-y-5 shadow-[0_0_95px_rgba(251,191,36,0.58)] animate-gacha-reveal">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-24 opacity-45 animate-gacha-rays"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, transparent 0deg, #fde04777 15deg, transparent 30deg, transparent 90deg, #67e8f966 105deg, transparent 120deg, transparent 180deg, #fde04777 195deg, transparent 210deg, transparent 270deg, #67e8f966 285deg, transparent 300deg)',
+              }}
+            />
+
+            <div className="relative flex justify-center">
+              <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-400/25 via-yellow-300/15 to-cyan-400/20 border border-amber-300/80 flex items-center justify-center shadow-[0_0_32px_rgba(251,191,36,0.5)] animate-flame-float">
+                <Gift className="w-8 h-8 text-amber-200" />
+                <Crown className="w-4 h-4 text-yellow-300 absolute -top-2 -right-2 drop-shadow-[0_0_8px_#fde047]" />
+              </div>
+            </div>
+
+            <div className="relative space-y-1.5">
+              <span className="inline-block px-3 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/70 text-[10px] font-extrabold tracking-widest text-amber-200 uppercase">
+                {t.giftAcceptedBadge}
+              </span>
+              <h3 className="font-pixel text-base sm:text-xl text-amber-200 drop-shadow-[0_0_16px_rgba(251,191,36,0.75)]">
+                {t.giftAcceptedTitle}
+              </h3>
+              {giftCelebration.gift.message && (
+                <p className="text-xs text-cyan-100/90 italic">
+                  &ldquo;{giftCelebration.gift.message}&rdquo;
+                </p>
+              )}
+            </div>
+
+            <div className="relative flex flex-wrap items-center justify-center gap-3">
+              {giftCelebration.diamondsAdded > 0 && (
+                <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-950/90 border border-cyan-300/70 shadow-[0_0_24px_rgba(56,189,248,0.3)]">
+                  <SpinningDiamondIcon size={26} />
+                  <div className="text-left">
+                    <div className="text-base font-extrabold text-cyan-100 tabular-nums">
+                      +{giftCelebration.diamondsAdded}
+                    </div>
+                    <div className="text-[10px] uppercase tracking-wider text-cyan-300">
+                      {t.diamonds}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {giftCelebration.swordsAdded.map((sw) => {
+                const meta = RARITY_META[sw.rarity];
+                return (
+                  <div
+                    key={sw.id}
+                    className={`inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl border ${meta.borderClass} bg-gradient-to-r ${meta.badgeBg}`}
+                  >
+                    <SwordArt sword={sw} size={46} animate />
+                    <div className="text-left">
+                      <div
+                        className="text-[9px] font-extrabold tracking-widest uppercase"
+                        style={{ color: meta.color }}
+                      >
+                        {meta.label}
+                      </div>
+                      <div className="text-xs font-bold text-white">{sw.name}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                audio.playSfx('ui');
+                setGiftCelebration(null);
+              }}
+              className="relative px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 hover:brightness-105 text-slate-950 font-extrabold text-xs shadow-[0_6px_24px_rgba(251,191,36,0.45)] cursor-pointer transition-all"
+            >
+              {t.giftAcceptedBtn}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Phase 2: The Hell Awakening Ceremony Modal */}
+      {showHellPhaseModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-lg flex items-center justify-center p-4">
+          <div className="relative overflow-hidden rounded-2xl border-2 border-orange-400/90 aaa-hell-panel max-w-lg w-full p-6 text-center space-y-5 shadow-[0_0_95px_rgba(239,68,68,0.62)] animate-gacha-reveal">
+            <div className="relative flex justify-center">
+              <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-orange-500/30 via-rose-600/25 to-amber-500/20 border border-orange-300/85 flex items-center justify-center shadow-[0_0_36px_rgba(249,115,22,0.6)] animate-flame-float">
+                <Flame className="w-8 h-8 text-orange-200 drop-shadow-[0_0_12px_#fb923c]" />
+              </div>
+            </div>
+
+            <div className="relative space-y-2">
+              <span className="inline-block px-3 py-0.5 rounded-md bg-orange-500/25 border border-orange-300/75 text-[10px] font-extrabold tracking-widest text-orange-200 uppercase">
+                {t.versionLabel} · {t.portalAwakenedBadge}
+              </span>
+              <h3 className="font-display text-xl sm:text-2xl font-extrabold tracking-wider uppercase bg-gradient-to-r from-amber-200 via-orange-300 to-rose-400 bg-clip-text text-transparent drop-shadow-[0_0_20px_rgba(239,68,68,0.75)]">
+                {t.hellPortalTitle}
+              </h3>
+              <p className="text-xs sm:text-sm text-orange-100/90 leading-relaxed">
+                {t.hellPortalSubtitle}
+              </p>
+            </div>
+
+            <div className="relative grid grid-cols-3 gap-2 py-2.5 border-y border-orange-500/30 text-[11px]">
+              <div>
+                <div className="text-orange-300/80 font-bold">11</div>
+                <div className="text-slate-300 text-[10px]">{t.hellRealmsShort}</div>
+              </div>
+              <div>
+                <div className="text-amber-300 font-bold">DIVINE</div>
+                <div className="text-slate-300 text-[10px]">7 {t.swordsLabel} · 400+ DMG</div>
+              </div>
+              <div>
+                <div className="text-rose-400 font-bold">DEMON</div>
+                <div className="text-slate-300 text-[10px]">5 {t.swordsLabel} · 500+ DMG</div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                audio.playSfx('ui');
+                setShowHellPhaseModal(false);
+                setMenuPhase(2);
+                engineRef.current?.returnToTitle();
+              }}
+              className="relative aaa-hell-fire-btn px-7 py-3 rounded-xl bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 hover:brightness-110 text-white font-extrabold text-xs sm:text-sm tracking-wide cursor-pointer transition-all"
+            >
+              {t.returnToMenu}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Secret World Diamond Reward Modal */}
+      {secretRewardModal !== null && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-lg flex items-center justify-center p-4">
+          <div className="relative overflow-hidden rounded-2xl border-2 border-cyan-300/90 bg-gradient-to-b from-indigo-950 via-[#0e152f] to-slate-950 max-w-md w-full p-6 text-center space-y-4 shadow-[0_0_80px_rgba(34,211,238,0.6)] animate-gacha-reveal">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-24 opacity-40 animate-gacha-rays"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, transparent 0deg, #67e8f966 15deg, transparent 30deg, transparent 90deg, #fbbf2455 105deg, transparent 120deg, transparent 180deg, #67e8f966 195deg, transparent 210deg, transparent 270deg, #fbbf2455 285deg, transparent 300deg)',
+              }}
+            />
+            <div className="relative flex justify-center">
+              <SpinningDiamondIcon size={64} />
+            </div>
+            <div className="relative space-y-1.5">
+              <span className="inline-block px-3 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[11px] font-extrabold tracking-widest text-amber-300">
+                {t.secretWorldConquered}
+              </span>
+              <h3 className="font-pixel text-lg sm:text-xl text-cyan-200 drop-shadow-[0_0_16px_rgba(34,211,238,0.85)]">
+                {isOwner ? t.infiniteDiamondsLabel : `${t.gotDiamondsPrefix} ${secretRewardModal} ${t.gotDiamondsSuffix}`}
+              </h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {t.secretRewardDesc}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                audio.playSfx('ui');
+                setSecretRewardModal(null);
+                engineRef.current?.returnToTitle();
+              }}
+              className="relative px-5 py-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer transition-colors"
+            >
+              {t.awesomeBtn}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Opening Cinematic Intro */}
+      {showIntro && (
+        <IntroCinematic
+          t={t}
+          onComplete={() => {
+            setMuted(audio.isMuted());
+            setShowIntro(false);
+          }}
+        />
+      )}
+
+      {/* Phase 2 Continuation Cinematic Intro */}
+      {showPhase2Intro && (
+        <Phase2IntroCinematic
+          lang={language}
+          t={t}
+          equippedSwordId={equippedSwordId}
+          onComplete={() => {
+            setMuted(audio.isMuted());
+            setShowPhase2Intro(false);
+            if (phase2IntroOriginRef.current === 'portal') {
+              setMenuPhase(2);
+              setWorldModalPhase(2);
+              engineRef.current?.setMenuPhase(2);
+              engineRef.current?.returnToTitle();
+            }
+            audio.playMusic('title');
+          }}
+        />
+      )}
+
+      {/* Google Account / Guest Modal */}
+      {!showIntro && !showPhase2Intro && (showAccountModal || accountMode === 'prompt') && (
+        <AccountModal
+          lang={language}
+          t={t}
+          mode={accountMode}
+          authUser={authUser}
+          canClose={accountMode !== 'prompt'}
+          onSignInGoogle={handleSignInGoogle}
+          onContinueGuest={handleContinueGuest}
+          onSignOut={handleSignOut}
+          onClose={() => setShowAccountModal(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <ShadowOfAetherApp />
+    </AppErrorBoundary>
+  );
+}
