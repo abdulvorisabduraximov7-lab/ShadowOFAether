@@ -38,6 +38,7 @@ import {
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 setLogLevel('error');
 
 function createFirestoreDb(): Firestore {
@@ -326,7 +327,7 @@ async function signInViaGoogleIdentityFallback(): Promise<User | null> {
   return res.user;
 }
 
-function getAuthErrorCode(err: unknown): string {
+export function getAuthErrorCode(err: unknown): string {
   if (err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string') {
     return (err as { code: string }).code;
   }

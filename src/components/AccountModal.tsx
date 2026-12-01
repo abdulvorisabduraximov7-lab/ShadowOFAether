@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Crown, ExternalLink, LogOut, Sparkles, UserCheck, UserX } from 'lucide-react';
-import { isOwnerAccount, preloadGoogleSignInSupport } from '../firebase';
+import { Check, Copy, Crown, ExternalLink, LogOut, Sparkles, UserCheck, UserX } from 'lucide-react';
+import {
+  FIREBASE_PROJECT_ID,
+  getAuthErrorCode,
+  isOwnerAccount,
+  preloadGoogleSignInSupport,
+} from '../firebase';
 import { audio } from '../game/audio';
 import type { LanguageCode, TranslationBundle } from '../game/i18n';
 import { SWORDS } from '../game/swords';
@@ -25,6 +30,10 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
   errIframe: string;
   errCookie: string;
   errDomain: string;
+  errDomainHint: string;
+  copyDomain: string;
+  copiedDomain: string;
+  openFirebaseAuth: string;
   errNetwork: string;
   errSignOut: string;
   subCanClose: string;
@@ -48,7 +57,11 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     errBlocked: 'Browser blocked the sign-in popup. Please allow popups or open in a new tab.',
     errIframe: 'Embedded browser restrictions blocked Google Sign-In. Open in a new tab or continue as Guest.',
     errCookie: 'Browser cookie/cache restrictions blocked sign-in. Enable cookies or try again.',
-    errDomain: 'Domain is not authorized. Please reload and try again.',
+    errDomain: 'This published domain is not authorized for Google Sign-In yet.',
+    errDomainHint: 'Copy this domain and add it in Firebase Console → Authentication → Settings → Authorized domains, then sign in again.',
+    copyDomain: 'Copy domain',
+    copiedDomain: 'Copied!',
+    openFirebaseAuth: 'Open Firebase Auth Settings',
     errNetwork: 'Network connection failed. Check your internet and try again.',
     errSignOut: 'Failed to sign out of account.',
     subCanClose: 'Connect a Google account or continue as Guest',
@@ -72,7 +85,11 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     errBlocked: 'Brauzer kirish oynasini (popup) blokladi. Ruxsat bering yoki yangi oynada oching.',
     errIframe: 'Brauzer ichki oynada (iframe) Google kirishni cheklamoqda. Yangi oynada ochib kiring yoki Mehmon sifatida davom eting.',
     errCookie: "Brauzer kesh/cookie cheklovi sababli kirib bo'lmadi. Brauzer cookie ruxsatini yoqing yoki qayta urining.",
-    errDomain: 'Domen ruxsat etilmagan. Sahifani yangilab qayta urining.',
+    errDomain: "Ushbu nashr qilingan domen Google kirish uchun hali ruxsat etilmagan.",
+    errDomainHint: "Quyidagi domenni nusxalab, Firebase Console → Authentication → Settings → Authorized domains bo'limiga qo'shing, so'ng qayta kiring.",
+    copyDomain: 'Domenni nusxalash',
+    copiedDomain: 'Nusxalandi!',
+    openFirebaseAuth: 'Firebase Auth sozlamalarini ochish',
     errNetwork: 'Internet aloqasi uzildi. Tarmoqni tekshirib qayta urining.',
     errSignOut: 'Hisobdan chiqishda xatolik yuz berdi.',
     subCanClose: 'Google akkauntga ulanish yoki mehmon sifatida davom etish',
@@ -96,7 +113,11 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     errBlocked: 'Браузер заблокировал всплывающее окно. Разрешите popup или откройте в новой вкладке.',
     errIframe: 'Встроенное окно (iframe) ограничивает вход Google. Откройте в новой вкладке или войдите как гость.',
     errCookie: 'Ограничения cookie/кэша мешают входу. Включите cookie или попробуйте снова.',
-    errDomain: 'Домен не авторизован. Обновите страницу и повторите попытку.',
+    errDomain: 'Этот опубликованный домен ещё не добавлен в разрешённые для входа Google.',
+    errDomainHint: 'Скопируйте домен ниже и добавьте его в Firebase Console → Authentication → Settings → Authorized domains, затем войдите снова.',
+    copyDomain: 'Копировать домен',
+    copiedDomain: 'Скопировано!',
+    openFirebaseAuth: 'Открыть настройки Firebase Auth',
     errNetwork: 'Потеряно соединение с сетью. Проверьте интернет и повторите попытку.',
     errSignOut: 'Ошибка при выходе из аккаунта.',
     subCanClose: 'Подключите Google-аккаунт или продолжите как гость',
@@ -120,7 +141,11 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     errBlocked: 'Tarayıcı açılır pencereyi engelledi. İzin verin veya yeni sekmede açın.',
     errIframe: 'Gömülü pencere (iframe) Google girişini kısıtlıyor. Yeni sekmede açın veya Misafir olarak devam edin.',
     errCookie: 'Tarayıcı çerez/önbellek kısıtlaması nedeniyle giriş yapılamadı.',
-    errDomain: 'Alan adı yetkili değil. Sayfayı yenileyip tekrar deneyin.',
+    errDomain: 'Bu yayınlanan alan adı henüz Google Girişi için yetkilendirilmemiş.',
+    errDomainHint: 'Aşağıdaki alan adını kopyalayıp Firebase Console → Authentication → Settings → Authorized domains bölümüne ekleyin ve tekrar deneyin.',
+    copyDomain: 'Alan adını kopyala',
+    copiedDomain: 'Kopyalandı!',
+    openFirebaseAuth: 'Firebase Auth Ayarlarını Aç',
     errNetwork: 'İnternet bağlantısı kesildi. Bağlantınızı kontrol edin.',
     errSignOut: 'Hesaptan çıkış yapılırken hata oluştu.',
     subCanClose: 'Google hesabınıza bağlanın veya misafir olarak devam edin',
@@ -155,6 +180,8 @@ export function AccountModal({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showOpenTabHint, setShowOpenTabHint] = useState(false);
+  const [unauthorizedDomainHost, setUnauthorizedDomainHost] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   const isOwner = mode === 'google' && isOwnerAccount(authUser);
   const inIframe = typeof window !== 'undefined' && window.self !== window.top;
@@ -163,9 +190,22 @@ export function AccountModal({
     void preloadGoogleSignInSupport();
   }, []);
 
+  const handleCopyDomain = async () => {
+    if (!unauthorizedDomainHost || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(unauthorizedDomainHost);
+      setCopiedDomain(true);
+      window.setTimeout(() => setCopiedDomain(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const handleGoogleClick = async () => {
     setErrorMsg(null);
     setShowOpenTabHint(false);
+    setUnauthorizedDomainHost(null);
+    setCopiedDomain(false);
     setBusy(true);
     audio.unlock();
     audio.playSfx('ui');
@@ -173,17 +213,26 @@ export function AccountModal({
       await onSignInGoogle();
     } catch (err) {
       const msg = err instanceof Error ? err.message : c.errDefault;
-      if (msg.includes('popup-closed') || msg.includes('cancelled-popup')) {
+      const code = getAuthErrorCode(err);
+      if (code.includes('popup-closed') || code.includes('cancelled-popup') || msg.includes('popup-closed') || msg.includes('cancelled-popup')) {
         setErrorMsg(c.errClosed);
-      } else if (msg.includes('popup-blocked')) {
+      } else if (code.includes('popup-blocked') || msg.includes('popup-blocked')) {
         setErrorMsg(c.errBlocked);
         if (inIframe) setShowOpenTabHint(true);
-      } else if (msg.includes('internal-error') || msg.includes('web-storage-unsupported')) {
+      } else if (
+        code.includes('internal-error') ||
+        code.includes('web-storage-unsupported') ||
+        msg.includes('internal-error') ||
+        msg.includes('web-storage-unsupported')
+      ) {
         setErrorMsg(inIframe ? c.errIframe : c.errCookie);
         if (inIframe) setShowOpenTabHint(true);
-      } else if (msg.includes('unauthorized-domain')) {
+      } else if (code.includes('unauthorized-domain') || msg.includes('unauthorized-domain')) {
         setErrorMsg(c.errDomain);
-      } else if (msg.includes('network-request-failed')) {
+        if (typeof window !== 'undefined' && window.location.hostname) {
+          setUnauthorizedDomainHost(window.location.hostname);
+        }
+      } else if (code.includes('network-request-failed') || msg.includes('network-request-failed')) {
         setErrorMsg(c.errNetwork);
       } else {
         setErrorMsg(msg);
@@ -303,9 +352,38 @@ export function AccountModal({
         {errorMsg && (
           <div
             role="alert"
-            className="px-3.5 py-2.5 rounded-lg bg-rose-950/85 border border-rose-500/75 text-xs font-bold text-rose-200 space-y-2"
+            className="px-3.5 py-2.5 rounded-lg bg-rose-950/85 border border-rose-500/75 text-xs font-semibold text-rose-100 space-y-2"
           >
-            <div>{errorMsg}</div>
+            <div className="font-bold">{errorMsg}</div>
+            {unauthorizedDomainHost && (
+              <div className="space-y-2 pt-1 border-t border-rose-400/30">
+                <p className="text-[11px] font-normal text-rose-200/95 leading-relaxed">
+                  {c.errDomainHint}
+                </p>
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-slate-950/85 border border-rose-300/35">
+                  <code className="text-[11px] text-amber-200 truncate select-all">
+                    {unauthorizedDomainHost}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyDomain}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/50 text-[10px] font-bold text-amber-100 shrink-0 cursor-pointer transition-colors"
+                  >
+                    {copiedDomain ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedDomain ? c.copiedDomain : c.copyDomain}</span>
+                  </button>
+                </div>
+                <a
+                  href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-300/60 text-[11px] font-bold text-cyan-100 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>{c.openFirebaseAuth}</span>
+                </a>
+              </div>
+            )}
             {showOpenTabHint && typeof window !== 'undefined' && (
               <a
                 href={window.location.href}
