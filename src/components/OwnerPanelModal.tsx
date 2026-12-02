@@ -12,8 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  formatPlayerId,
   listRegisteredUsersForOwner,
   sendOwnerGift,
+  setPlayerOwnerRankGrant,
   type UserProgressData,
 } from '../firebase';
 import { audio } from '../game/audio';
@@ -64,6 +66,12 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
   sending: string;
   sendTo: string;
   selectLeft: string;
+  grantOwnerRank: string;
+  revokeOwnerRank: string;
+  ownerGrantedOk: string;
+  ownerRevokedOk: string;
+  ownerGrantErr: string;
+  ownerRankBadge: string;
 }> = {
   en: {
     defaultMsg: 'Special gift from the Owner!',
@@ -72,7 +80,7 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     okSent: 'Gift successfully sent to {name} ({email})!',
     errSend: 'Failed to send gift. Please try again.',
     verifiedOwner: 'Verified Owner',
-    subtitleSuffix: 'Send Diamonds & Swords to any player',
+    subtitleSuffix: 'Send Diamonds, Swords & Owner Rank to any player',
     refresh: 'Refresh',
     playersCount: 'Players',
     clickToSelect: 'Click to select',
@@ -94,6 +102,12 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     sending: 'Sending...',
     sendTo: 'Send Gift to {name}',
     selectLeft: 'Select a player from the left panel.',
+    grantOwnerRank: 'Grant Owner Rank',
+    revokeOwnerRank: 'Revoke Owner Rank',
+    ownerGrantedOk: 'Owner Rank granted to {name}!',
+    ownerRevokedOk: 'Owner Rank revoked from {name}.',
+    ownerGrantErr: 'Failed to update Owner Rank.',
+    ownerRankBadge: 'OWNER RANK',
   },
   uz: {
     defaultMsg: "Ownerdan maxsus sovg'a!",
@@ -102,7 +116,7 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     okSent: "{name} ({email}) akkauntiga sovg'a muvaffaqiyatli yuborildi!",
     errSend: "Sovg'a yuborishda xatolik yuz berdi. Qayta urinib ko'ring.",
     verifiedOwner: 'Tasdiqlangan Owner',
-    subtitleSuffix: "Istalgan o'yinchiga Diamond va Qilich sovg'a qiling",
+    subtitleSuffix: "Istalgan o'yinchiga Diamond, Qilich va Owner Rangini bering",
     refresh: 'Yangilash',
     playersCount: "O'yinchilar",
     clickToSelect: 'Tanlash uchun bosing',
@@ -124,6 +138,12 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     sending: 'Yuborilmoqda...',
     sendTo: "{name}ga Sovg'a Yuborish",
     selectLeft: "Chap tarafdan o'yinchi tanlang.",
+    grantOwnerRank: 'Owner Rangini Berish',
+    revokeOwnerRank: 'Owner Rangini Olib Tashlash',
+    ownerGrantedOk: '{name}ga Owner Rangi berildi!',
+    ownerRevokedOk: '{name}dan Owner Rangi olib tashlandi.',
+    ownerGrantErr: 'Owner Rangini yangilashda xatolik.',
+    ownerRankBadge: 'OWNER RANG',
   },
   ru: {
     defaultMsg: 'Особый подарок от Владельца!',
@@ -132,7 +152,7 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     okSent: 'Подарок успешно отправлен игроку {name} ({email})!',
     errSend: 'Не удалось отправить подарок. Попробуйте снова.',
     verifiedOwner: 'Подтверждённый Владелец',
-    subtitleSuffix: 'Отправляйте алмазы и мечи любому игроку',
+    subtitleSuffix: 'Выдавайте алмазы, мечи и ранг Owner любому игроку',
     refresh: 'Обновить',
     playersCount: 'Игроки',
     clickToSelect: 'Нажмите для выбора',
@@ -154,6 +174,12 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     sending: 'Отправка...',
     sendTo: 'Отправить подарок {name}',
     selectLeft: 'Выберите игрока слева.',
+    grantOwnerRank: 'Выдать ранг Owner',
+    revokeOwnerRank: 'Забрать ранг Owner',
+    ownerGrantedOk: 'Ранг Owner выдан игроку {name}!',
+    ownerRevokedOk: 'Ранг Owner снят у {name}.',
+    ownerGrantErr: 'Не удалось обновить ранг Owner.',
+    ownerRankBadge: 'OWNER РАНГ',
   },
   tr: {
     defaultMsg: 'Sahipten özel hediye!',
@@ -162,7 +188,7 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     okSent: 'Hediye {name} ({email}) hesabına gönderildi!',
     errSend: 'Hediye gönderilirken hata oluştu. Tekrar deneyin.',
     verifiedOwner: 'Onaylı Sahip',
-    subtitleSuffix: 'İstediğiniz oyuncuya Elmas ve Kılıç hediye edin',
+    subtitleSuffix: 'İstediğiniz oyuncuya Elmas, Kılıç ve Owner Rütbesi verin',
     refresh: 'Yenile',
     playersCount: 'Oyuncular',
     clickToSelect: 'Seçmek için dokunun',
@@ -184,6 +210,12 @@ const COPY: Record<'en' | 'uz' | 'ru' | 'tr', {
     sending: 'Gönderiliyor...',
     sendTo: '{name} Oyuncusuna Gönder',
     selectLeft: 'Sol panelden bir oyuncu seçin.',
+    grantOwnerRank: 'Owner Rütbesi Ver',
+    revokeOwnerRank: 'Owner Rütbesini Al',
+    ownerGrantedOk: '{name} oyuncusuna Owner Rütbesi verildi!',
+    ownerRevokedOk: '{name} oyuncusundan Owner Rütbesi alındı.',
+    ownerGrantErr: 'Owner Rütbesi güncellenemedi.',
+    ownerRankBadge: 'OWNER RÜTBE',
   },
 };
 
@@ -201,6 +233,7 @@ export function OwnerPanelModal({ lang = 'en', t, authUser, onClose }: OwnerPane
   const [messageInput, setMessageInput] = useState(c.defaultMsg);
 
   const [sending, setSending] = useState(false);
+  const [updatingRank, setUpdatingRank] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     kind: 'ok' | 'err';
     text: string;
@@ -233,12 +266,24 @@ export function OwnerPanelModal({ lang = 'en', t, authUser, onClose }: OwnerPane
 
   const filteredPlayers = useMemo(() => {
     const q = playerQuery.trim().toLowerCase();
+    const digitsOnly = q.replace(/\s+/g, '');
     if (!q) return players;
-    return players.filter(
-      (p) =>
+    return players.filter((p) => {
+      if (
         p.displayName.toLowerCase().includes(q) ||
+        p.nickname.toLowerCase().includes(q) ||
         p.email.toLowerCase().includes(q)
-    );
+      ) {
+        return true;
+      }
+      const idFormatted = formatPlayerId(p.playerNumericId);
+      const compact = idFormatted.replace(/\s+/g, '');
+      return (
+        idFormatted.includes(q) ||
+        (digitsOnly.length > 0 && compact.includes(digitsOnly)) ||
+        (typeof p.playerNumericId === 'number' && String(p.playerNumericId) === digitsOnly)
+      );
+    });
   }, [players, playerQuery]);
 
   const selectedPlayer = useMemo(
@@ -307,6 +352,43 @@ export function OwnerPanelModal({ lang = 'en', t, authUser, onClose }: OwnerPane
       });
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleToggleOwnerRank = async () => {
+    if (!selectedPlayer || updatingRank || selectedPlayer.uid === authUser.uid) return;
+    const nextGranted = !Boolean(selectedPlayer.grantedOwnerRank);
+    setUpdatingRank(true);
+    setStatusBanner(null);
+    try {
+      await setPlayerOwnerRankGrant(authUser, selectedPlayer, nextGranted);
+      setPlayers((prev) =>
+        prev.map((p) =>
+          p.uid === selectedPlayer.uid
+            ? {
+                ...p,
+                grantedOwnerRank: nextGranted,
+                highestRankId: nextGranted ? 'owner' : 'demon',
+              }
+            : p
+        )
+      );
+      audio.playSfx(nextGranted ? 'rankUp' : 'ui');
+      setStatusBanner({
+        kind: 'ok',
+        text: (nextGranted ? c.ownerGrantedOk : c.ownerRevokedOk).replace(
+          '{name}',
+          selectedPlayer.displayName
+        ),
+      });
+    } catch {
+      audio.playSfx('uiClose');
+      setStatusBanner({
+        kind: 'err',
+        text: c.ownerGrantErr,
+      });
+    } finally {
+      setUpdatingRank(false);
     }
   };
 
@@ -425,14 +507,22 @@ export function OwnerPanelModal({ lang = 'en', t, authUser, onClose }: OwnerPane
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
                           <span>{pl.displayName}</span>
-                          {pl.uid === authUser.uid && (
+                          {pl.uid === authUser.uid ? (
                             <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/45 text-amber-200">
                               OWNER
                             </span>
-                          )}
+                          ) : pl.grantedOwnerRank ? (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-300/55 text-amber-200">
+                              {c.ownerRankBadge}
+                            </span>
+                          ) : null}
                         </div>
-                        <div className="text-[10px] text-cyan-200/80 truncate">
-                          {pl.email || c.noEmail}
+                        <div className="text-[10px] text-cyan-200/80 truncate flex items-center gap-1.5">
+                          <span className="font-mono text-amber-200/90">
+                            {formatPlayerId(pl.playerNumericId)}
+                          </span>
+                          <span>·</span>
+                          <span className="truncate">{pl.email || c.noEmail}</span>
                         </div>
                       </div>
                       <div className="text-right shrink-0 text-[10px] tabular-nums space-y-0.5">
@@ -453,8 +543,11 @@ export function OwnerPanelModal({ lang = 'en', t, authUser, onClose }: OwnerPane
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                     <div>
-                      <div className="text-[10px] font-extrabold tracking-widest uppercase text-amber-300">
-                        {c.recipient}
+                      <div className="text-[10px] font-extrabold tracking-widest uppercase text-amber-300 flex items-center gap-2">
+                        <span>{c.recipient}</span>
+                        <span className="font-mono text-cyan-300">
+                          ID: {formatPlayerId(selectedPlayer.playerNumericId)}
+                        </span>
                       </div>
                       <div className="text-sm font-bold text-white">
                         {selectedPlayer.displayName}{' '}
@@ -463,9 +556,32 @@ export function OwnerPanelModal({ lang = 'en', t, authUser, onClose }: OwnerPane
                         </span>
                       </div>
                     </div>
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs tabular-nums text-cyan-100">
-                      <SpinningDiamondIcon size={14} />
-                      <span>{c.currentLabel}: {selectedPlayer.diamonds}</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedPlayer.uid !== authUser.uid && (
+                        <button
+                          type="button"
+                          disabled={updatingRank}
+                          onClick={() => void handleToggleOwnerRank()}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-[11px] font-extrabold transition-all cursor-pointer disabled:opacity-50 ${
+                            selectedPlayer.grantedOwnerRank
+                              ? 'border-rose-400/60 bg-rose-950/70 text-rose-200 hover:bg-rose-900/75'
+                              : 'border-amber-300/75 bg-amber-500/20 text-amber-200 hover:bg-amber-500/35'
+                          }`}
+                        >
+                          <Crown className="w-3.5 h-3.5" />
+                          <span>
+                            {updatingRank
+                              ? '...'
+                              : selectedPlayer.grantedOwnerRank
+                              ? c.revokeOwnerRank
+                              : c.grantOwnerRank}
+                          </span>
+                        </button>
+                      )}
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs tabular-nums text-cyan-100">
+                        <SpinningDiamondIcon size={14} />
+                        <span>{c.currentLabel}: {selectedPlayer.diamonds}</span>
+                      </div>
                     </div>
                   </div>
 

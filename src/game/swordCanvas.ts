@@ -102,16 +102,18 @@ export function renderSwordSwingTrailHD(
     style === 'combo_finisher'
       ? 1.78
       : style === 'heavy_cleave' || style === 'earthshaker_slam' || style === 'sky_drop_verdict'
-      ? 1.34
+      ? 1.36
       : style === 'polearm_sweep' || style === 'reaper_hook'
-      ? 1.26
-      : style === 'spin_whirl' || style === 'air_spin' || style === 'acrobatic_flip'
-      ? 1.2
+      ? 1.28
       : style === 'wave_cast'
-      ? 0.92
-      : 1.06;
-  const stageScale = 1 + comboStep * 0.055;
-  const reach = (18.0 + Math.min(13.5, sword.reachBonus * 0.55)) * reachScale * stageScale;
+      ? 1.22
+      : style === 'spin_whirl' || style === 'air_spin' || style === 'acrobatic_flip'
+      ? 1.22
+      : style === 'blink_ambush' || style === 'upper_leap' || style === 'rising_backhand' || style === 'backstep_fang'
+      ? 1.15
+      : 1.08;
+  const stageScale = 1 + comboStep * 0.06;
+  const reach = (18.5 + Math.min(14.0, sword.reachBonus * 0.56)) * reachScale * stageScale;
   const alpha = Math.sin(Math.min(1, Math.max(0, swingProg)) * Math.PI);
   if (alpha <= 0.05) return;
 
@@ -123,6 +125,81 @@ export function renderSwordSwingTrailHD(
   const motif = choreo?.trailMotif ?? 'arc_razor';
   const tiltRad = choreo?.swingTiltRad ?? 0;
   const sparkShape: SwordSparkShape = choreo?.sparkShape ?? 'shard';
+
+  // Special Style 0: G-Skill Wave Cast Muzzle Crescent, Launch Rune & Velocity Chevrons
+  if (style === 'wave_cast') {
+    const snap = Math.min(1, swingProg * 1.35);
+    const arcR = reach * (0.72 + snap * 0.34);
+    ctx.save();
+    ctx.translate(cx + facing * (6 + snap * 8), cy - 1);
+    if (facing === -1) ctx.scale(-1, 1);
+    ctx.globalCompositeOperation = isDemon ? 'source-over' : 'lighter';
+    ctx.globalAlpha = Math.min(1, alpha * 1.16);
+
+    // 1. Dark contrast outer crescent rim
+    ctx.strokeStyle = isDemon ? '#05010a' : 'rgba(6, 10, 24, 0.72)';
+    ctx.lineWidth = isDemon || isDivine || isImmortal ? 8.4 : 6.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(-4, 0, arcR, -1.08, 1.08);
+    ctx.stroke();
+
+    // 2. Primary radiant launch crescent
+    ctx.strokeStyle = mainCol;
+    ctx.lineWidth = isDemon || isDivine || isImmortal ? 4.8 : 3.4;
+    ctx.beginPath();
+    ctx.arc(-4, 0, arcR, -1.02, 1.02);
+    ctx.stroke();
+
+    // 3. Bright razor inner edge
+    ctx.strokeStyle = isDemon ? secCol : sword.primaryColor;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.arc(-1.5, 0, arcR - 2.6, -0.84, 0.84);
+    ctx.stroke();
+
+    // 4. Twin directional forward sonic chevrons
+    for (let c = 0; c < 2; c++) {
+      const cxOff = 4 + snap * 10 + c * 7.5;
+      const ch = (9.5 - c * 2.5) * (0.7 + snap * 0.45);
+      ctx.strokeStyle = c === 0 ? secCol : mainCol;
+      ctx.lineWidth = 2.1 - c * 0.55;
+      ctx.beginPath();
+      ctx.moveTo(cxOff - 6, -ch);
+      ctx.quadraticCurveTo(cxOff + 4, 0, cxOff - 6, ch);
+      ctx.stroke();
+    }
+
+    // 5. Launch Focus Rune Seal behind wave muzzle (diamond for Demon, ellipse for others)
+    ctx.save();
+    ctx.translate(2, 0);
+    ctx.strokeStyle = secCol;
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = alpha * 0.78;
+    const sealR = 8.5 + snap * 5.0;
+    ctx.beginPath();
+    if (isDemon) {
+      ctx.moveTo(0, -sealR);
+      ctx.lineTo(sealR * 0.65, 0);
+      ctx.lineTo(0, sealR);
+      ctx.lineTo(-sealR * 0.65, 0);
+      ctx.closePath();
+    } else {
+      ctx.ellipse(0, 0, sealR * 0.42, sealR, 0, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // 6. Sword-matched launch shards along crescent horns
+    for (let i = 0; i < 6; i++) {
+      const a = -0.88 + i * 0.35;
+      const sx = -4 + Math.cos(a) * (arcR + 3.2);
+      const sy = Math.sin(a) * (arcR + 3.2);
+      renderChoreoSpark(ctx, sx, sy, 2.5 * alpha, swingProg * 5, a + 0.6, i % 2 === 0 ? mainCol : secCol, sparkShape, isDemon);
+    }
+    ctx.restore();
+    return;
+  }
 
   // Apex 10+ Streak Combo Finisher Super-Trail (Immortal / Divine / Demon ONLY)
   if (style === 'combo_finisher') {
@@ -523,68 +600,235 @@ export function renderSwordSwingTrailHD(
     return;
   }
 
+  // Special Style 9: Blink Ambush Dimensional Warp Ribbon & Dual Ambush Cuts
+  if (style === 'blink_ambush') {
+    const warpReach = reach * 1.14;
+    ctx.save();
+    ctx.translate(cx + facing * 6, cy - 1);
+    if (facing === -1) ctx.scale(-1, 1);
+    ctx.globalCompositeOperation = isDemon ? 'source-over' : 'lighter';
+    ctx.globalAlpha = Math.min(1, alpha * 1.16);
+
+    // Shadow/astral warp streak behind ambush
+    ctx.strokeStyle = isDemon ? '#05010a' : 'rgba(6, 10, 24, 0.7)';
+    ctx.lineWidth = 7.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-warpReach * 0.9, 6);
+    ctx.quadraticCurveTo(0, -10, warpReach, -4);
+    ctx.stroke();
+
+    ctx.strokeStyle = mainCol;
+    ctx.lineWidth = 3.6;
+    ctx.stroke();
+
+    // Twin slanted ambush cuts + diamond warp tear
+    for (const ang of [-0.52, 0.42]) {
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.strokeStyle = ang < 0 ? secCol : mainCol;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-warpReach * 0.45, 0);
+      ctx.lineTo(warpReach * 0.95, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = secCol;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-8, -9);
+    ctx.lineTo(-2, 0);
+    ctx.lineTo(-8, 9);
+    ctx.lineTo(-14, 0);
+    ctx.closePath();
+    ctx.stroke();
+
+    for (let i = 0; i < 5; i++) {
+      const px = -warpReach * 0.4 + i * (warpReach * 0.34);
+      const py = Math.sin(i * 1.7 + swingProg * 6) * 6.5;
+      renderChoreoSpark(ctx, px, py, 2.3 * alpha, swingProg * 5, i, i % 2 === 0 ? secCol : mainCol, sparkShape, isDemon);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Special Style 10: Backstep Fang Evasive Crescent + Counter-Pierce Needle
+  if (style === 'backstep_fang') {
+    const ext = reach * 1.15;
+    ctx.save();
+    ctx.translate(cx + facing * 4, cy);
+    if (facing === -1) ctx.scale(-1, 1);
+    ctx.globalCompositeOperation = isDemon ? 'source-over' : 'lighter';
+    ctx.globalAlpha = Math.min(1, alpha * 1.14);
+
+    // Recoil crescent arc
+    ctx.strokeStyle = isDemon ? '#05010a' : 'rgba(6, 10, 24, 0.65)';
+    ctx.lineWidth = 5.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(-4, 0, reach * 0.72, -1.3, 1.0);
+    ctx.stroke();
+
+    ctx.strokeStyle = secCol;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Forward snapping counter-fang needle
+    const snap = Math.max(0, (swingProg - 0.18) / 0.82);
+    if (snap > 0.05) {
+      const fLen = ext * (0.45 + snap * 0.75);
+      ctx.fillStyle = mainCol;
+      ctx.beginPath();
+      ctx.moveTo(-2, -3.2);
+      ctx.lineTo(fLen, 0);
+      ctx.lineTo(-2, 3.2);
+      ctx.closePath();
+      ctx.fill();
+      renderChoreoSpark(ctx, fLen + 2, 0, 2.8 * alpha, swingProg * 6, 0.5, secCol, sparkShape, isDemon);
+    }
+    ctx.restore();
+    return;
+  }
+
   ctx.save();
   ctx.translate(cx + facing * (style === 'heavy_cleave' || style === 'polearm_sweep' ? 5 : 3), cy);
   if (facing === -1) ctx.scale(-1, 1);
 
   const sweepDir = style === 'upper_leap' || style === 'rising_backhand' || style === 'reaper_hook' ? -1 : 1;
   ctx.rotate(tiltRad);
-  if (style === 'upper_leap' || style === 'rising_backhand') ctx.rotate(-0.24);
+  if (style === 'upper_leap' || style === 'rising_backhand') ctx.rotate(-0.28);
   if (style === 'heavy_cleave') ctx.rotate(0.14);
-  if (style === 'polearm_sweep') ctx.scale(1.18, 0.62);
-  else if (style === 'reaper_hook') ctx.scale(1.1, sweepDir * 0.94);
+  if (style === 'polearm_sweep') ctx.scale(1.24, 0.54);
+  else if (style === 'reaper_hook') ctx.scale(1.14, sweepDir * 0.94);
   else ctx.scale(1, sweepDir * (style === 'heavy_cleave' ? 0.98 : 0.88));
 
   const startAng =
     style === 'heavy_cleave'
       ? -1.55 + swingProg * 0.42
       : style === 'reaper_hook'
-      ? -0.9 + swingProg * 0.35
+      ? -0.95 + swingProg * 0.35
+      : style === 'upper_leap' || style === 'rising_backhand'
+      ? -1.45 + swingProg * 0.4
       : -1.28 + swingProg * 0.45;
   const endAng =
     startAng +
     (style === 'heavy_cleave'
-      ? 2.45
+      ? 2.48
       : style === 'polearm_sweep'
-      ? 2.35
+      ? 2.42
       : style === 'reaper_hook'
-      ? 2.25
-      : style === 'wave_cast'
-      ? 1.55
-      : 1.9);
+      ? 2.32
+      : style === 'upper_leap' || style === 'rising_backhand'
+      ? 2.15
+      : 1.94);
 
   // Depth shadow rim underneath slash arc for crisp 2.5D contrast
   ctx.save();
   ctx.translate(2, 1.5);
-  ctx.globalAlpha = alpha * (isDemon ? 0.82 : 0.42);
+  ctx.globalAlpha = alpha * (isDemon ? 0.82 : 0.46);
   ctx.strokeStyle = '#050109';
-  ctx.lineWidth = (isDemon ? 8.2 : isDivine ? 6.8 : isImmortal ? 6.2 : 4.6) + (style === 'heavy_cleave' ? 2.4 : 0);
+  ctx.lineWidth = (isDemon ? 8.2 : isDivine ? 6.8 : isImmortal ? 6.2 : 4.8) + (style === 'heavy_cleave' ? 2.4 : 0);
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.arc(0, 0, reach, startAng, endAng);
   ctx.stroke();
   ctx.restore();
 
-  // Trail Motif signature overlay
+  // Trail Motif signature overlay covering ALL 10 SlashTrailMotifs!
+  ctx.save();
+  ctx.globalCompositeOperation = isDemon ? 'source-over' : 'lighter';
+  ctx.globalAlpha = alpha * 0.84;
   if (motif === 'chain_whip') {
-    ctx.save();
     ctx.setLineDash([4.2, 3.2]);
+    ctx.strokeStyle = secCol;
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.arc(0, 0, reach + 4.8, startAng + 0.08, endAng + 0.16);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (motif === 'winged_plume') {
+    ctx.strokeStyle = secCol;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, reach + 5.5, startAng - 0.12, endAng - 0.06);
+    ctx.stroke();
+    for (let f = 0; f < 3; f++) {
+      const fa = startAng + (endAng - startAng) * (0.3 + f * 0.25);
+      renderChoreoSpark(ctx, Math.cos(fa) * (reach + 6.5), Math.sin(fa) * (reach + 6.5), 2.3 * alpha, swingProg * 4, fa + 0.7, secCol, 'feather', isDemon);
+    }
+  } else if (motif === 'crescent_double') {
     ctx.strokeStyle = secCol;
     ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.arc(0, 0, reach + 4.4, startAng + 0.1, endAng + 0.16);
+    ctx.arc(-2, 0, reach - 5.2, startAng - 0.15, endAng + 0.12);
     ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-  } else if (motif === 'winged_plume') {
-    ctx.save();
+  } else if (motif === 'cross_x') {
+    const midA = (startAng + endAng) * 0.5;
+    const mx = Math.cos(midA) * (reach * 0.82);
+    const my = Math.sin(midA) * (reach * 0.82);
     ctx.strokeStyle = secCol;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.9;
     ctx.beginPath();
-    ctx.arc(0, 0, reach + 5.2, startAng - 0.12, endAng - 0.08);
+    ctx.moveTo(mx - 6, my - 6);
+    ctx.lineTo(mx + 6, my + 6);
+    ctx.moveTo(mx - 6, my + 6);
+    ctx.lineTo(mx + 6, my - 6);
     ctx.stroke();
-    ctx.restore();
+  } else if (motif === 'needle_triple') {
+    for (let n = -1; n <= 1; n++) {
+      const na = endAng + n * 0.22;
+      ctx.strokeStyle = n === 0 ? mainCol : secCol;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(na) * (reach * 0.45), Math.sin(na) * (reach * 0.45));
+      ctx.lineTo(Math.cos(na) * (reach + 6.5), Math.sin(na) * (reach + 6.5));
+      ctx.stroke();
+    }
+  } else if (motif === 'iaijutsu_band') {
+    ctx.strokeStyle = isDemon ? secCol : sword.primaryColor;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(-4, 0);
+    ctx.lineTo(reach + 10, Math.sin(endAng) * 4);
+    ctx.stroke();
+  } else if (motif === 'scythe_hook') {
+    const tipA = endAng;
+    ctx.strokeStyle = secCol;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.arc(Math.cos(tipA) * reach * 0.75, Math.sin(tipA) * reach * 0.75, reach * 0.32, tipA - 0.5, tipA + 1.45);
+    ctx.stroke();
+  } else if (motif === 'heavy_wedge') {
+    ctx.strokeStyle = mainCol;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(1.5, 0, reach + 4.4, startAng + 0.15, endAng + 0.05);
+    ctx.stroke();
+  } else if (motif === 'spiral_drill') {
+    ctx.strokeStyle = secCol;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let s = 0; s <= 10; s++) {
+      const f = s / 10;
+      const sa = startAng + (endAng - startAng) * f;
+      const sr = reach + Math.sin(f * Math.PI * 4) * 3.8;
+      const px = Math.cos(sa) * sr;
+      const py = Math.sin(sa) * sr;
+      if (s === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  } else {
+    // arc_razor crisp outer razor edge
+    ctx.strokeStyle = isDemon ? secCol : sword.primaryColor;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, reach + 4.2, startAng + 0.25, endAng + 0.08);
+    ctx.stroke();
   }
+  ctx.restore();
 
   if (isDemon) {
     // DEMON — Unique per-sword Pitch-Black & Crimson/Violet swing trails (ZERO white, ZERO crosses, ZERO circular rings!)
@@ -872,15 +1116,99 @@ export function renderSwordProjectileHD(
   worldTime: number
 ): boolean {
   const kind = pr.swordAbility as SwordAbilityKind | undefined;
-  if (!kind || kind === 'none' || !pr.fromPlayer) return false;
+  if (!pr.fromPlayer) return false;
 
   const cx = pr.x + pr.w / 2;
   const cy = pr.y + pr.h / 2;
   const dir = pr.vx >= 0 ? 1 : -1;
   const ang = Math.atan2(pr.vy, pr.vx);
-  const isDemonProj = kind.startsWith('demon_');
+  const isDemonProj = Boolean(kind?.startsWith('demon_'));
   const tint = pr.tint ?? (isDemonProj ? '#9f1239' : '#38bdf8');
   const acc = pr.accentTint ?? (isDemonProj ? '#7e22ce' : '#fde047');
+  const stageScale = 1 + (pr.gStage ?? 0) * 0.13;
+
+  // Handle Common & Uncommon ('none' / undefined) swords with sculpted 2.5D steel/leaf crescent waves!
+  if (!kind || kind === 'none') {
+    const isLeaf = pr.bladeShape === 'leaf' || pr.swordRarity === 'uncommon';
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    ctx.scale(stageScale, stageScale);
+
+    // Aerodynamic trailing wake ribbon
+    const wakeG = ctx.createLinearGradient(-16, 0, 8, 0);
+    wakeG.addColorStop(0, 'rgba(0,0,0,0)');
+    wakeG.addColorStop(0.55, `${tint}55`);
+    wakeG.addColorStop(1, `${acc}99`);
+    ctx.fillStyle = wakeG;
+    ctx.beginPath();
+    ctx.moveTo(6, -8.5);
+    ctx.lineTo(-16, -2.5);
+    ctx.lineTo(-11, 0);
+    ctx.lineTo(-16, 2.5);
+    ctx.lineTo(6, 8.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Dark contrast 2.5D outer silhouette rim
+    ctx.fillStyle = '#060919';
+    ctx.beginPath();
+    ctx.moveTo(13.5, 0);
+    ctx.quadraticCurveTo(3, -12, -8.5, -10.5);
+    ctx.quadraticCurveTo(-1, -4, -4, 0);
+    ctx.quadraticCurveTo(-1, 4, -8.5, 10.5);
+    ctx.quadraticCurveTo(3, 12, 13.5, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+    if (isLeaf) {
+      // Sculpted Emerald/Jade Twin-Petal Leaf-Scythe Wave + Spiraling Vine Edge
+      const leafG = ctx.createLinearGradient(-6, 0, 12, 0);
+      leafG.addColorStop(0, tint);
+      leafG.addColorStop(0.65, acc);
+      leafG.addColorStop(1, '#ecfdf5');
+      ctx.fillStyle = leafG;
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.quadraticCurveTo(3, -10, -7, -8.8);
+      ctx.quadraticCurveTo(1, -3, -2.5, 0);
+      ctx.quadraticCurveTo(1, 3, -7, 8.8);
+      ctx.quadraticCurveTo(3, 10, 12, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#a7f3d0';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(-1, 0, 9.2, -0.92, 0.92);
+      ctx.stroke();
+      render3DCrystalParticle(ctx, 10, 0, 2.2, worldTime, ang, acc);
+    } else {
+      // Crisp Forged Steel Crescent Wave + Supersonic Leading Edge
+      const steelG = ctx.createLinearGradient(-6, 0, 12, 0);
+      steelG.addColorStop(0, `${tint}cc`);
+      steelG.addColorStop(0.7, tint);
+      steelG.addColorStop(1, acc);
+      ctx.fillStyle = steelG;
+      ctx.beginPath();
+      ctx.moveTo(11.5, 0);
+      ctx.quadraticCurveTo(3, -9.5, -6.8, -8.5);
+      ctx.quadraticCurveTo(0.5, -3.2, -2.5, 0);
+      ctx.quadraticCurveTo(0.5, 3.2, -6.8, 8.5);
+      ctx.quadraticCurveTo(3, 9.5, 11.5, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.arc(-1.5, 0, 9.0, -0.88, 0.88);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return true;
+  }
 
   // Core 3D rotating crystal or orb at heart of projectile (skip generic center orb on colossal Dark-Rift wave)
   const isColossalWave = isDemonProj && pr.h >= 40;
@@ -905,11 +1233,11 @@ export function renderSwordProjectileHD(
       ctx,
       cx + Math.cos(ang) * 2,
       cy + Math.sin(ang) * 2,
-      isDemonProj
-        ? 4.6
+      (isDemonProj
+        ? 4.8
         : kind === 'genesis_supernova' || kind === 'absolution_judgement' || kind === 'divine_heavenly_nova'
-        ? 5.6
-        : 4.4,
+        ? 5.8
+        : 4.5) * stageScale,
       ang,
       worldTime,
       tint,
@@ -923,66 +1251,120 @@ export function renderSwordProjectileHD(
   ctx.translate(cx, cy);
   ctx.rotate(ang);
   if (isDemonProj && !isColossalWave) {
-    const demonScale = Math.max(0.88, Math.min(1.18, pr.h / 20));
+    const demonScale = Math.max(0.92, Math.min(1.28, pr.h / 19)) * (1 + (pr.gStage ?? 0) * 0.08);
     ctx.scale(demonScale, demonScale);
+  } else if (!isColossalWave) {
+    ctx.scale(stageScale, stageScale);
   }
   ctx.globalCompositeOperation = isDemonProj ? 'source-over' : 'lighter';
 
   switch (kind) {
     // --- RARE (FROST / STORM / WATER / LIGHT) ---
     case 'frost_nova': {
-      ctx.rotate(worldTime * 6 * dir);
+      ctx.rotate(worldTime * 6.5 * dir);
+      ctx.fillStyle = '#060919';
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        ctx.lineTo(Math.cos(a) * 11.5, Math.sin(a) * 11.5);
+        ctx.lineTo(Math.cos(a + Math.PI / 6) * 4.8, Math.sin(a + Math.PI / 6) * 4.8);
+      }
+      ctx.closePath();
+      ctx.fill();
       ctx.strokeStyle = tint;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.25;
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(a) * 10, Math.sin(a) * 10);
+        ctx.lineTo(Math.cos(a) * 11, Math.sin(a) * 11);
         ctx.stroke();
       }
       break;
     }
     case 'glacier_pierce': {
-      ctx.fillStyle = tint;
+      ctx.fillStyle = '#060919';
       ctx.beginPath();
-      ctx.moveTo(14, 0);
-      ctx.lineTo(-4, -4.5);
-      ctx.lineTo(-10, 0);
-      ctx.lineTo(-4, 4.5);
+      ctx.moveTo(16.5, 0);
+      ctx.lineTo(-4, -6.8);
+      ctx.lineTo(-12.5, 0);
+      ctx.lineTo(-4, 6.8);
+      ctx.closePath();
+      ctx.fill();
+
+      const gGrad = ctx.createLinearGradient(-11, 0, 15, 0);
+      gGrad.addColorStop(0, tint);
+      gGrad.addColorStop(0.7, acc);
+      gGrad.addColorStop(1, '#f0f9ff');
+      ctx.fillStyle = gGrad;
+      ctx.beginPath();
+      ctx.moveTo(15, 0);
+      ctx.lineTo(-3.5, -5);
+      ctx.lineTo(-10.5, 0);
+      ctx.lineTo(-3.5, 5);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-7, 0);
+      ctx.lineTo(13, 0);
       ctx.stroke();
       break;
     }
     case 'chain_lightning':
     case 'storm_surge': {
       const freq = kind === 'storm_surge' ? 28 : 18;
-      ctx.strokeStyle = tint;
-      ctx.lineWidth = kind === 'storm_surge' ? 2.5 : 2.0;
+      const amp = kind === 'storm_surge' ? 3.8 : 2.6;
+      const drawBolt = (w: number, col: string) => {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = w;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-14, -3.5);
+        ctx.lineTo(-6, 3.2 + Math.sin(worldTime * freq) * amp);
+        ctx.lineTo(1, -4.2);
+        ctx.lineTo(7, 2.2);
+        ctx.lineTo(14.5, 0);
+        ctx.stroke();
+      };
+      drawBolt(4.4, '#060919');
+      drawBolt(2.8, tint);
+      drawBolt(1.2, '#ffffff');
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.moveTo(-12, -3);
-      ctx.lineTo(-5, 3 + Math.sin(worldTime * freq) * 2);
-      ctx.lineTo(2, -3.5);
-      ctx.lineTo(11, 1.5);
-      ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.1;
+      ctx.arc(4, 0, 7.5, -0.95, 0.95);
       ctx.stroke();
       break;
     }
     case 'ice_ward': {
-      ctx.strokeStyle = acc;
-      ctx.lineWidth = 2.0;
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.28)';
+      ctx.strokeStyle = '#060919';
+      ctx.lineWidth = 3.8;
       ctx.beginPath();
-      ctx.moveTo(6, -7);
-      ctx.lineTo(10, 0);
-      ctx.lineTo(6, 7);
-      ctx.lineTo(-3, 5);
-      ctx.lineTo(-3, -5);
+      ctx.moveTo(12, 0);
+      ctx.lineTo(5, -8.5);
+      ctx.lineTo(-6, -6.5);
+      ctx.lineTo(-10, 0);
+      ctx.lineTo(-6, 6.5);
+      ctx.lineTo(5, 8.5);
       ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = 2.1;
+      ctx.stroke();
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(4, -5);
+      ctx.lineTo(8.5, 0);
+      ctx.lineTo(4, 5);
       ctx.stroke();
       break;
     }
@@ -992,122 +1374,202 @@ export function renderSwordProjectileHD(
       const rings = kind === 'void_maelstrom' ? 3 : 2;
       ctx.rotate(worldTime * 11 * dir);
       for (let r = 0; r < rings; r++) {
-        ctx.strokeStyle = r % 2 === 0 ? tint : acc;
-        ctx.lineWidth = 1.9 - r * 0.35;
+        ctx.strokeStyle = '#060919';
+        ctx.lineWidth = 3.6 - r * 0.4;
         ctx.beginPath();
-        ctx.arc(0, 0, 6.5 + r * 3.2, 0, Math.PI * 1.4);
+        ctx.arc(0, 0, 6.5 + r * 3.4, 0, Math.PI * 1.48);
+        ctx.stroke();
+        ctx.strokeStyle = r % 2 === 0 ? tint : acc;
+        ctx.lineWidth = 2.1 - r * 0.3;
         ctx.stroke();
       }
+      render3DCrystalParticle(ctx, 0, 0, 2.5, worldTime, 0, acc);
       break;
     }
     case 'blizzard_shatter': {
       for (let i = -1; i <= 1; i++) {
+        const xOff = -Math.abs(i) * 3;
+        const yOff = i * 5.8;
+        ctx.fillStyle = '#060919';
+        ctx.beginPath();
+        ctx.moveTo(13 + xOff, yOff);
+        ctx.lineTo(-6.5, yOff - 3.4);
+        ctx.lineTo(-6.5, yOff + 3.4);
+        ctx.closePath();
+        ctx.fill();
         ctx.fillStyle = i === 0 ? '#ffffff' : tint;
         ctx.beginPath();
-        ctx.moveTo(11 - Math.abs(i) * 2, i * 5);
-        ctx.lineTo(-5, i * 5 - 2.2);
-        ctx.lineTo(-5, i * 5 + 2.2);
+        ctx.moveTo(11.5 + xOff, yOff);
+        ctx.lineTo(-5, yOff - 2.3);
+        ctx.lineTo(-5, yOff + 2.3);
         ctx.closePath();
         ctx.fill();
       }
       break;
     }
     case 'volt_spear': {
-      ctx.strokeStyle = tint;
-      ctx.lineWidth = 3.0;
+      ctx.fillStyle = '#060919';
       ctx.beginPath();
-      ctx.moveTo(-14, 0);
-      ctx.lineTo(15, 0);
-      ctx.stroke();
+      ctx.moveTo(17, 0);
+      ctx.lineTo(-4, -5.2);
+      ctx.lineTo(-16, 0);
+      ctx.lineTo(-4, 5.2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = tint;
+      ctx.beginPath();
+      ctx.moveTo(15.5, 0);
+      ctx.lineTo(-2, -3.5);
+      ctx.lineTo(-14, 0);
+      ctx.lineTo(-2, 3.5);
+      ctx.closePath();
+      ctx.fill();
+
       ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(14, 0);
+      ctx.stroke();
+      ctx.strokeStyle = acc;
       ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(-2, 0, 6.2, -1.1, 1.1);
       ctx.stroke();
       break;
     }
     case 'aurora_prism': {
-      ctx.strokeStyle = tint;
-      ctx.lineWidth = 1.8;
+      const drawRibbon = (sign: 1 | -1, col: string) => {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let x = -12; x <= 12; x += 2) {
+          const y = sign * Math.sin(x * 0.45 + worldTime * 14) * 5.2;
+          if (x === -12) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      };
+      drawRibbon(1, tint);
+      drawRibbon(-1, acc);
+      ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      for (let x = -11; x <= 11; x += 2) {
-        const y = Math.sin(x * 0.45 + worldTime * 14) * 4.5;
-        if (x === -11) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-      ctx.strokeStyle = acc;
-      ctx.beginPath();
-      for (let x = -11; x <= 11; x += 2) {
-        const y = -Math.sin(x * 0.45 + worldTime * 14) * 4.5;
-        if (x === -11) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
+      ctx.moveTo(13, 0);
+      ctx.lineTo(5, -3.5);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(5, 3.5);
+      ctx.closePath();
+      ctx.fill();
       break;
     }
 
     // --- EPIC (VOID / TIME / GRAVITY / SOUL) ---
     case 'rift_shatter':
     case 'eclipse_crit': {
+      ctx.fillStyle = '#060212';
+      ctx.beginPath();
+      ctx.moveTo(13, 0);
+      ctx.lineTo(-5, -9.5);
+      ctx.lineTo(1, 0);
+      ctx.lineTo(-5, 9.5);
+      ctx.closePath();
+      ctx.fill();
       ctx.strokeStyle = tint;
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(-8, -7);
-      ctx.lineTo(9, 7);
-      ctx.moveTo(-8, 7);
-      ctx.lineTo(9, -7);
+      ctx.moveTo(-8, -8);
+      ctx.lineTo(11, 7.5);
+      ctx.moveTo(-8, 8);
+      ctx.lineTo(11, -7.5);
       ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(-1, 0, 9.2, -1.0, 1.0);
       ctx.stroke();
       break;
     }
     case 'soul_harvest':
     case 'phantom_strike':
     case 'spectral_barrage': {
-      ctx.fillStyle = tint;
+      ctx.fillStyle = '#060212';
       ctx.beginPath();
-      ctx.moveTo(11, 0);
-      ctx.quadraticCurveTo(0, -7, -11, -2);
-      ctx.quadraticCurveTo(-5, 0, -11, 2);
-      ctx.quadraticCurveTo(0, 7, 11, 0);
+      ctx.moveTo(13.5, 0);
+      ctx.quadraticCurveTo(0, -9, -13, -3.5);
+      ctx.quadraticCurveTo(-5, 0, -13, 3.5);
+      ctx.quadraticCurveTo(0, 9, 13.5, 0);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = acc;
+      ctx.fillStyle = tint;
       ctx.beginPath();
-      ctx.arc(3, 0, 2.3, 0, Math.PI * 2);
+      ctx.moveTo(11.8, 0);
+      ctx.quadraticCurveTo(0, -7, -11, -2.2);
+      ctx.quadraticCurveTo(-4.5, 0, -11, 2.2);
+      ctx.quadraticCurveTo(0, 7, 11.8, 0);
+      ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      render3DCrystalParticle(ctx, 4, 0, 2.3, worldTime, 0, acc);
       break;
     }
     case 'mana_overflow': {
-      ctx.rotate(worldTime * 8);
-      ctx.strokeStyle = tint;
-      ctx.lineWidth = 1.8;
+      ctx.rotate(worldTime * 8.5 * dir);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+      ctx.strokeStyle = '#060919';
+      ctx.lineWidth = 3.8;
       ctx.beginPath();
-      ctx.moveTo(0, -9);
-      ctx.lineTo(9, 0);
-      ctx.lineTo(0, 9);
-      ctx.lineTo(-9, 0);
+      ctx.moveTo(0, -11);
+      ctx.lineTo(11, 0);
+      ctx.lineTo(0, 11);
+      ctx.lineTo(-11, 0);
       ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 12.5, 5, 0.4, 0, Math.PI * 2);
       ctx.stroke();
       break;
     }
     case 'abyss_nova':
     case 'gravity_slam': {
-      ctx.fillStyle = '#090418';
+      ctx.fillStyle = '#070214';
       ctx.beginPath();
-      ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+      ctx.arc(0, 0, 7.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = tint;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 11.5, 4.5, worldTime * 6, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 13, 5.2, worldTime * 6.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 13, 5.2, -worldTime * 5.2, 0, Math.PI * 2);
       ctx.stroke();
       break;
     }
     case 'nether_burn': {
+      ctx.fillStyle = '#09020e';
+      ctx.beginPath();
+      ctx.moveTo(13.5, 0);
+      ctx.lineTo(3, -7.5);
+      ctx.lineTo(-12, -3.5);
+      ctx.lineTo(-7, 0);
+      ctx.lineTo(-12, 3.5);
+      ctx.lineTo(3, 7.5);
+      ctx.closePath();
+      ctx.fill();
       ctx.fillStyle = tint;
       ctx.beginPath();
-      ctx.moveTo(11, 0);
+      ctx.moveTo(11.5, 0);
       ctx.lineTo(2, -5.5);
       ctx.lineTo(-10, -2);
       ctx.lineTo(-6, 0);
@@ -1115,19 +1577,28 @@ export function renderSwordProjectileHD(
       ctx.lineTo(2, 5.5);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
       break;
     }
     case 'time_dilation': {
-      ctx.strokeStyle = tint;
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#060919';
+      ctx.lineWidth = 4.2;
       ctx.beginPath();
-      ctx.arc(0, 0, 9.2, 0, Math.PI * 2);
+      ctx.arc(0, 0, 10.2, 0, Math.PI * 2);
       ctx.stroke();
-      const handAng = worldTime * 10;
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      const handAng = worldTime * 11;
       ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(handAng) * 7.5, Math.sin(handAng) * 7.5);
+      ctx.lineTo(Math.cos(handAng) * 8.2, Math.sin(handAng) * 8.2);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(-handAng * 0.4) * 5.4, Math.sin(-handAng * 0.4) * 5.4);
       ctx.stroke();
       break;
     }
@@ -1136,76 +1607,124 @@ export function renderSwordProjectileHD(
     case 'solar_flare':
     case 'solaris_pillar':
     case 'crown_detonation': {
-      ctx.rotate(worldTime * 7 * dir);
-      ctx.strokeStyle = tint;
-      ctx.lineWidth = 2.2;
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 4, Math.sin(a) * 4);
-        ctx.lineTo(Math.cos(a) * (i % 2 === 0 ? 11.5 : 8), Math.sin(a) * (i % 2 === 0 ? 11.5 : 8));
-        ctx.stroke();
+      ctx.rotate(worldTime * 7.5 * dir);
+      ctx.fillStyle = '#090616';
+      ctx.beginPath();
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        const r = i % 2 === 0 ? 13.5 : 5.5;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
       }
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = tint;
+      ctx.beginPath();
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        const r = i % 2 === 0 ? 11.8 : 4.5;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      render3DCrystalParticle(ctx, 0, 0, 2.8, worldTime, 0, acc);
       break;
     }
     case 'aureole_burst':
     case 'helios_disc': {
       ctx.rotate(worldTime * 14 * dir);
-      ctx.strokeStyle = tint;
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = '#090616';
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 10.5, 6.2, 0.35, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 12.2, 6.8, 0.35, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = 2.6;
       ctx.stroke();
       ctx.strokeStyle = acc;
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3;
         ctx.moveTo(Math.cos(a) * 4, Math.sin(a) * 4);
-        ctx.lineTo(Math.cos(a) * 12, Math.sin(a) * 12);
+        ctx.lineTo(Math.cos(a) * 13, Math.sin(a) * 13);
       }
       ctx.stroke();
       break;
     }
     case 'royal_execute': {
-      ctx.fillStyle = tint;
+      ctx.fillStyle = '#090616';
       ctx.beginPath();
-      ctx.moveTo(13, 0);
-      ctx.lineTo(-2, -6.5);
+      ctx.moveTo(15.5, 0);
+      ctx.lineTo(-3, -8.5);
       ctx.lineTo(1, 0);
-      ctx.lineTo(-2, 6.5);
+      ctx.lineTo(-3, 8.5);
       ctx.closePath();
       ctx.fill();
+      ctx.fillStyle = tint;
+      ctx.beginPath();
+      ctx.moveTo(14, 0);
+      ctx.lineTo(-1.5, -6.8);
+      ctx.lineTo(1.5, 0);
+      ctx.lineTo(-1.5, 6.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-5, 0);
+      ctx.lineTo(12, 0);
+      ctx.stroke();
       break;
     }
     case 'valkyrie_blitz':
     case 'feather_volley':
     case 'phoenix_rebirth': {
+      ctx.fillStyle = '#090616';
+      ctx.beginPath();
+      ctx.moveTo(15, 0);
+      ctx.quadraticCurveTo(3, -9.2, -12, -5.8);
+      ctx.lineTo(-4.5, 0);
+      ctx.lineTo(-12, 5.8);
+      ctx.quadraticCurveTo(3, 9.2, 15, 0);
+      ctx.closePath();
+      ctx.fill();
       ctx.fillStyle = tint;
       ctx.beginPath();
-      ctx.moveTo(13, 0);
-      ctx.quadraticCurveTo(2, -7, -10, -4);
+      ctx.moveTo(13.5, 0);
+      ctx.quadraticCurveTo(2, -7.2, -10, -4.2);
       ctx.lineTo(-4, 0);
-      ctx.lineTo(-10, 4);
-      ctx.quadraticCurveTo(2, 7, 13, 0);
+      ctx.lineTo(-10, 4.2);
+      ctx.quadraticCurveTo(2, 7.2, 13.5, 0);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(-6, 0);
-      ctx.lineTo(11, 0);
+      ctx.lineTo(11.5, 0);
       ctx.stroke();
       break;
     }
     case 'seraph_sanctuary': {
+      // Sculpted Winged Sanctuary Crest (zero plain + cross!)
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = tint;
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.quadraticCurveTo(3, s * 9.5, -10, s * 6.5);
+        ctx.quadraticCurveTo(-3, s * 2.5, 12, 0);
+        ctx.fill();
+      }
       ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 2.0;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(-9, 0);
-      ctx.lineTo(9, 0);
-      ctx.moveTo(0, -9);
-      ctx.lineTo(0, 9);
+      ctx.moveTo(10, 0);
+      ctx.lineTo(0, -6.5);
+      ctx.lineTo(-7, 0);
+      ctx.lineTo(0, 6.5);
+      ctx.closePath();
       ctx.stroke();
       break;
     }
@@ -1214,9 +1733,21 @@ export function renderSwordProjectileHD(
     case 'hellfire_detonate':
     case 'emperor_ignition':
     case 'ashen_quake': {
+      ctx.fillStyle = '#09030e';
+      ctx.beginPath();
+      ctx.moveTo(15, 0);
+      ctx.lineTo(4, -9.2);
+      ctx.lineTo(-2, -4.2);
+      ctx.lineTo(-13, -7);
+      ctx.lineTo(-8, 0);
+      ctx.lineTo(-13, 7);
+      ctx.lineTo(-2, 4.2);
+      ctx.lineTo(4, 9.2);
+      ctx.closePath();
+      ctx.fill();
       ctx.fillStyle = tint;
       ctx.beginPath();
-      ctx.moveTo(12, 0);
+      ctx.moveTo(13, 0);
       ctx.lineTo(3, -7);
       ctx.lineTo(-2, -3);
       ctx.lineTo(-11, -5);
@@ -1226,126 +1757,203 @@ export function renderSwordProjectileHD(
       ctx.lineTo(3, 7);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
       break;
     }
     case 'bloodmoon_feast': {
-      ctx.strokeStyle = '#f43f5e';
-      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = '#09020b';
+      ctx.lineWidth = 6.2;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(-2, 0, 10.5, -1.25, 1.25);
+      ctx.arc(-2, 0, 11.5, -1.32, 1.32);
+      ctx.stroke();
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 3.6;
       ctx.stroke();
       ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 8.5, -1.0, 1.0);
+      ctx.arc(0.5, 0, 9.0, -1.05, 1.05);
       ctx.stroke();
       break;
     }
     case 'dragon_wave': {
+      ctx.fillStyle = '#09030e';
+      ctx.beginPath();
+      ctx.moveTo(14.5, 0);
+      ctx.lineTo(0, -10);
+      ctx.lineTo(-12, -5);
+      ctx.lineTo(-6, 0);
+      ctx.lineTo(-12, 5);
+      ctx.lineTo(0, 10);
+      ctx.closePath();
+      ctx.fill();
       ctx.strokeStyle = tint;
       ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.moveTo(12, 0);
-      ctx.lineTo(0, -8);
-      ctx.lineTo(-10, -4);
-      ctx.moveTo(12, 0);
-      ctx.lineTo(0, 8);
-      ctx.lineTo(-10, 4);
+      ctx.moveTo(-10, -4.5);
+      ctx.lineTo(13, 0);
+      ctx.lineTo(-10, 4.5);
+      ctx.stroke();
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-5, 0);
+      ctx.lineTo(11, 0);
       ctx.stroke();
       break;
     }
     case 'crimson_cataclysm': {
-      ctx.strokeStyle = '#f43f5e';
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = '#09020b';
+      ctx.lineWidth = 5.2;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-10, -8);
-      ctx.lineTo(12, 8);
-      ctx.moveTo(-10, 8);
-      ctx.lineTo(12, -8);
+      ctx.moveTo(-11, -8.5);
+      ctx.lineTo(13, 8.5);
+      ctx.moveTo(-11, 8.5);
+      ctx.lineTo(13, -8.5);
+      ctx.stroke();
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8.5, -0.9, 0.9);
       ctx.stroke();
       break;
     }
 
     // --- IMMORTAL (DISTINCT LUMINOUS WHITE & GOLD-HARMONIZED PALETTES) ---
     case 'celestial_judgment': {
-      ctx.strokeStyle = tint;
-      ctx.lineWidth = 2.8;
+      // Sovereign Judgment Halberd Lance (replaces flat cross)
+      ctx.fillStyle = '#07122a';
       ctx.beginPath();
-      ctx.moveTo(-13, 0);
-      ctx.lineTo(15, 0);
-      ctx.moveTo(4, -9);
-      ctx.lineTo(4, 9);
-      ctx.stroke();
+      ctx.moveTo(17, 0);
+      ctx.lineTo(2, -7.2);
+      ctx.lineTo(-14, 0);
+      ctx.lineTo(2, 7.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = tint;
+      ctx.beginPath();
+      ctx.moveTo(15.5, 0);
+      ctx.lineTo(3, -5.0);
+      ctx.lineTo(-12, 0);
+      ctx.lineTo(3, 5.0);
+      ctx.closePath();
+      ctx.fill();
       ctx.strokeStyle = acc;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(3, 0, 8.8, -1.15, 1.15);
       ctx.stroke();
       break;
     }
     case 'starlight_rain': {
       for (let i = -1; i <= 1; i++) {
-        render3DCrystalParticle(ctx, i * -4, i * 5.2, 2.8, worldTime, i * 1.4, i === 0 ? acc : tint);
+        render3DCrystalParticle(ctx, i * -4.2, i * 5.6, 3.1, worldTime, i * 1.4, i === 0 ? acc : tint);
       }
+      ctx.strokeStyle = acc;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(-2, 0, 9.5, -0.8, 0.8);
+      ctx.stroke();
       break;
     }
     case 'omnipotent_beam': {
+      ctx.fillStyle = '#07122a';
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.lineTo(-15, -4.8);
+      ctx.lineTo(-15, 4.8);
+      ctx.closePath();
+      ctx.fill();
       ctx.strokeStyle = tint;
-      ctx.lineWidth = 4.2;
+      ctx.lineWidth = 4.6;
       ctx.beginPath();
       ctx.moveTo(-16, 0);
-      ctx.lineTo(16, 0);
+      ctx.lineTo(17, 0);
       ctx.stroke();
       ctx.strokeStyle = acc;
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.9;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.ellipse(-2, 0, 3.0, 7.0, 0, 0, Math.PI * 2);
       ctx.stroke();
       break;
     }
     case 'archon_halo': {
-      ctx.rotate(worldTime * 10);
+      ctx.rotate(worldTime * 10.5 * dir);
+      ctx.strokeStyle = '#07122a';
+      ctx.lineWidth = 4.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 13, 5.6, 0.35, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 13, 5.6, -0.35, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.strokeStyle = tint;
       ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 12, 5.2, 0.35, 0, Math.PI * 2);
-      ctx.ellipse(0, 0, 12, 5.2, -0.35, 0, Math.PI * 2);
       ctx.stroke();
+      render3DCrystalParticle(ctx, 0, 0, 2.8, worldTime, 0, acc);
       break;
     }
     case 'genesis_supernova': {
       ctx.fillStyle = tint;
       ctx.beginPath();
-      ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+      ctx.arc(0, 0, 6.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = acc;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 13, 5, worldTime * 5, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 14, 5.4, worldTime * 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 11.5, 4.4, -worldTime * 4.5, 0, Math.PI * 2);
       ctx.stroke();
       break;
     }
     case 'seraph_choir': {
       for (let w = -1; w <= 1; w++) {
+        ctx.strokeStyle = '#07122a';
+        ctx.lineWidth = w === 0 ? 4.8 : 3.2;
+        ctx.beginPath();
+        ctx.moveTo(15 - Math.abs(w) * 4, w * 5.8);
+        ctx.lineTo(-10, w * 5.8);
+        ctx.stroke();
         ctx.strokeStyle = w === 0 ? acc : tint;
         ctx.lineWidth = w === 0 ? 2.8 : 1.8;
-        ctx.beginPath();
-        ctx.moveTo(14 - Math.abs(w) * 4, w * 5.5);
-        ctx.lineTo(-9, w * 5.5);
         ctx.stroke();
       }
       break;
     }
     case 'absolution_judgement': {
+      ctx.fillStyle = '#07122a';
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.lineTo(2, -7.5);
+      ctx.lineTo(-15, 0);
+      ctx.lineTo(2, 7.5);
+      ctx.closePath();
+      ctx.fill();
       ctx.strokeStyle = tint;
-      ctx.lineWidth = 3.0;
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.moveTo(-15, 0);
       ctx.lineTo(17, 0);
-      ctx.moveTo(5, -10);
+      ctx.moveTo(5, -10.5);
       ctx.lineTo(-3, 0);
-      ctx.lineTo(5, 10);
+      ctx.lineTo(5, 10.5);
       ctx.stroke();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      render3DCrystalParticle(ctx, 13, 0, 3.0, worldTime, 0, acc);
+      render3DCrystalParticle(ctx, 13, 0, 3.2, worldTime, 0, acc);
       break;
     }
 

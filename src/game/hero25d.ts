@@ -391,82 +391,84 @@ export function renderHeroKael25DBody(
       swordAngle = facing * Math.PI * 0.5;
       crystalPulse = 1.55;
     } else if (atkStyle === 'rising_backhand') {
-      const rise = Math.pow(slashProg, 0.78);
-      bobY = 1.2 - rise * 2.2;
-      forwardLean = 0.26 - rise * 0.36;
-      backLegSwing = -0.68;
-      frontLegSwing = 0.74;
-      backArmAng = -1.15;
-      frontArmPitch = 0.96 - rise * 2.25;
-      extendReach = 0.72;
-      swordAngle = facing * (1.58 - rise * 3.15);
-      crystalPulse = 1.3;
+      const snap = slashProg < 0.16 ? 0 : Math.pow((slashProg - 0.16) / 0.84, 0.72);
+      bobY = 1.4 - snap * 2.5;
+      forwardLean = 0.34 - snap * 0.44;
+      backLegSwing = -0.74;
+      frontLegSwing = 0.82;
+      backArmAng = -1.28 + snap * 0.35;
+      frontArmPitch = 1.08 - snap * 2.48;
+      extendReach = 0.52 + snap * 0.46;
+      swordAngle = facing * (1.72 - snap * 3.45);
+      crystalPulse = 1.42;
     } else if (atkStyle === 'backstep_fang') {
-      const whip = Math.min(1, slashProg * 1.35);
-      bobY = -0.75 * Math.sin(slashProg * Math.PI);
-      forwardLean = -0.36 + whip * 0.68;
-      backLegSwing = 0.45;
-      frontLegSwing = -0.62;
-      backArmAng = -0.9;
-      frontArmPitch = -1.05 + whip * 2.15;
-      extendReach = 0.95 * whip;
-      swordAngle = facing * (-1.65 + whip * 3.05);
-      crystalPulse = 1.28;
+      const whip = slashProg < 0.18 ? 0 : Math.min(1, (slashProg - 0.18) / 0.56);
+      bobY = -0.95 * Math.sin(slashProg * Math.PI);
+      forwardLean = -0.44 + whip * 0.78;
+      backLegSwing = 0.55;
+      frontLegSwing = -0.72;
+      backArmAng = -1.05;
+      frontArmPitch = -1.12 + whip * 2.24;
+      extendReach = 1.18 * Math.max(0.2, whip);
+      swordAngle = facing * (-1.75 + whip * 3.22);
+      crystalPulse = 1.45;
     } else if (atkStyle === 'cross_x_rend') {
       const half = slashProg < 0.5;
       const subP = half ? slashProg * 2 : (slashProg - 0.5) * 2;
-      bobY = Math.sin(slashProg * Math.PI) * 1.1;
-      forwardLean = 0.34;
-      backLegSwing = -0.72;
-      frontLegSwing = 0.72;
-      backArmAng = half ? -1.45 : 0.45;
-      frontArmPitch = half ? -1.1 + subP * 2.2 : 1.05 - subP * 2.2;
-      extendReach = 0.82;
-      swordAngle = facing * (half ? -1.42 + subP * 2.95 : 1.42 - subP * 2.95);
-      crystalPulse = 1.48;
-    } else if (atkStyle === 'reaper_hook') {
-      const yank = slashProg < 0.42 ? slashProg / 0.42 : 1 - (slashProg - 0.42) / 0.58;
-      bobY = 0.65;
-      forwardLean = 0.36 - (slashProg > 0.42 ? (slashProg - 0.42) * 0.85 : 0);
+      bobY = Math.sin(slashProg * Math.PI) * 1.15;
+      forwardLean = 0.38;
       backLegSwing = -0.76;
       frontLegSwing = 0.76;
-      backArmAng = -0.4;
-      frontArmPitch = -0.25 + (1 - yank) * 0.75;
-      extendReach = 1.45 * Math.max(0.2, yank);
-      swordAngle = facing * (1.85 - slashProg * 3.45);
-      crystalPulse = 1.42;
+      backArmAng = half ? -1.52 : 0.52;
+      frontArmPitch = half ? -1.15 + subP * 2.3 : 1.1 - subP * 2.3;
+      extendReach = 0.92;
+      swordAngle = facing * (half ? -1.48 + subP * 3.05 : 1.48 - subP * 3.05);
+      crystalPulse = 1.56;
+    } else if (atkStyle === 'reaper_hook') {
+      const castOut = slashProg < 0.38 ? slashProg / 0.38 : 1;
+      const yankBack = slashProg < 0.38 ? 0 : (slashProg - 0.38) / 0.62;
+      bobY = 0.85 - yankBack * 0.55;
+      forwardLean = 0.44 * castOut - yankBack * 0.72;
+      backLegSwing = -0.84 + yankBack * 0.38;
+      frontLegSwing = 0.86 - yankBack * 0.24;
+      backArmAng = -0.55 - yankBack * 0.65;
+      frontArmPitch = -0.35 + castOut * 0.22 + yankBack * 0.95;
+      extendReach = 1.54 * (1 - yankBack * 0.68);
+      swordAngle = facing * (1.92 - slashProg * 3.65);
+      crystalPulse = 1.52;
     } else if (atkStyle === 'polearm_sweep') {
-      bobY = 0.95;
-      forwardLean = 0.28;
-      backLegSwing = -0.82;
-      frontLegSwing = 0.84;
-      backArmAng = -0.25;
-      frontArmPitch = 0.16 + Math.sin(slashProg * Math.PI) * 0.35;
-      extendReach = 1.18;
-      swordAngle = facing * (-1.55 + slashProg * 3.12);
-      crystalPulse = 1.36;
+      const drive = Math.pow(slashProg, 0.8);
+      bobY = 1.1;
+      forwardLean = 0.36;
+      backLegSwing = -0.92;
+      frontLegSwing = 0.94;
+      backArmAng = -0.05 + drive * 0.42;
+      frontArmPitch = 0.14 + Math.sin(slashProg * Math.PI) * 0.42;
+      extendReach = 1.38;
+      swordAngle = facing * (-1.68 + drive * 3.34);
+      crystalPulse = 1.48;
     } else if (atkStyle === 'earthshaker_slam') {
       const drop = slashProg < 0.3 ? 0 : (slashProg - 0.3) / 0.7;
-      bobY = slashProg < 0.3 ? -3.2 : -3.2 + Math.pow(drop, 0.75) * 5.8;
-      forwardLean = -0.22 + drop * 0.74;
-      backLegSwing = -0.92;
-      frontLegSwing = 0.88;
-      backArmAng = -1.65 + drop * 2.7;
-      frontArmPitch = -1.58 + drop * 2.75;
-      extendReach = 0.85;
-      swordAngle = facing * (-2.15 + Math.min(1, slashProg * 1.45) * 3.8);
-      crystalPulse = 1.62;
+      bobY = slashProg < 0.3 ? -3.4 : -3.4 + Math.pow(drop, 0.72) * 6.2;
+      forwardLean = -0.26 + drop * 0.78;
+      backLegSwing = -0.96;
+      frontLegSwing = 0.92;
+      backArmAng = -1.7 + drop * 2.8;
+      frontArmPitch = -1.62 + drop * 2.85;
+      extendReach = 0.96;
+      swordAngle = facing * (-2.2 + Math.min(1, slashProg * 1.45) * 3.9);
+      crystalPulse = 1.68;
     } else if (atkStyle === 'blink_ambush') {
-      const cut = Math.min(1, slashProg * 1.55);
-      bobY = 1.45;
-      forwardLean = 0.44;
-      backLegSwing = -0.95;
-      frontLegSwing = 0.85;
-      backArmAng = -1.35;
-      frontArmPitch = -0.95 + cut * 2.15;
-      extendReach = 1.25;
-      swordAngle = facing * (-1.8 + cut * 3.3);
-      crystalPulse = 1.52;
+      const cut = Math.min(1, slashProg * 1.65);
+      bobY = 1.65;
+      forwardLean = 0.52;
+      backLegSwing = -1.04;
+      frontLegSwing = 0.92;
+      backArmAng = -1.48;
+      frontArmPitch = -1.08 + cut * 2.34;
+      extendReach = 1.36;
+      swordAngle = facing * (-1.92 + cut * 3.48);
+      crystalPulse = 1.62;
     } else if (atkStyle === 'sky_drop_verdict') {
       const plungeP = slashProg < 0.25 ? 0 : (slashProg - 0.25) / 0.75;
       bobY = slashProg < 0.25 ? -3.1 : -3.1 + plungeP * 3.4;
@@ -495,18 +497,21 @@ export function renderHeroKael25DBody(
       frontLegSwing = 0.65;
       backArmAng = -1.3;
       frontArmPitch = -1.1 + slashProg * 2.3;
-      extendReach = 0.8;
+      extendReach = 0.85;
       swordAngle = facing * (-2.05 + slashProg * 3.7);
-      crystalPulse = 1.4;
+      crystalPulse = 1.44;
     } else if (atkStyle === 'upper_leap') {
-      bobY = -1.2 - Math.sin(slashProg * Math.PI) * 1.4;
-      forwardLean = 0.16 - slashProg * 0.32;
-      backLegSwing = -0.84;
-      frontLegSwing = 0.96;
-      backArmAng = -1.28;
-      frontArmPitch = 0.88 - slashProg * 2.15;
-      swordAngle = facing * (1.24 - slashProg * 2.75);
-      crystalPulse = 1.25;
+      const coil = slashProg < 0.16 ? slashProg / 0.16 : 1;
+      const leap = slashProg < 0.16 ? 0 : Math.pow((slashProg - 0.16) / 0.84, 0.72);
+      bobY = (slashProg < 0.16 ? 1.4 * coil : -1.5 - Math.sin(leap * Math.PI) * 1.8);
+      forwardLean = 0.28 * (1 - leap) - leap * 0.36;
+      backLegSwing = -0.92;
+      frontLegSwing = 1.04;
+      backArmAng = -1.38;
+      frontArmPitch = 0.96 - leap * 2.35;
+      extendReach = 0.85 * leap;
+      swordAngle = facing * (1.36 - leap * 2.95);
+      crystalPulse = 1.42;
     } else if (atkStyle === 'heavy_cleave') {
       const slamCurve =
         slashProg < 0.24
@@ -518,28 +523,34 @@ export function renderHeroKael25DBody(
       frontLegSwing = 0.8;
       backArmAng = -1.5 + slamCurve * 2.45;
       frontArmPitch = -1.48 + slamCurve * 2.6;
-      extendReach = 0.65;
+      extendReach = 0.75;
       swordAngle = facing * (-1.75 + slamCurve * 3.35);
-      crystalPulse = 1.55;
+      crystalPulse = 1.58;
     } else if (atkStyle === 'wave_cast') {
-      bobY = -0.35 + Math.sin(slashProg * Math.PI) * 0.55;
-      forwardLean = 0.24 * Math.sin(slashProg * Math.PI * 0.9);
-      backLegSwing = -0.45;
-      frontLegSwing = 0.45;
-      backArmAng = -0.8;
-      frontArmPitch = -0.88 + slashProg * 1.45;
-      swordAngle = facing * (-0.85 + slashProg * 2.25);
-      crystalPulse = 1.3;
+      // Dramatic 2-stage G Wave Launch: Coiled Windup -> Explosive Forward Wave Snap!
+      const wind = slashProg < 0.2 ? slashProg / 0.2 : 1;
+      const snap = slashProg < 0.2 ? 0 : Math.pow((slashProg - 0.2) / 0.8, 0.62);
+      bobY = slashProg < 0.2 ? 0.9 * wind : -0.65 * Math.sin(snap * Math.PI) + 0.4;
+      forwardLean = -0.24 * wind * (1 - snap) + snap * 0.44;
+      backLegSwing = -0.78;
+      frontLegSwing = 0.74;
+      backArmAng = -1.42 + snap * 0.55;
+      frontArmPitch = -1.25 + snap * 1.48;
+      extendReach = 1.38 * snap;
+      swordAngle = facing * (-1.45 + snap * 2.98);
+      crystalPulse = 1.65;
     } else {
-      // 'slash_sweep' — crisp diagonal combo opener
-      bobY = Math.sin(slashProg * Math.PI) * 0.85;
-      forwardLean = 0.28 * Math.sin(slashProg * Math.PI * 0.9);
-      backLegSwing = -0.62;
-      frontLegSwing = 0.6;
-      backArmAng = -0.85;
-      frontArmPitch = -0.78 + slashProg * 1.98;
-      swordAngle = facing * (-1.28 + slashProg * 2.85);
-      crystalPulse = 1.2;
+      // 'slash_sweep' — crisp kinetic combo opener with snap anticipation
+      const snap = slashProg < 0.14 ? 0 : Math.pow((slashProg - 0.14) / 0.86, 0.74);
+      bobY = Math.sin(slashProg * Math.PI) * 1.0;
+      forwardLean = -0.12 * (1 - snap) + 0.34 * Math.sin(snap * Math.PI * 0.92);
+      backLegSwing = -0.68;
+      frontLegSwing = 0.66;
+      backArmAng = -0.95;
+      frontArmPitch = -0.92 + snap * 2.15;
+      extendReach = 0.58 * snap;
+      swordAngle = facing * (-1.42 + snap * 3.05);
+      crystalPulse = 1.34;
     }
   } else if (animState === 'cast_burst') {
     const cp = params.castProg ?? 0.5;
@@ -1016,19 +1027,38 @@ export function renderHeroKael25DBody(
 
   ctx.restore();
 
-  // ---- 7. FRONT UPPER ARM SEGMENT & KINETIC SWING WAKE IN WORLD SPACE (behind sword hilt) ----
-  if (animState === 'sword_slash' && slashProg > 0.05 && slashProg < 0.92) {
+  // ---- 7. FRONT UPPER ARM SEGMENT & KINETIC SWING / WAVE LAUNCH WAKE IN WORLD SPACE ----
+  if (animState === 'sword_slash' && slashProg > 0.04 && slashProg < 0.94) {
     const wakeCol = params.isDemonWeapon ? '#f43f5e' : swordColor;
+    const secWake = params.isDemonWeapon ? '#a855f7' : params.accentColor;
     ctx.save();
     ctx.globalCompositeOperation = noWhiteHero ? 'source-over' : 'lighter';
-    ctx.globalAlpha = (params.attackStyle === 'combo_finisher' ? 0.85 : 0.62) * Math.sin(slashProg * Math.PI);
+    ctx.globalAlpha = (params.attackStyle === 'combo_finisher' ? 0.9 : params.attackStyle === 'wave_cast' ? 0.82 : 0.68) * Math.sin(slashProg * Math.PI);
     ctx.strokeStyle = wakeCol;
-    ctx.lineWidth = params.attackStyle === 'combo_finisher' ? 2.4 : 1.5;
+    ctx.lineWidth = params.attackStyle === 'combo_finisher' ? 2.6 : params.attackStyle === 'wave_cast' ? 2.1 : 1.7;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(wShoulder.x - facing * 4.5, wShoulder.y - 1.5);
     ctx.quadraticCurveTo(wElbow.x - facing * 5.0, wElbow.y, wHand.x - facing * 3.8, wHand.y + 1.2);
     ctx.stroke();
+
+    // Hand-Grip Wave Charge Seal during G-cast (`wave_cast`)
+    if (params.attackStyle === 'wave_cast') {
+      const sigR = 4.4 + Math.sin(slashProg * Math.PI) * 3.2;
+      ctx.strokeStyle = secWake;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      if (noWhiteHero) {
+        ctx.moveTo(wHand.x, wHand.y - sigR);
+        ctx.lineTo(wHand.x + sigR * 0.72, wHand.y);
+        ctx.lineTo(wHand.x, wHand.y + sigR);
+        ctx.lineTo(wHand.x - sigR * 0.72, wHand.y);
+        ctx.closePath();
+      } else {
+        ctx.ellipse(wHand.x, wHand.y, sigR * 0.65, sigR, 0, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

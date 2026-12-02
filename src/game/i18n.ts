@@ -110,6 +110,7 @@ export interface TranslationBundle {
   keyJump: string;
   keyCleave: string;
   keyWave: string;
+  keyDash: string;
   keyCataclysm: string;
   keyPause: string;
   paused: string;
@@ -226,6 +227,84 @@ export interface TranslationBundle {
   gachaBannerLocked: string;
   notEnoughDiamonds: string;
   fallenWhisper: string;
+  profileTitle: string;
+  profileLabel: string;
+  playerRankHeading: string;
+  nicknameLabel: string;
+  nicknamePlaceholder: string;
+  nicknameHint: string;
+  saveBtn: string;
+  savedLabel: string;
+  equippedTitleLabel: string;
+  defaultTitleTag: string;
+  titlesUnlockHint: string;
+  rankLadderTitle: string;
+  noDemotionNotice: string;
+  activeRankTag: string;
+  yourCurrentRank: string;
+  unlockedLabel: string;
+  rankProgressLabel: string;
+  nextRankLabel: string;
+  apexRankReached: string;
+  requirementsForRank: string;
+  rankPerksTitle: string;
+  sanctuaryTitle: string;
+  sanctuarySubtitle: string;
+  sanctuaryMenuLabel: string;
+  sanctuaryMenuHint: string;
+  sanctuaryShowcaseTitle: string;
+  noSwordEquipped: string;
+  mountedBladesLabel: string;
+  noSwordsYet: string;
+  placedDecorationsLabel: string;
+  noDecorationsYet: string;
+  sanctuaryActiveBonuses: string;
+  attackBonusLabel: string;
+  defenseCritLabel: string;
+  trophiesLabel: string;
+  sanctuaryTabRooms: string;
+  sanctuaryTabArmors: string;
+  sanctuaryTabTrophies: string;
+  sanctuaryTabDecorations: string;
+  maxLevelLabel: string;
+  buildRoomBtn: string;
+  upgradeRoomBtn: string;
+  armorsSectionTitle: string;
+  equippedLabel: string;
+  equipBtn: string;
+  swordsDisplayTitle: string;
+  trophyMountedLabel: string;
+  trophyLockedHint: string;
+  rankScoreShort: string;
+  decorationPlacedLabel: string;
+  unlockViaImpossibleAch: string;
+  achievementsLabel: string;
+  achievementsTitle: string;
+  achievementsSubtitle: string;
+  achievementsMenuHint: string;
+  readyToClaimTag: string;
+  impossibleBannerTitle: string;
+  viewImpossibleBtn: string;
+  allDifficultiesLabel: string;
+  claimedLabel: string;
+  claimRewardBtn: string;
+  inProgressLabel: string;
+  achievementUnlockedBanner: string;
+  rankUpBannerTitle: string;
+  globalRankTitle: string;
+  globalRankSubtitle: string;
+  globalRankMenuLabel: string;
+  globalRankMenuHint: string;
+  refreshBtn: string;
+  searchPlayerPlaceholder: string;
+  clearBtn: string;
+  noPlayersFound: string;
+  yourGlobalPosition: string;
+  placementLabel: string;
+  scoreLabel: string;
+  loadingLeaderboard: string;
+  emptyLeaderboard: string;
+  otherRankedPlayersLabel: string;
 }
 
 type Phase2TranslationExtra = Pick<
@@ -303,10 +382,89 @@ type ExtendedUiKeys =
   | 'spellCataclysmLabel'
   | 'spellCataclysmSummary'
   | 'keyWave'
+  | 'keyDash'
   | 'gachaPhase2Locked'
   | 'gachaBannerLocked'
   | 'notEnoughDiamonds'
-  | 'fallenWhisper';
+  | 'fallenWhisper'
+  | 'profileTitle'
+  | 'profileLabel'
+  | 'playerRankHeading'
+  | 'nicknameLabel'
+  | 'nicknamePlaceholder'
+  | 'nicknameHint'
+  | 'saveBtn'
+  | 'savedLabel'
+  | 'equippedTitleLabel'
+  | 'defaultTitleTag'
+  | 'titlesUnlockHint'
+  | 'rankLadderTitle'
+  | 'noDemotionNotice'
+  | 'activeRankTag'
+  | 'yourCurrentRank'
+  | 'unlockedLabel'
+  | 'rankProgressLabel'
+  | 'nextRankLabel'
+  | 'apexRankReached'
+  | 'requirementsForRank'
+  | 'rankPerksTitle'
+  | 'sanctuaryTitle'
+  | 'sanctuarySubtitle'
+  | 'sanctuaryMenuLabel'
+  | 'sanctuaryMenuHint'
+  | 'sanctuaryShowcaseTitle'
+  | 'noSwordEquipped'
+  | 'mountedBladesLabel'
+  | 'noSwordsYet'
+  | 'placedDecorationsLabel'
+  | 'noDecorationsYet'
+  | 'sanctuaryActiveBonuses'
+  | 'attackBonusLabel'
+  | 'defenseCritLabel'
+  | 'trophiesLabel'
+  | 'sanctuaryTabRooms'
+  | 'sanctuaryTabArmors'
+  | 'sanctuaryTabTrophies'
+  | 'sanctuaryTabDecorations'
+  | 'maxLevelLabel'
+  | 'buildRoomBtn'
+  | 'upgradeRoomBtn'
+  | 'armorsSectionTitle'
+  | 'equippedLabel'
+  | 'equipBtn'
+  | 'swordsDisplayTitle'
+  | 'trophyMountedLabel'
+  | 'trophyLockedHint'
+  | 'rankScoreShort'
+  | 'decorationPlacedLabel'
+  | 'unlockViaImpossibleAch'
+  | 'achievementsLabel'
+  | 'achievementsTitle'
+  | 'achievementsSubtitle'
+  | 'achievementsMenuHint'
+  | 'readyToClaimTag'
+  | 'impossibleBannerTitle'
+  | 'viewImpossibleBtn'
+  | 'allDifficultiesLabel'
+  | 'claimedLabel'
+  | 'claimRewardBtn'
+  | 'inProgressLabel'
+  | 'achievementUnlockedBanner'
+  | 'rankUpBannerTitle'
+  | 'globalRankTitle'
+  | 'globalRankSubtitle'
+  | 'globalRankMenuLabel'
+  | 'globalRankMenuHint'
+  | 'refreshBtn'
+  | 'searchPlayerPlaceholder'
+  | 'clearBtn'
+  | 'noPlayersFound'
+  | 'yourGlobalPosition'
+  | 'placementLabel'
+  | 'scoreLabel'
+  | 'loadingLeaderboard'
+  | 'emptyLeaderboard'
+  | 'otherRankedPlayersLabel';
 
 type ExtendedUiTranslation = Pick<TranslationBundle, ExtendedUiKeys>;
 
@@ -3209,10 +3367,89 @@ const EXTENDED_UI_EN: ExtendedUiTranslation = {
   spellCataclysmLabel: 'Void Cataclysm',
   spellCataclysmSummary: 'Invincible astral blitz + barrier shield + twin Aether beams + crystal nova (48 dmg) that shatters shields.',
   keyWave: 'Sword Wave & Elemental Skill',
+  keyDash: 'Swift Aether Dash (Dodge)',
   gachaPhase2Locked: 'Unlock Phase 2 (The Hell) first to open this Gacha!',
   gachaBannerLocked: '{name} is currently locked ({time})',
   notEnoughDiamonds: "You don't have enough diamonds!",
   fallenWhisper: 'The Aether shard endures, Kael.',
+  profileTitle: 'PROFILE',
+  profileLabel: 'Profile',
+  playerRankHeading: 'Player Title & Rank',
+  nicknameLabel: 'Player Nickname',
+  nicknamePlaceholder: 'Enter nickname (max 20)...',
+  nicknameHint: 'Max 20 characters · Shown on Global Rank',
+  saveBtn: 'Save',
+  savedLabel: 'Saved!',
+  equippedTitleLabel: 'Equipped Title',
+  defaultTitleTag: 'No Title (Rank Default)',
+  titlesUnlockHint: 'Earn Achievements to unlock titles!',
+  rankLadderTitle: 'Rank Ascension Ladder',
+  noDemotionNotice: 'Earned ranks are permanently locked — you never drop down!',
+  activeRankTag: 'Active',
+  yourCurrentRank: 'Your Rank',
+  unlockedLabel: 'Unlocked',
+  rankProgressLabel: 'Rank Progress',
+  nextRankLabel: 'Next Rank',
+  apexRankReached: 'Apex Rank Mastered!',
+  requirementsForRank: 'Requirements',
+  rankPerksTitle: 'Perks',
+  sanctuaryTitle: 'PLAYER SANCTUARY',
+  sanctuarySubtitle: 'Personal Chamber · Swords, Boss Trophies & Wings',
+  sanctuaryMenuLabel: 'Sanctuary',
+  sanctuaryMenuHint: 'Personal Room, Swords & Boss Trophies',
+  sanctuaryShowcaseTitle: 'Aether Sanctuary Chamber',
+  noSwordEquipped: 'No sword equipped',
+  mountedBladesLabel: 'Mounted Sovereign Blades',
+  noSwordsYet: 'No swords displayed yet',
+  placedDecorationsLabel: 'Sanctuary Ornaments',
+  noDecorationsYet: 'Decorate your chamber from the Ornaments panel',
+  sanctuaryActiveBonuses: 'Active Sanctuary Combat Buffs',
+  attackBonusLabel: 'Bonus Attack',
+  defenseCritLabel: 'Defense & Crit',
+  trophiesLabel: 'Boss Trophies',
+  sanctuaryTabRooms: 'Rooms & Upgrades',
+  sanctuaryTabArmors: 'Swords',
+  sanctuaryTabTrophies: 'Boss Trophies',
+  sanctuaryTabDecorations: 'Decorations',
+  maxLevelLabel: 'Max Level',
+  buildRoomBtn: 'Build Room',
+  upgradeRoomBtn: 'Upgrade',
+  armorsSectionTitle: 'Sovereign Blades',
+  equippedLabel: 'Equipped',
+  equipBtn: 'Equip',
+  swordsDisplayTitle: 'Owned Sovereign Blades Display',
+  trophyMountedLabel: 'Trophy Mounted',
+  trophyLockedHint: 'Defeat this boss to claim trophy',
+  rankScoreShort: 'Score',
+  decorationPlacedLabel: 'Placed in Sanctuary',
+  unlockViaImpossibleAch: 'Complete Impossible Achievement',
+  achievementsLabel: 'Achievements',
+  achievementsTitle: 'ACHIEVEMENTS',
+  achievementsSubtitle: 'Difficulty Tiers · Diamonds, Demon Blades & Titles',
+  achievementsMenuHint: 'Feats, Titles & Impossible Rewards',
+  readyToClaimTag: 'Ready to Claim',
+  impossibleBannerTitle: 'IMPOSSIBLE TRIAL REWARD',
+  viewImpossibleBtn: 'View Trial',
+  allDifficultiesLabel: 'All Tiers',
+  claimedLabel: 'Claimed',
+  claimRewardBtn: 'Claim Reward',
+  inProgressLabel: 'In Progress',
+  achievementUnlockedBanner: 'ACHIEVEMENT UNLOCKED!',
+  rankUpBannerTitle: 'RANK ASCENSION!',
+  globalRankTitle: 'GLOBAL RANKINGS',
+  globalRankSubtitle: 'Top Warriors, Rank Scores & Live Player Lookup',
+  globalRankMenuLabel: 'Global Rank',
+  globalRankMenuHint: 'Top 1–10 Ladder & Player Search',
+  refreshBtn: 'Refresh',
+  searchPlayerPlaceholder: 'Search player by nickname...',
+  clearBtn: 'Clear',
+  noPlayersFound: 'No matching warriors found on the global ladder.',
+  yourGlobalPosition: 'Your Global Standing',
+  placementLabel: 'Placement',
+  scoreLabel: 'Score',
+  loadingLeaderboard: 'Summoning Global Rankings...',
+  emptyLeaderboard: 'No ranked warriors recorded yet. Sign in with Google to claim #1!',
+  otherRankedPlayersLabel: 'Contenders',
 };
 
 const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>> = {
@@ -3278,10 +3515,89 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     spellCataclysmLabel: 'Bo‘shliq Kataklizmi',
     spellCataclysmSummary: 'Yengilmas astral chaqnash + qalqon + qo‘sh Aether nuri + qalqon sindiruvchi portlash (48 zarar).',
     keyWave: 'Qilich To‘lqini va Element Qobiliyati',
+    keyDash: 'Tezkor Uchish / Dash (Chapga / O‘ngga)',
     gachaPhase2Locked: 'Phase 2 (The Hell) ochilmaguncha bu gacha yopiq!',
     gachaBannerLocked: '{name} hozircha qulflangan ({time})',
     notEnoughDiamonds: "Diamondlaringiz yetarli emas!",
     fallenWhisper: 'Aether parchasi hali tirik, Kael.',
+    profileTitle: 'PROFIL',
+    profileLabel: 'Profil',
+    playerRankHeading: "O'yinchi Unvoni va Darajasi",
+    nicknameLabel: "O'yinchi Nikneymi",
+    nicknamePlaceholder: 'Nik kiriting (max 20 belgi)...',
+    nicknameHint: 'Maksimal 20 belgi · Global Reytingda ko‘rinadi',
+    saveBtn: 'Saqlash',
+    savedLabel: 'Saqlandi!',
+    equippedTitleLabel: 'Tanlangan Unvon',
+    defaultTitleTag: 'Unvon Yo‘q (Rang Nomi)',
+    titlesUnlockHint: 'Maxsus unvon ochish uchun Yutuqlarni bajaring!',
+    rankLadderTitle: 'Ranglar Zinapoyasi',
+    noDemotionNotice: 'Olingan rangdan hech qachon tushib ketmaysiz!',
+    activeRankTag: 'Faol',
+    yourCurrentRank: 'Sizning Rangingiz',
+    unlockedLabel: 'Ochilgan',
+    rankProgressLabel: 'Rang Progressi',
+    nextRankLabel: 'Keyingi rang',
+    apexRankReached: 'Eng Oliy Cho‘qqiga Yetdingiz!',
+    requirementsForRank: 'Talablar',
+    rankPerksTitle: 'Imtiyozlar',
+    sanctuaryTitle: 'SHAXSIY XONA (SANCTUARY)',
+    sanctuarySubtitle: 'Shaxsiy Baza · Qilichlar, Boss Sovrinlari va Xonalar',
+    sanctuaryMenuLabel: 'Shaxsiy Baza',
+    sanctuaryMenuHint: 'Shaxsiy Xona, Qilichlar va Sovrinlar',
+    sanctuaryShowcaseTitle: 'Aether Shaxsiy Xonasi',
+    noSwordEquipped: 'Qilich jihozlanmagan',
+    mountedBladesLabel: 'Stenddagi Qilichlar',
+    noSwordsYet: 'Hali qilich qo‘yilmagan',
+    placedDecorationsLabel: 'Xona Bezaklari',
+    noDecorationsYet: 'Bezaklar bo‘limidan xonangizni bezang',
+    sanctuaryActiveBonuses: 'Bazadan Faol Jangovar Kuchlar',
+    attackBonusLabel: 'Hujum Bonusi',
+    defenseCritLabel: 'Himoya va Krit',
+    trophiesLabel: 'Boss Sovrinlari',
+    sanctuaryTabRooms: 'Xonalar va Rivoj',
+    sanctuaryTabArmors: 'Qilichlar',
+    sanctuaryTabTrophies: 'Boss Sovrinlari',
+    sanctuaryTabDecorations: 'Bezaklar',
+    maxLevelLabel: 'Maks Daraja',
+    buildRoomBtn: 'Xona Qurish',
+    upgradeRoomBtn: 'Kuchaytirish',
+    armorsSectionTitle: 'Qilichlar Ko‘rgazmasi',
+    equippedLabel: 'Jihozlangan',
+    equipBtn: 'Jihozlash',
+    swordsDisplayTitle: 'To‘plangan Qilichlar Ko‘rgazmasi',
+    trophyMountedLabel: 'Sovrin O‘rnatilgan',
+    trophyLockedHint: 'Sovrinni olish uchun bossni yenging',
+    rankScoreShort: 'Ball',
+    decorationPlacedLabel: 'Bazaga O‘rnatildi',
+    unlockViaImpossibleAch: 'Impossible Yutuqni Bajaring',
+    achievementsLabel: 'Yutuqlar',
+    achievementsTitle: 'YUTUQLAR TIZIMI',
+    achievementsSubtitle: 'Qiyinlik Ranglari · Diamond, Demon Qilichlar va Unvonlar',
+    achievementsMenuHint: 'Vazifalar, Unvonlar va Sovrinlar',
+    readyToClaimTag: 'Olishga Tayyor',
+    impossibleBannerTitle: 'IMPOSSIBLE SINOV MUKOFOTI',
+    viewImpossibleBtn: 'Ko‘rish',
+    allDifficultiesLabel: 'Barcha Darajalar',
+    claimedLabel: 'Olingan',
+    claimRewardBtn: 'Sovrinni Olish',
+    inProgressLabel: 'Jarayonda',
+    achievementUnlockedBanner: 'YUTUQ OCHILDI!',
+    rankUpBannerTitle: 'YANGI RANGGA KO‘TARILDINGIZ!',
+    globalRankTitle: 'GLOBAL REYTING',
+    globalRankSubtitle: 'Top 1–10 O‘yinchilar, Ballar va Nik bo‘yicha Qidiruv',
+    globalRankMenuLabel: 'Global Reyting',
+    globalRankMenuHint: 'Top 1–10 va O‘yinchi Qidiruvi',
+    refreshBtn: 'Yangilash',
+    searchPlayerPlaceholder: 'O‘yinchi nikini yozib qidiring...',
+    clearBtn: 'Tozalash',
+    noPlayersFound: 'Bunday nikli o‘yinchi topilmadi.',
+    yourGlobalPosition: 'Sizning Global O‘rningiz',
+    placementLabel: 'O‘rin',
+    scoreLabel: 'Ball',
+    loadingLeaderboard: 'Global Reyting yuklanmoqda...',
+    emptyLeaderboard: 'Hozircha reytingda o‘yinchi yo‘q. Google bilan kirib 1-o‘rinni oling!',
+    otherRankedPlayersLabel: 'Boshqa O‘yinchilar',
   },
   ru: {
     bestiary: 'Бестиарий',
@@ -3344,10 +3660,89 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     spellCataclysmLabel: 'Катаклизм Пустоты',
     spellCataclysmSummary: 'Неуязвимый рывок + барьер + двойной луч Эфира + взрыв (48 урона), ломающий щиты.',
     keyWave: 'Волна Меча и Навык Клинка',
+    keyDash: 'Быстрый Рывок (Уклонение)',
     gachaPhase2Locked: 'Сначала откройте 2-ю фазу (The Hell), чтобы открыть этот баннер!',
     gachaBannerLocked: '{name} сейчас заблокирован ({time})',
     notEnoughDiamonds: 'Недостаточно алмазов!',
     fallenWhisper: 'Осколок Эфира всё ещё жив, Каэль.',
+    profileTitle: 'ПРОФИЛЬ',
+    profileLabel: 'Профиль',
+    playerRankHeading: 'Титул и Ранг Игрока',
+    nicknameLabel: 'Никнейм игрока',
+    nicknamePlaceholder: 'Введите ник (до 20 символов)...',
+    nicknameHint: 'Макс. 20 символов · Виден в Глобальном Рейтинге',
+    saveBtn: 'Сохранить',
+    savedLabel: 'Сохранено!',
+    equippedTitleLabel: 'Выбранный титул',
+    defaultTitleTag: 'Без титула (по рангу)',
+    titlesUnlockHint: 'Выполняйте достижения, чтобы открыть титулы!',
+    rankLadderTitle: 'Лестница Рангов',
+    noDemotionNotice: 'Полученные ранги закрепляются навсегда — понижения нет!',
+    activeRankTag: 'Активен',
+    yourCurrentRank: 'Ваш Ранг',
+    unlockedLabel: 'Открыто',
+    rankProgressLabel: 'Прогресс Ранга',
+    nextRankLabel: 'Следующий ранг',
+    apexRankReached: 'Достигнут Высший Предел!',
+    requirementsForRank: 'Требования',
+    rankPerksTitle: 'Преимущества',
+    sanctuaryTitle: 'СВЯТИЛИЩЕ ИГРОКА',
+    sanctuarySubtitle: 'Личный Зал · Мечи, Трофеи Боссов и Декор',
+    sanctuaryMenuLabel: 'Святилище',
+    sanctuaryMenuHint: 'Личный зал, мечи и трофеи',
+    sanctuaryShowcaseTitle: 'Палата Эфира',
+    noSwordEquipped: 'Меч не экипирован',
+    mountedBladesLabel: 'Клинки на стойке',
+    noSwordsYet: 'Клинки ещё не выставлены',
+    placedDecorationsLabel: 'Украшения базы',
+    noDecorationsYet: 'Украсьте базу во вкладке Декор',
+    sanctuaryActiveBonuses: 'Активные бонусы Святилища',
+    attackBonusLabel: 'Бонус атаки',
+    defenseCritLabel: 'Защита и Крит',
+    trophiesLabel: 'Трофеи боссов',
+    sanctuaryTabRooms: 'Комнаты и Апгрейд',
+    sanctuaryTabArmors: 'Мечи',
+    sanctuaryTabTrophies: 'Трофеи Боссов',
+    sanctuaryTabDecorations: 'Декор',
+    maxLevelLabel: 'Макс. ур.',
+    buildRoomBtn: 'Построить',
+    upgradeRoomBtn: 'Улучшить',
+    armorsSectionTitle: 'Витрина Клинков',
+    equippedLabel: 'Экипирован',
+    equipBtn: 'Взять',
+    swordsDisplayTitle: 'Витрина Клинков',
+    trophyMountedLabel: 'Трофей установлен',
+    trophyLockedHint: 'Победите босса для трофея',
+    rankScoreShort: 'Очки',
+    decorationPlacedLabel: 'Установлено',
+    unlockViaImpossibleAch: 'Выполните Impossible достижение',
+    achievementsLabel: 'Достижения',
+    achievementsTitle: 'ДОСТИЖЕНИЯ',
+    achievementsSubtitle: 'Уровни сложности · Алмазы, Демон-мечи и Титулы',
+    achievementsMenuHint: 'Подвиги, титулы и награды',
+    readyToClaimTag: 'Можно забрать',
+    impossibleBannerTitle: 'НАГРАДА ЗА IMPOSSIBLE ИСПЫТАНИЕ',
+    viewImpossibleBtn: 'Открыть',
+    allDifficultiesLabel: 'Все ранги',
+    claimedLabel: 'Получено',
+    claimRewardBtn: 'Забрать награду',
+    inProgressLabel: 'В процессе',
+    achievementUnlockedBanner: 'ДОСТИЖЕНИЕ ОТКРЫТО!',
+    rankUpBannerTitle: 'ПОВЫШЕНИЕ РАНГА!',
+    globalRankTitle: 'ГЛОБАЛЬНЫЙ РЕЙТИНГ',
+    globalRankSubtitle: 'Топ 1–10 игроков, очки и поиск по нику',
+    globalRankMenuLabel: 'Глобальный Топ',
+    globalRankMenuHint: 'Топ 1–10 и поиск игрока',
+    refreshBtn: 'Обновить',
+    searchPlayerPlaceholder: 'Поиск игрока по нику...',
+    clearBtn: 'Сброс',
+    noPlayersFound: 'Игроки с таким ником не найдены.',
+    yourGlobalPosition: 'Ваша позиция в мире',
+    placementLabel: 'Место',
+    scoreLabel: 'Очки',
+    loadingLeaderboard: 'Загрузка рейтинга...',
+    emptyLeaderboard: 'Пока нет игроков в рейтинге.',
+    otherRankedPlayersLabel: 'Другие игроки',
   },
   tr: {
     bestiary: 'Bestiary',
@@ -3410,10 +3805,89 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     spellCataclysmLabel: 'Boşluk Felaketi',
     spellCataclysmSummary: 'Yenilmez astral atılım + kalkan + ikiz Aether ışını + kalkan kıran patlama (48 hasar).',
     keyWave: 'Kılıç Dalgası ve Element Yeteneği',
+    keyDash: 'Hızlı Aether Atılımı (Kaçış)',
     gachaPhase2Locked: 'Bu gachayı açmak için önce Phase 2 (The Hell) kilidini açın!',
     gachaBannerLocked: '{name} şu anda kilitli ({time})',
     notEnoughDiamonds: 'Yeterli elmasınız yok!',
     fallenWhisper: 'Aether parçası hâlâ ayakta, Kael.',
+    profileTitle: 'PROFİL',
+    profileLabel: 'Profil',
+    playerRankHeading: 'Oyuncu Unvanı ve Rütbesi',
+    nicknameLabel: 'Oyuncu Takma Adı',
+    nicknamePlaceholder: 'Takma ad girin (maks 20)...',
+    nicknameHint: 'Maks. 20 karakter · Küresel Sıralamada görünür',
+    saveBtn: 'Kaydet',
+    savedLabel: 'Kaydedildi!',
+    equippedTitleLabel: 'Seçili Unvan',
+    defaultTitleTag: 'Unvan Yok (Rütbe Adı)',
+    titlesUnlockHint: 'Özel unvanlar için Başarımları açın!',
+    rankLadderTitle: 'Rütbe Basamakları',
+    noDemotionNotice: 'Kazanılan rütbeler kalıcıdır — düşüş olmaz!',
+    activeRankTag: 'Aktif',
+    yourCurrentRank: 'Rütbeniz',
+    unlockedLabel: 'Açıldı',
+    rankProgressLabel: 'Rütbe İlerlemesi',
+    nextRankLabel: 'Sonraki Rütbe',
+    apexRankReached: 'En Yüce Zirveye Ulaşıldı!',
+    requirementsForRank: 'Gereksinimler',
+    rankPerksTitle: 'Avantajlar',
+    sanctuaryTitle: 'OYUNCU SIĞINAĞI',
+    sanctuarySubtitle: 'Kişisel Oda · Kılıçlar, Boss Kupaları ve Süsler',
+    sanctuaryMenuLabel: 'Sığınak',
+    sanctuaryMenuHint: 'Kişisel Üs, Kılıçlar ve Kupalar',
+    sanctuaryShowcaseTitle: 'Aether Sığınağı',
+    noSwordEquipped: 'Kılıç kuşanılmadı',
+    mountedBladesLabel: 'Sergilenen Kılıçlar',
+    noSwordsYet: 'Henüz kılıç yok',
+    placedDecorationsLabel: 'Oda Süslemeleri',
+    noDecorationsYet: 'Süsler bölümünden odanızı süsleyin',
+    sanctuaryActiveBonuses: 'Sığınak Savaş Bonusları',
+    attackBonusLabel: 'Saldırı Bonusu',
+    defenseCritLabel: 'Savunma ve Kritik',
+    trophiesLabel: 'Boss Kupaları',
+    sanctuaryTabRooms: 'Odalar ve Geliştirme',
+    sanctuaryTabArmors: 'Kılıçlar',
+    sanctuaryTabTrophies: 'Boss Kupaları',
+    sanctuaryTabDecorations: 'Süslemeler',
+    maxLevelLabel: 'Maks Seviye',
+    buildRoomBtn: 'Oda İnşa Et',
+    upgradeRoomBtn: 'Geliştir',
+    armorsSectionTitle: 'Kılıç Sergisi',
+    equippedLabel: 'Kuşanıldı',
+    equipBtn: 'Kuşan',
+    swordsDisplayTitle: 'Kılıç Sergisi',
+    trophyMountedLabel: 'Kupa Yerleştirildi',
+    trophyLockedHint: 'Kupa için bossu yen',
+    rankScoreShort: 'Puan',
+    decorationPlacedLabel: 'Yerleştirildi',
+    unlockViaImpossibleAch: 'Impossible Başarımı Tamamla',
+    achievementsLabel: 'Başarımlar',
+    achievementsTitle: 'BAŞARIMLAR',
+    achievementsSubtitle: 'Zorluk Rütbeleri · Elmaslar, İblis Kılıçları ve Unvanlar',
+    achievementsMenuHint: 'Görevler, Unvanlar ve Ödüller',
+    readyToClaimTag: 'Alınmaya Hazır',
+    impossibleBannerTitle: 'IMPOSSIBLE GÖREV ÖDÜLÜ',
+    viewImpossibleBtn: 'Görüntüle',
+    allDifficultiesLabel: 'Tüm Rütbeler',
+    claimedLabel: 'Alındı',
+    claimRewardBtn: 'Ödülü Al',
+    inProgressLabel: 'Devam Ediyor',
+    achievementUnlockedBanner: 'BAŞARIM AÇILDI!',
+    rankUpBannerTitle: 'RÜTBE YÜKSELİŞİ!',
+    globalRankTitle: 'KÜRESEL SIRALAMA',
+    globalRankSubtitle: 'İlk 1–10 Oyuncular, Puanlar ve Takma Ad Arama',
+    globalRankMenuLabel: 'Küresel Sıra',
+    globalRankMenuHint: 'İlk 1–10 ve Oyuncu Arama',
+    refreshBtn: 'Yenile',
+    searchPlayerPlaceholder: 'Takma ad ile oyuncu ara...',
+    clearBtn: 'Temizle',
+    noPlayersFound: 'Eşleşen oyuncu bulunamadı.',
+    yourGlobalPosition: 'Küresel Sıralamanız',
+    placementLabel: 'Sıra',
+    scoreLabel: 'Puan',
+    loadingLeaderboard: 'Sıralama Yükleniyor...',
+    emptyLeaderboard: 'Henüz kayıtlı oyuncu yok.',
+    otherRankedPlayersLabel: 'Diğer Oyuncular',
   },
 };
 

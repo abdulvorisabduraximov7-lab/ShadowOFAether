@@ -15,7 +15,9 @@ import {
 } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  Award,
   BookOpen,
+  Castle,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -37,12 +39,15 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sword,
+  Trophy,
   UserCheck,
   Volume2,
   VolumeX,
+  Wind,
   X,
 } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
+import { AchievementsModal } from './components/AchievementsModal';
 import { BestiaryModal } from './components/BestiaryModal';
 import { DiamondShopModal, type DiamondPackage } from './components/DiamondShopModal';
 import {
@@ -50,26 +55,41 @@ import {
   GachaModal,
   getGachaBannerWindow,
 } from './components/GachaModal';
+import { GlobalRankModal } from './components/GlobalRankModal';
 import { IntroCinematic } from './components/IntroCinematic';
 import { OwnerGiftsModal } from './components/OwnerGiftsModal';
 import { OwnerPanelModal } from './components/OwnerPanelModal';
 import { Phase2IntroCinematic } from './components/Phase2IntroCinematic';
 import { PixelPortrait } from './components/PixelPortrait';
+import { ProfileRankModal } from './components/ProfileRankModal';
+import { RankCrest } from './components/RankCrest';
+import { SanctuaryModal } from './components/SanctuaryModal';
 import { SpinningDiamondIcon, SwordArt } from './components/SwordArt';
 import { SwordsModal } from './components/SwordsModal';
 import {
   OWNER_EMAIL,
   acceptOwnerGift,
+  auth,
   declineOwnerGift,
+  formatPlayerId,
+  isNicknameTakenError,
   isOwnerAccount,
   loadOrInitUserProgress,
+  saveUserNickname,
   saveUserProgress,
   signInWithGoogleAccount,
   signOutAccount,
   subscribeAuth,
   subscribeUserPendingGifts,
+  syncLeaderboardEntry,
   type OwnerGiftRecord,
 } from './firebase';
+import {
+  ACHIEVEMENTS,
+  ACHIEVEMENT_DIFFICULTY_META,
+  type AchievementDef,
+  type AchievementEvalState,
+} from './game/achievements';
 import { audio } from './game/audio';
 import { ShadowOfAetherEngine, WORLD_H, WORLD_W } from './game/engine';
 import {
@@ -80,6 +100,26 @@ import {
   type LanguageCode,
 } from './game/i18n';
 import { LEVELS } from './game/levels';
+import {
+  PLAYER_RANKS,
+  computeRankScore,
+  getHighestSwordRarity,
+  resolveHighestRank,
+  sanitizeNickname,
+  type PlayerRankEvalInput,
+  type PlayerRankId,
+} from './game/ranks';
+import {
+  DEFAULT_SANCTUARY_ROOMS,
+  DEMON_VITALITY_COST,
+  SANCTUARY_DECORATIONS,
+  SANCTUARY_ROOMS,
+  computeSanctuaryBonuses,
+  getRoomUpgradeCost,
+  sanitizeSanctuaryRooms,
+  type SanctuaryRoomId,
+  type SanctuaryRoomLevels,
+} from './game/sanctuary';
 import {
   RARITY_META,
   STARTER_COMMON_SWORD_ID,
@@ -524,11 +564,37 @@ function ShadowOfAetherApp() {
   const [starterGiftBanner, setStarterGiftBanner] = useState<{ sword: SwordDef; key: number } | null>(null);
   const [secretRewardModal, setSecretRewardModal] = useState<number | null>(null);
 
+  // Player Sanctuary, Achievements, Rank & Global Leaderboard State
+  const [playerNumericId, setPlayerNumericId] = useState<number | undefined>(undefined);
+  const [nickname, setNickname] = useState('Aether Knight');
+  const [lifetimeDiamonds, setLifetimeDiamonds] = useState(0);
+  const [highestRankId, setHighestRankId] = useState<PlayerRankId>('starter');
+  const [grantedOwnerRank, setGrantedOwnerRank] = useState(false);
+  const [demonVitalityUnlocked, setDemonVitalityUnlocked] = useState(false);
+  const [sanctuaryRooms, setSanctuaryRooms] = useState<SanctuaryRoomLevels>({ ...DEFAULT_SANCTUARY_ROOMS });
+  const [sanctuaryDecorations, setSanctuaryDecorations] = useState<string[]>([]);
+  const [unlockedAchievements, setUnlockedAchievements] = useState<string[]>([]);
+  const [claimedAchievements, setClaimedAchievements] = useState<string[]>([]);
+  const [equippedTitle, setEquippedTitle] = useState('');
+  const [bestComboStreak, setBestComboStreak] = useState(0);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showSanctuaryModal, setShowSanctuaryModal] = useState(false);
+  const [showAchievementsModal, setShowAchievementsModal] = useState(false);
+  const [showGlobalRankModal, setShowGlobalRankModal] = useState(false);
+  const [achievementBanner, setAchievementBanner] = useState<{
+    achievement: AchievementDef;
+    extraCount: number;
+    key: number;
+  } | null>(null);
+  const [rankUpBanner, setRankUpBanner] = useState<{ rankId: PlayerRankId; key: number } | null>(null);
+
   // Latest-state ref so engine callbacks & async syncs never capture stale state
   const metaRef = useRef({
     accountMode,
     authUser,
+    playerNumericId,
     diamonds,
+    lifetimeDiamonds,
     ownedSwords,
     equippedSwordId,
     persistedLevelsCleared,
@@ -537,11 +603,24 @@ function ShadowOfAetherApp() {
     slainEnemies,
     defeatedBosses,
     highScore,
+    nickname,
+    highestRankId,
+    grantedOwnerRank,
+    demonVitalityUnlocked,
+    rankScore: 0,
+    sanctuaryRooms,
+    sanctuaryDecorations,
+    unlockedAchievements,
+    claimedAchievements,
+    equippedTitle,
+    bestComboStreak,
   });
   metaRef.current = {
     accountMode,
     authUser,
+    playerNumericId,
     diamonds,
+    lifetimeDiamonds,
     ownedSwords,
     equippedSwordId,
     persistedLevelsCleared,
@@ -550,13 +629,26 @@ function ShadowOfAetherApp() {
     slainEnemies,
     defeatedBosses,
     highScore,
+    nickname,
+    highestRankId,
+    grantedOwnerRank,
+    demonVitalityUnlocked,
+    rankScore: metaRef.current.rankScore,
+    sanctuaryRooms,
+    sanctuaryDecorations,
+    unlockedAchievements,
+    claimedAchievements,
+    equippedTitle,
+    bestComboStreak,
   };
 
   const progressLoadedRef = useRef(false);
+  const skipRankToastOnHydrateRef = useRef(true);
 
   const persistProgress = useCallback(
     (overrides?: {
       diamonds?: number;
+      lifetimeDiamonds?: number;
       ownedSwords?: string[];
       equippedSwordId?: string;
       levelsCleared?: number[];
@@ -565,13 +657,26 @@ function ShadowOfAetherApp() {
       slainEnemies?: string[];
       defeatedBosses?: string[];
       highScore?: number;
+      nickname?: string;
+      highestRankId?: PlayerRankId;
+      demonVitalityUnlocked?: boolean;
+      rankScore?: number;
+      sanctuaryRooms?: SanctuaryRoomLevels;
+      sanctuaryDecorations?: string[];
+      unlockedAchievements?: string[];
+      claimedAchievements?: string[];
+      equippedTitle?: string;
+      bestComboStreak?: number;
     }) => {
       const m = metaRef.current;
       if (m.accountMode !== 'google' || !m.authUser || !progressLoadedRef.current) return;
       void saveUserProgress(m.authUser, {
         uid: m.authUser.uid,
+        playerNumericId: m.playerNumericId,
         displayName: m.authUser.displayName || 'Aether Knight',
+        nickname: overrides?.nickname ?? m.nickname,
         diamonds: overrides?.diamonds ?? m.diamonds,
+        lifetimeDiamonds: overrides?.lifetimeDiamonds ?? m.lifetimeDiamonds,
         ownedSwords: overrides?.ownedSwords ?? m.ownedSwords,
         equippedSwordId: overrides?.equippedSwordId ?? m.equippedSwordId,
         levelsCleared: overrides?.levelsCleared ?? m.persistedLevelsCleared,
@@ -580,6 +685,15 @@ function ShadowOfAetherApp() {
         slainEnemies: overrides?.slainEnemies ?? m.slainEnemies,
         defeatedBosses: overrides?.defeatedBosses ?? m.defeatedBosses,
         highScore: overrides?.highScore ?? m.highScore,
+        highestRankId: overrides?.highestRankId ?? m.highestRankId,
+        demonVitalityUnlocked: overrides?.demonVitalityUnlocked ?? m.demonVitalityUnlocked,
+        rankScore: overrides?.rankScore ?? m.rankScore,
+        sanctuaryRooms: overrides?.sanctuaryRooms ?? m.sanctuaryRooms,
+        sanctuaryDecorations: overrides?.sanctuaryDecorations ?? m.sanctuaryDecorations,
+        unlockedAchievements: overrides?.unlockedAchievements ?? m.unlockedAchievements,
+        claimedAchievements: overrides?.claimedAchievements ?? m.claimedAchievements,
+        equippedTitle: overrides?.equippedTitle ?? m.equippedTitle,
+        bestComboStreak: overrides?.bestComboStreak ?? m.bestComboStreak,
       }).catch((err) => {
         console.error('Progress save error:', err);
       });
@@ -605,10 +719,13 @@ function ShadowOfAetherApp() {
           return;
         }
         const nextDiamonds = metaRef.current.diamonds + amount;
+        const nextLifetime = Math.max(metaRef.current.lifetimeDiamonds, nextDiamonds, metaRef.current.lifetimeDiamonds + amount);
         metaRef.current.diamonds = nextDiamonds;
+        metaRef.current.lifetimeDiamonds = nextLifetime;
         setDiamonds(nextDiamonds);
+        setLifetimeDiamonds(nextLifetime);
         setDiamondGainBadge({ amount, key: Date.now() + Math.random() });
-        persistProgress({ diamonds: nextDiamonds });
+        persistProgress({ diamonds: nextDiamonds, lifetimeDiamonds: nextLifetime });
       },
       (bonus) => {
         const ownerAcc =
@@ -616,9 +733,12 @@ function ShadowOfAetherApp() {
           isOwnerAccount(metaRef.current.authUser);
         if (!ownerAcc) {
           const nextDiamonds = metaRef.current.diamonds + bonus;
+          const nextLifetime = Math.max(metaRef.current.lifetimeDiamonds, nextDiamonds, metaRef.current.lifetimeDiamonds + bonus);
           metaRef.current.diamonds = nextDiamonds;
+          metaRef.current.lifetimeDiamonds = nextLifetime;
           setDiamonds(nextDiamonds);
-          persistProgress({ diamonds: nextDiamonds });
+          setLifetimeDiamonds(nextLifetime);
+          persistProgress({ diamonds: nextDiamonds, lifetimeDiamonds: nextLifetime });
         }
         setSecretRewardModal(bonus);
       }
@@ -737,6 +857,85 @@ function ShadowOfAetherApp() {
           }
         }
 
+        skipRankToastOnHydrateRef.current = true;
+        let pendingNick: string | null = null;
+        try {
+          const rawPending = window.localStorage.getItem(`soa_nick_pending_${user.uid}`);
+          if (rawPending && rawPending.trim()) {
+            pendingNick = sanitizeNickname(rawPending, user.displayName || 'Aether Knight');
+          }
+        } catch {
+          pendingNick = null;
+        }
+        let loadedNick = sanitizeNickname(progress.nickname || '', user.displayName || 'Aether Knight');
+        if (pendingNick && pendingNick.toLowerCase() !== loadedNick.toLowerCase()) {
+          try {
+            loadedNick = await saveUserNickname(user, pendingNick, {
+              ...progress,
+              nickname: pendingNick,
+            });
+            try {
+              window.localStorage.removeItem(`soa_nick_pending_${user.uid}`);
+            } catch {
+              // ignore
+            }
+          } catch (err) {
+            if (isNicknameTakenError(err)) {
+              try {
+                window.localStorage.removeItem(`soa_nick_pending_${user.uid}`);
+              } catch {
+                // ignore
+              }
+            } else {
+              console.error('Pending nickname sync error:', err);
+            }
+          }
+          if (activeUserUid !== user.uid) return;
+        } else if (pendingNick) {
+          try {
+            window.localStorage.removeItem(`soa_nick_pending_${user.uid}`);
+          } catch {
+            // ignore
+          }
+        }
+        const loadedLifetime = Math.max(progress.lifetimeDiamonds ?? 0, progress.diamonds);
+        const loadedGrantedOwner = Boolean(progress.grantedOwnerRank);
+        const loadedDemonVitality = ownerAcc || Boolean(progress.demonVitalityUnlocked);
+        const loadedRank: PlayerRankId =
+          ownerAcc || loadedGrantedOwner ? 'owner' : (progress.highestRankId ?? 'starter');
+        const loadedRooms = sanitizeSanctuaryRooms(progress.sanctuaryRooms);
+        const loadedDecorations = progress.sanctuaryDecorations ?? [];
+        const loadedUnlockedAch = progress.unlockedAchievements ?? [];
+        const loadedClaimedAch = progress.claimedAchievements ?? [];
+        const loadedTitle = progress.equippedTitle ?? '';
+        const loadedBestCombo = progress.bestComboStreak ?? 0;
+
+        metaRef.current.playerNumericId = progress.playerNumericId;
+        metaRef.current.nickname = loadedNick;
+        metaRef.current.lifetimeDiamonds = loadedLifetime;
+        metaRef.current.highestRankId = loadedRank;
+        metaRef.current.grantedOwnerRank = loadedGrantedOwner;
+        metaRef.current.demonVitalityUnlocked = loadedDemonVitality;
+        metaRef.current.sanctuaryRooms = loadedRooms;
+        metaRef.current.sanctuaryDecorations = loadedDecorations;
+        metaRef.current.unlockedAchievements = loadedUnlockedAch;
+        metaRef.current.claimedAchievements = loadedClaimedAch;
+        metaRef.current.equippedTitle = loadedTitle;
+        metaRef.current.bestComboStreak = loadedBestCombo;
+
+        setPlayerNumericId(progress.playerNumericId);
+        setNickname(loadedNick);
+        setLifetimeDiamonds(loadedLifetime);
+        setHighestRankId(loadedRank);
+        setGrantedOwnerRank(loadedGrantedOwner);
+        setDemonVitalityUnlocked(loadedDemonVitality);
+        setSanctuaryRooms(loadedRooms);
+        setSanctuaryDecorations(loadedDecorations);
+        setUnlockedAchievements(loadedUnlockedAch);
+        setClaimedAchievements(loadedClaimedAch);
+        setEquippedTitle(loadedTitle);
+        setBestComboStreak(loadedBestCombo);
+
         setDiamonds(progress.diamonds);
         setOwnedSwords(nextOwned);
         setEquippedSwordId(nextEquipped);
@@ -763,6 +962,7 @@ function ShadowOfAetherApp() {
           setStarterGiftBanner({ sword: giftedSword, key: Date.now() });
           void saveUserProgress(user, {
             ...progress,
+            nickname: loadedNick,
             ownedSwords: nextOwned,
             equippedSwordId: nextEquipped,
           }).catch((err) => console.error('Starter gift save error:', err));
@@ -776,6 +976,7 @@ function ShadowOfAetherApp() {
       if (user) {
         activeUserUid = user.uid;
         progressLoadedRef.current = false;
+        skipRankToastOnHydrateRef.current = true;
         const ownerAcc = isOwnerAccount(user);
         setAuthUser(user);
         setAccountMode('google');
@@ -785,12 +986,28 @@ function ShadowOfAetherApp() {
       } else {
         activeUserUid = null;
         progressLoadedRef.current = false;
+        skipRankToastOnHydrateRef.current = true;
         setAuthUser(null);
         setPendingGifts([]);
         setShowOwnerPanelModal(false);
+        setShowProfileModal(false);
         if (metaRef.current.accountMode === 'google') {
           setAccountMode('prompt');
+          metaRef.current.playerNumericId = undefined;
+          metaRef.current.nickname = 'Aether Knight';
+          setPlayerNumericId(undefined);
           setDiamonds(0);
+          setLifetimeDiamonds(0);
+          setNickname('Aether Knight');
+          setHighestRankId('starter');
+          setGrantedOwnerRank(false);
+          setDemonVitalityUnlocked(false);
+          setSanctuaryRooms({ ...DEFAULT_SANCTUARY_ROOMS });
+          setSanctuaryDecorations([]);
+          setUnlockedAchievements([]);
+          setClaimedAchievements([]);
+          setEquippedTitle('');
+          setBestComboStreak(0);
           setOwnedSwords([]);
           setEquippedSwordId('');
           setPersistedLevelsCleared([]);
@@ -851,6 +1068,18 @@ function ShadowOfAetherApp() {
     return () => window.clearTimeout(t);
   }, [starterGiftBanner]);
 
+  useEffect(() => {
+    if (!achievementBanner) return;
+    const t = window.setTimeout(() => setAchievementBanner(null), 5200);
+    return () => window.clearTimeout(t);
+  }, [achievementBanner]);
+
+  useEffect(() => {
+    if (!rankUpBanner) return;
+    const t = window.setTimeout(() => setRankUpBanner(null), 5500);
+    return () => window.clearTimeout(t);
+  }, [rankUpBanner]);
+
   // Sync newly cleared worlds, found relics, and high score to Firestore (Google mode only)
   useEffect(() => {
     if (!hud || accountMode !== 'google' || !authUser || !progressLoadedRef.current) return;
@@ -905,6 +1134,7 @@ function ShadowOfAetherApp() {
   }, [hud?.hp, hud?.mp]);
 
   const isOwner = accountMode === 'google' && isOwnerAccount(authUser);
+  const hasOwnerRank = isOwner || grantedOwnerRank;
   useEffect(() => {
     engineRef.current?.setOwnerMode(isOwner);
   }, [isOwner]);
@@ -912,6 +1142,9 @@ function ShadowOfAetherApp() {
     () => (isOwner ? SWORDS.map((s) => s.id) : ownedSwords),
     [isOwner, ownedSwords]
   );
+  const allAchievementIds = useMemo(() => ACHIEVEMENTS.map((a) => a.id), []);
+  const effectiveUnlockedAchievements = isOwner ? allAchievementIds : unlockedAchievements;
+  const effectiveClaimedAchievements = isOwner ? allAchievementIds : claimedAchievements;
   const effectivePhase2Unlocked = isOwner || persistedPhase2Unlocked;
   const activeMenuPhase: 1 | 2 = effectivePhase2Unlocked ? menuPhase : 1;
   const upToLegendarySwords = useMemo(
@@ -1159,6 +1392,10 @@ function ShadowOfAetherApp() {
     showAccountModal ||
     showOwnerGiftsModal ||
     showOwnerPanelModal ||
+    showProfileModal ||
+    showSanctuaryModal ||
+    showAchievementsModal ||
+    showGlobalRankModal ||
     showHellPhaseModal ||
     accountMode === 'prompt' ||
     giftCelebration !== null ||
@@ -1204,6 +1441,10 @@ function ShadowOfAetherApp() {
       !showSwordsModal &&
       !showOwnerGiftsModal &&
       !showOwnerPanelModal &&
+      !showProfileModal &&
+      !showSanctuaryModal &&
+      !showAchievementsModal &&
+      !showGlobalRankModal &&
       !showHellPhaseModal &&
       !(showAccountModal && accountMode !== 'prompt') &&
       giftCelebration === null &&
@@ -1226,6 +1467,10 @@ function ShadowOfAetherApp() {
         setShowSwordsModal(false);
         setShowOwnerGiftsModal(false);
         setShowOwnerPanelModal(false);
+        setShowProfileModal(false);
+        setShowSanctuaryModal(false);
+        setShowAchievementsModal(false);
+        setShowGlobalRankModal(false);
         if (showHellPhaseModal) {
           setShowHellPhaseModal(false);
           setMenuPhase(2);
@@ -1247,6 +1492,10 @@ function ShadowOfAetherApp() {
     showSwordsModal,
     showOwnerGiftsModal,
     showOwnerPanelModal,
+    showProfileModal,
+    showSanctuaryModal,
+    showAchievementsModal,
+    showGlobalRankModal,
     showHellPhaseModal,
     showAccountModal,
     accountMode,
@@ -1575,10 +1824,13 @@ function ShadowOfAetherApp() {
         return metaRef.current.diamonds;
       }
       const nextDiamonds = Math.min(9999999, metaRef.current.diamonds + pkg.diamonds);
+      const nextLifetime = Math.max(metaRef.current.lifetimeDiamonds, nextDiamonds, metaRef.current.lifetimeDiamonds + pkg.diamonds);
       metaRef.current.diamonds = nextDiamonds;
+      metaRef.current.lifetimeDiamonds = nextLifetime;
       setDiamonds(nextDiamonds);
+      setLifetimeDiamonds(nextLifetime);
       setDiamondGainBadge({ amount: pkg.diamonds, key: Date.now() + Math.random() });
-      persistProgress({ diamonds: nextDiamonds });
+      persistProgress({ diamonds: nextDiamonds, lifetimeDiamonds: nextLifetime });
       return nextDiamonds;
     },
     [persistProgress]
@@ -1601,8 +1853,20 @@ function ShadowOfAetherApp() {
     setShowAccountModal(false);
     setShowOwnerPanelModal(false);
     setShowOwnerGiftsModal(false);
+    setShowProfileModal(false);
     setPendingGifts([]);
     setDiamonds(0);
+    setLifetimeDiamonds(0);
+    setNickname('Aether Knight');
+    setHighestRankId('starter');
+    setGrantedOwnerRank(false);
+    setDemonVitalityUnlocked(false);
+    setSanctuaryRooms({ ...DEFAULT_SANCTUARY_ROOMS });
+    setSanctuaryDecorations([]);
+    setUnlockedAchievements([]);
+    setClaimedAchievements([]);
+    setEquippedTitle('');
+    setBestComboStreak(0);
     setOwnedSwords([gifted.id]);
     setEquippedSwordId(gifted.id);
     setPersistedLevelsCleared([]);
@@ -1632,6 +1896,7 @@ function ShadowOfAetherApp() {
     try {
       const res = await acceptOwnerGift(user, gift, {
         displayName: user.displayName || 'Aether Knight',
+        nickname: metaRef.current.nickname,
         diamonds: metaRef.current.diamonds,
         ownedSwords: metaRef.current.ownedSwords,
         equippedSwordId: metaRef.current.equippedSwordId,
@@ -1639,10 +1904,17 @@ function ShadowOfAetherApp() {
         relicsFound: metaRef.current.persistedRelicsFound,
         highScore: metaRef.current.highScore,
       });
+      const nextLifetime = Math.max(
+        metaRef.current.lifetimeDiamonds + Math.max(0, gift.diamondsAmount),
+        res.newDiamonds
+      );
       metaRef.current.diamonds = res.newDiamonds;
+      metaRef.current.lifetimeDiamonds = nextLifetime;
       metaRef.current.ownedSwords = res.newOwnedSwords;
       setDiamonds(res.newDiamonds);
+      setLifetimeDiamonds(nextLifetime);
       setOwnedSwords(res.newOwnedSwords);
+      persistProgress({ lifetimeDiamonds: nextLifetime });
       setPendingGifts((prev) => prev.filter((g) => g.giftId !== gift.giftId));
 
       const swordsAdded = gift.swordIds
@@ -1662,7 +1934,7 @@ function ShadowOfAetherApp() {
     } finally {
       setBusyGiftId(null);
     }
-  }, []);
+  }, [persistProgress]);
 
   const handleDeclineGift = useCallback(async (gift: OwnerGiftRecord) => {
     if (!metaRef.current.authUser || metaRef.current.accountMode !== 'google') return;
@@ -1686,8 +1958,23 @@ function ShadowOfAetherApp() {
     setAccountMode('prompt');
     setShowOwnerPanelModal(false);
     setShowOwnerGiftsModal(false);
+    setShowProfileModal(false);
     setPendingGifts([]);
+    metaRef.current.playerNumericId = undefined;
+    metaRef.current.nickname = 'Aether Knight';
+    setPlayerNumericId(undefined);
     setDiamonds(0);
+    setLifetimeDiamonds(0);
+    setNickname('Aether Knight');
+    setHighestRankId('starter');
+    setGrantedOwnerRank(false);
+    setDemonVitalityUnlocked(false);
+    setSanctuaryRooms({ ...DEFAULT_SANCTUARY_ROOMS });
+    setSanctuaryDecorations([]);
+    setUnlockedAchievements([]);
+    setClaimedAchievements([]);
+    setEquippedTitle('');
+    setBestComboStreak(0);
     setOwnedSwords([]);
     setEquippedSwordId('');
     setPersistedLevelsCleared([]);
@@ -1708,6 +1995,236 @@ function ShadowOfAetherApp() {
     engineRef.current?.setEquippedSword('');
     engineRef.current?.syncMetaProgress([], []);
   }, [authUser]);
+
+  const handleSaveNickname = useCallback(
+    async (rawNextNick: string) => {
+      const m = metaRef.current;
+      const activeAuth = auth.currentUser ?? m.authUser ?? authUser;
+      const cleanNick = sanitizeNickname(rawNextNick, activeAuth?.displayName || 'Aether Knight');
+
+      if (m.accountMode === 'google' && activeAuth) {
+        try {
+          const savedNick = await saveUserNickname(activeAuth, cleanNick, {
+            uid: activeAuth.uid,
+            playerNumericId: m.playerNumericId,
+            displayName: activeAuth.displayName || 'Aether Knight',
+            diamonds: m.diamonds,
+            lifetimeDiamonds: m.lifetimeDiamonds,
+            ownedSwords: m.ownedSwords,
+            equippedSwordId: m.equippedSwordId,
+            levelsCleared: m.persistedLevelsCleared,
+            relicsFound: m.persistedRelicsFound,
+            phase2Unlocked: m.persistedPhase2Unlocked,
+            slainEnemies: m.slainEnemies,
+            defeatedBosses: m.defeatedBosses,
+            highScore: m.highScore,
+            highestRankId: m.highestRankId,
+            demonVitalityUnlocked: m.demonVitalityUnlocked,
+            rankScore: m.rankScore,
+            sanctuaryRooms: m.sanctuaryRooms,
+            sanctuaryDecorations: m.sanctuaryDecorations,
+            unlockedAchievements: m.unlockedAchievements,
+            claimedAchievements: m.claimedAchievements,
+            equippedTitle: m.equippedTitle,
+            bestComboStreak: m.bestComboStreak,
+          });
+
+          metaRef.current.nickname = savedNick;
+          setNickname(savedNick);
+
+          try {
+            window.localStorage.removeItem(`soa_nick_pending_${activeAuth.uid}`);
+          } catch {
+            // ignore
+          }
+
+          const hasOwnerPriv = isOwner || m.grantedOwnerRank;
+          try {
+            await syncLeaderboardEntry(activeAuth, {
+              playerNumericId: m.playerNumericId,
+              nickname: savedNick,
+              rankId: hasOwnerPriv ? 'owner' : m.highestRankId,
+              rankScore: m.rankScore,
+              equippedTitle: m.equippedTitle,
+              highestSwordRarity: getHighestSwordRarity(
+                isOwner ? SWORDS.map((s) => s.id) : m.ownedSwords
+              ),
+              sanctuaryLevel: isOwner
+                ? SANCTUARY_ROOMS.reduce((acc, r) => acc + r.maxLevel, 0)
+                : Object.values(m.sanctuaryRooms).reduce((acc, v) => acc + v, 0),
+              achievementsCount: isOwner ? ACHIEVEMENTS.length : m.unlockedAchievements.length,
+              isOwnerBadge: hasOwnerPriv,
+            });
+          } catch (err) {
+            console.error('Nickname leaderboard sync error:', err);
+          }
+        } catch (err) {
+          try {
+            window.localStorage.removeItem(`soa_nick_pending_${activeAuth.uid}`);
+          } catch {
+            // ignore
+          }
+          throw err;
+        }
+      } else {
+        metaRef.current.nickname = cleanNick;
+        setNickname(cleanNick);
+      }
+    },
+    [authUser, isOwner]
+  );
+
+  const handleSelectTitle = useCallback(
+    (titleId: string) => {
+      const clean = titleId.slice(0, 64);
+      metaRef.current.equippedTitle = clean;
+      setEquippedTitle(clean);
+      persistProgress({ equippedTitle: clean });
+    },
+    [persistProgress]
+  );
+
+  const handleUpgradeRoom = useCallback(
+    (roomId: SanctuaryRoomId) => {
+      const room = SANCTUARY_ROOMS.find((r) => r.id === roomId);
+      if (!room) return;
+      const ownerAcc = metaRef.current.accountMode === 'google' && isOwnerAccount(metaRef.current.authUser);
+      if (ownerAcc) return;
+      const curLv = metaRef.current.sanctuaryRooms[roomId] ?? 0;
+      if (curLv >= room.maxLevel) return;
+      const cost = getRoomUpgradeCost(room, curLv);
+      if (metaRef.current.diamonds < cost) return;
+
+      const nextDiamonds = metaRef.current.diamonds - cost;
+      const nextRooms: SanctuaryRoomLevels = {
+        ...metaRef.current.sanctuaryRooms,
+        [roomId]: curLv + 1,
+      };
+      metaRef.current.diamonds = nextDiamonds;
+      metaRef.current.sanctuaryRooms = nextRooms;
+      setDiamonds(nextDiamonds);
+      setSanctuaryRooms(nextRooms);
+      audio.unlock();
+      audio.playSfx('sanctuaryUpgrade');
+      persistProgress({ diamonds: nextDiamonds, sanctuaryRooms: nextRooms });
+    },
+    [persistProgress]
+  );
+
+  const handleUnlockDemonVitality = useCallback(() => {
+    const ownerAcc = metaRef.current.accountMode === 'google' && isOwnerAccount(metaRef.current.authUser);
+    const rankEligible =
+      ownerAcc ||
+      metaRef.current.grantedOwnerRank ||
+      metaRef.current.highestRankId === 'demon' ||
+      metaRef.current.highestRankId === 'owner';
+    if (!rankEligible || metaRef.current.demonVitalityUnlocked) return;
+    if (!ownerAcc && metaRef.current.diamonds < DEMON_VITALITY_COST) return;
+
+    const nextDiamonds = ownerAcc
+      ? metaRef.current.diamonds
+      : metaRef.current.diamonds - DEMON_VITALITY_COST;
+    metaRef.current.diamonds = nextDiamonds;
+    metaRef.current.demonVitalityUnlocked = true;
+    if (!ownerAcc) setDiamonds(nextDiamonds);
+    setDemonVitalityUnlocked(true);
+    audio.unlock();
+    audio.playSfx('rankUp');
+    persistProgress({ diamonds: nextDiamonds, demonVitalityUnlocked: true });
+  }, [persistProgress]);
+
+  const handleBuyDecoration = useCallback(
+    (decorationId: string) => {
+      const deco = SANCTUARY_DECORATIONS.find((d) => d.id === decorationId);
+      if (!deco) return;
+      if (metaRef.current.sanctuaryDecorations.includes(decorationId)) return;
+      const ownerAcc = metaRef.current.accountMode === 'google' && isOwnerAccount(metaRef.current.authUser);
+      if (
+        !ownerAcc &&
+        deco.achievementRequired &&
+        !metaRef.current.claimedAchievements.includes(deco.achievementRequired)
+      ) {
+        return;
+      }
+      if (!ownerAcc && metaRef.current.diamonds < deco.cost) return;
+      const nextDiamonds = ownerAcc ? metaRef.current.diamonds : metaRef.current.diamonds - deco.cost;
+      const nextDecorations = [...metaRef.current.sanctuaryDecorations, decorationId];
+      metaRef.current.diamonds = nextDiamonds;
+      metaRef.current.sanctuaryDecorations = nextDecorations;
+      if (!ownerAcc) setDiamonds(nextDiamonds);
+      setSanctuaryDecorations(nextDecorations);
+      audio.unlock();
+      audio.playSfx('sanctuaryUpgrade');
+      persistProgress({
+        diamonds: nextDiamonds,
+        sanctuaryDecorations: nextDecorations,
+      });
+    },
+    [persistProgress]
+  );
+
+  const handleClaimAchievement = useCallback(
+    (achievementId: string) => {
+      const ach = ACHIEVEMENTS.find((a) => a.id === achievementId);
+      if (!ach) return;
+      if (metaRef.current.claimedAchievements.includes(achievementId)) return;
+
+      const ownerAcc = metaRef.current.accountMode === 'google' && isOwnerAccount(metaRef.current.authUser);
+      const rewardDiamonds = Math.max(0, ach.reward.diamonds);
+      const nextDiamonds = ownerAcc
+        ? metaRef.current.diamonds
+        : Math.min(9999999, metaRef.current.diamonds + rewardDiamonds);
+      const nextLifetime = ownerAcc
+        ? metaRef.current.lifetimeDiamonds
+        : Math.max(metaRef.current.lifetimeDiamonds + rewardDiamonds, nextDiamonds);
+
+      let nextSwords = [...metaRef.current.ownedSwords];
+      if (!ownerAcc && ach.reward.swordId && getSwordById(ach.reward.swordId) && !nextSwords.includes(ach.reward.swordId)) {
+        nextSwords = [...nextSwords, ach.reward.swordId];
+      }
+
+      let nextDecorations = [...metaRef.current.sanctuaryDecorations];
+      if (ach.reward.decorationId && !nextDecorations.includes(ach.reward.decorationId)) {
+        nextDecorations = [...nextDecorations, ach.reward.decorationId];
+      }
+
+      const nextUnlocked = metaRef.current.unlockedAchievements.includes(achievementId)
+        ? metaRef.current.unlockedAchievements
+        : [...metaRef.current.unlockedAchievements, achievementId];
+      const nextClaimed = [...metaRef.current.claimedAchievements, achievementId];
+
+      metaRef.current.diamonds = nextDiamonds;
+      metaRef.current.lifetimeDiamonds = nextLifetime;
+      metaRef.current.ownedSwords = nextSwords;
+      metaRef.current.sanctuaryDecorations = nextDecorations;
+      metaRef.current.unlockedAchievements = nextUnlocked;
+      metaRef.current.claimedAchievements = nextClaimed;
+
+      if (!ownerAcc) {
+        setDiamonds(nextDiamonds);
+        setLifetimeDiamonds(nextLifetime);
+        setOwnedSwords(nextSwords);
+      }
+      setSanctuaryDecorations(nextDecorations);
+      setUnlockedAchievements(nextUnlocked);
+      setClaimedAchievements(nextClaimed);
+
+      if (rewardDiamonds > 0 && !ownerAcc) {
+        setDiamondGainBadge({ amount: rewardDiamonds, key: Date.now() + Math.random() });
+      }
+      audio.unlock();
+      audio.playSfx('achievementUnlock');
+      persistProgress({
+        diamonds: nextDiamonds,
+        lifetimeDiamonds: nextLifetime,
+        ownedSwords: nextSwords,
+        sanctuaryDecorations: nextDecorations,
+        unlockedAchievements: nextUnlocked,
+        claimedAchievements: nextClaimed,
+      });
+    },
+    [persistProgress]
+  );
 
   const diamondDisplay: string | number = isOwner ? '∞' : diamonds;
   const allCleared = isOwner
@@ -1742,6 +2259,228 @@ function ShadowOfAetherApp() {
     }
   }, [effectivePhase2Unlocked, worldModalPhase]);
 
+  // Owner automatically has ALL Sanctuary rooms unlocked at max level
+  const effectiveSanctuaryRooms: SanctuaryRoomLevels = useMemo(() => {
+    if (!isOwner) return sanctuaryRooms;
+    return {
+      hall: 5,
+      armory: 5,
+      trophy_vault: 5,
+      forge: 5,
+      observatory: 5,
+      abyss_altar: 5,
+    };
+  }, [isOwner, sanctuaryRooms]);
+
+  // Sanctuary combat bonuses -> Engine live sync (HP/MP stay strictly normal unless Demon Vitality is unlocked)
+  const sanctuaryBonuses = useMemo(
+    () =>
+      computeSanctuaryBonuses(
+        effectiveSanctuaryRooms,
+        sanctuaryDecorations.length,
+        defeatedBosses.length,
+        isOwner || demonVitalityUnlocked
+      ),
+    [effectiveSanctuaryRooms, sanctuaryDecorations.length, defeatedBosses.length, isOwner, demonVitalityUnlocked]
+  );
+
+  useEffect(() => {
+    engineRef.current?.setSanctuaryBonuses(sanctuaryBonuses);
+  }, [sanctuaryBonuses]);
+
+  // Track best combo streak from live engine HUD
+  useEffect(() => {
+    if (!hud) return;
+    if (hud.comboBest > bestComboStreak) {
+      const nextCombo = hud.comboBest;
+      metaRef.current.bestComboStreak = nextCombo;
+      setBestComboStreak(nextCombo);
+      persistProgress({ bestComboStreak: nextCombo });
+    }
+  }, [hud?.comboBest, bestComboStreak, persistProgress]);
+
+  // Evaluate Achievements automatically
+  const achievementEvalState: AchievementEvalState = useMemo(
+    () => ({
+      lifetimeDiamonds,
+      currentDiamonds: diamonds,
+      ownedSwords: effectiveOwnedSwords,
+      levelsCleared: allCleared,
+      relicsFound: allRelics,
+      defeatedBosses,
+      slainEnemies,
+      phase2Unlocked: effectivePhase2Unlocked,
+      sanctuaryTotalLevel: sanctuaryBonuses.totalRoomLevel,
+      sanctuaryDecorations,
+      bestComboStreak,
+      highScore: Math.max(highScore, hud?.score ?? 0),
+    }),
+    [
+      lifetimeDiamonds,
+      diamonds,
+      effectiveOwnedSwords,
+      allCleared,
+      allRelics,
+      defeatedBosses,
+      slainEnemies,
+      effectivePhase2Unlocked,
+      sanctuaryBonuses.totalRoomLevel,
+      sanctuaryDecorations,
+      bestComboStreak,
+      highScore,
+      hud?.score,
+    ]
+  );
+
+  useEffect(() => {
+    if (isOwner || accountMode === 'prompt') return;
+    const newlyCompleted = ACHIEVEMENTS.filter(
+      (ach) =>
+        !unlockedAchievements.includes(ach.id) &&
+        ach.getProgress(achievementEvalState).completed
+    );
+    if (newlyCompleted.length === 0) return;
+
+    const merged = Array.from(
+      new Set([...unlockedAchievements, ...newlyCompleted.map((a) => a.id)])
+    );
+    metaRef.current.unlockedAchievements = merged;
+    setUnlockedAchievements(merged);
+    persistProgress({ unlockedAchievements: merged });
+
+    if (!skipRankToastOnHydrateRef.current) {
+      audio.unlock();
+      audio.playSfx('achievementUnlock');
+      setAchievementBanner({
+        achievement: newlyCompleted[0],
+        extraCount: newlyCompleted.length - 1,
+        key: Date.now(),
+      });
+    }
+  }, [isOwner, accountMode, achievementEvalState, unlockedAchievements, persistProgress]);
+
+  const unclaimedAchievementCount = useMemo(
+    () =>
+      isOwner
+        ? 0
+        : unlockedAchievements.filter((id) => !claimedAchievements.includes(id)).length,
+    [isOwner, unlockedAchievements, claimedAchievements]
+  );
+
+  // Compute Player Rank Score & Highest Non-Demoting Rank
+  const rankEvalInput: PlayerRankEvalInput = useMemo(
+    () => ({
+      lifetimeDiamonds,
+      currentDiamonds: diamonds,
+      ownedSwords: effectiveOwnedSwords,
+      levelsCleared: allCleared,
+      relicsFound: allRelics,
+      defeatedBosses,
+      slainEnemies,
+      unlockedAchievements: effectiveUnlockedAchievements,
+      sanctuaryTotalLevel: sanctuaryBonuses.totalRoomLevel,
+      decorationsCount: isOwner ? SANCTUARY_DECORATIONS.length : sanctuaryDecorations.length,
+      highScore: Math.max(highScore, hud?.score ?? 0),
+      bestComboStreak,
+      phase2Unlocked: effectivePhase2Unlocked,
+      isOwner,
+      grantedOwnerRank,
+    }),
+    [
+      lifetimeDiamonds,
+      diamonds,
+      effectiveOwnedSwords,
+      allCleared,
+      allRelics,
+      defeatedBosses,
+      slainEnemies,
+      effectiveUnlockedAchievements,
+      sanctuaryBonuses.totalRoomLevel,
+      sanctuaryDecorations.length,
+      highScore,
+      hud?.score,
+      bestComboStreak,
+      effectivePhase2Unlocked,
+      isOwner,
+      grantedOwnerRank,
+    ]
+  );
+
+  const rankScore = useMemo(() => {
+    const score = computeRankScore(rankEvalInput);
+    metaRef.current.rankScore = score;
+    return score;
+  }, [rankEvalInput]);
+
+  const currentRankId = useMemo(
+    () => resolveHighestRank(highestRankId, rankEvalInput),
+    [highestRankId, rankEvalInput]
+  );
+
+  useEffect(() => {
+    if (accountMode === 'prompt') return;
+    if (currentRankId !== highestRankId) {
+      const shouldCelebrate =
+        !skipRankToastOnHydrateRef.current &&
+        currentRankId !== 'starter' &&
+        PLAYER_RANKS[currentRankId].order > PLAYER_RANKS[highestRankId].order;
+
+      metaRef.current.highestRankId = currentRankId;
+      setHighestRankId(currentRankId);
+      persistProgress({ highestRankId: currentRankId, rankScore });
+
+      if (shouldCelebrate) {
+        audio.unlock();
+        audio.playSfx('rankUp');
+        setRankUpBanner({ rankId: currentRankId, key: Date.now() });
+      }
+    }
+    if (progressLoadedRef.current || accountMode === 'guest') {
+      const timer = window.setTimeout(() => {
+        skipRankToastOnHydrateRef.current = false;
+      }, 600);
+      return () => window.clearTimeout(timer);
+    }
+  }, [accountMode, currentRankId, highestRankId, rankScore, persistProgress]);
+
+  // Live Zero-PII Global Leaderboard Synchronization (Google signed-in users)
+  const highestSwordRarity = useMemo(
+    () => getHighestSwordRarity(effectiveOwnedSwords),
+    [effectiveOwnedSwords]
+  );
+
+  useEffect(() => {
+    if (accountMode !== 'google' || !authUser || !progressLoadedRef.current) return;
+    const syncTimer = window.setTimeout(() => {
+      void syncLeaderboardEntry(authUser, {
+        playerNumericId,
+        nickname: sanitizeNickname(nickname, authUser.displayName || 'Aether Knight'),
+        rankId: hasOwnerRank ? 'owner' : currentRankId,
+        rankScore,
+        equippedTitle,
+        highestSwordRarity,
+        sanctuaryLevel: sanctuaryBonuses.totalRoomLevel,
+        achievementsCount: effectiveUnlockedAchievements.length,
+        isOwnerBadge: hasOwnerRank,
+      }).catch((err) => {
+        console.error('Leaderboard sync error:', err);
+      });
+    }, 900);
+    return () => window.clearTimeout(syncTimer);
+  }, [
+    accountMode,
+    authUser,
+    playerNumericId,
+    nickname,
+    hasOwnerRank,
+    currentRankId,
+    rankScore,
+    equippedTitle,
+    highestSwordRarity,
+    sanctuaryBonuses.totalRoomLevel,
+    effectiveUnlockedAchievements.length,
+  ]);
+
   const bindHold = (code: string) => ({
     onPointerDown: (e: React.PointerEvent) => {
       e.preventDefault();
@@ -1752,8 +2491,8 @@ function ShadowOfAetherApp() {
     onPointerCancel: () => engineRef.current?.setVirtualInput(code, false),
   });
 
-  const hpPct = hud ? Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100)) : 100;
-  const mpPct = hud ? Math.max(0, Math.min(100, (hud.mp / hud.maxMp) * 100)) : 100;
+  const hpPct = isOwner ? 100 : hud ? Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100)) : 100;
+  const mpPct = isOwner ? 100 : hud ? Math.max(0, Math.min(100, (hud.mp / hud.maxMp) * 100)) : 100;
 
   const onTitleScreen = !hud || hud.gameState === 'TITLE_MENU';
   const isFullscreenTitle = onTitleScreen && isNativeFullscreen;
@@ -1864,6 +2603,81 @@ function ShadowOfAetherApp() {
           </div>
         </div>
       )}
+
+      {/* Achievement Unlocked Floating Celebration Banner */}
+      {achievementBanner && (() => {
+        const ach = achievementBanner.achievement;
+        const meta = ACHIEVEMENT_DIFFICULTY_META[ach.difficulty];
+        const achName =
+          language === 'uz'
+            ? ach.nameUz
+            : language === 'ru'
+            ? ach.nameRu
+            : language === 'tr'
+            ? ach.nameTr
+            : ach.nameEn;
+        return (
+          <button
+            key={achievementBanner.key}
+            type="button"
+            onClick={() => {
+              audio.playSfx('ui');
+              setAchievementBanner(null);
+              setShowAchievementsModal(true);
+            }}
+            className={`fixed top-16 right-4 z-50 max-w-sm text-left px-4 py-3 rounded-xl border ${meta.borderClass} bg-gradient-to-r ${meta.badgeBg} backdrop-blur-md shadow-[0_12px_40px_rgba(0,0,0,0.85)] flex items-center gap-3 cursor-pointer hover:brightness-110 transition-all animate-modal-reveal`}
+          >
+            <div
+              className="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0"
+              style={{ borderColor: `${meta.color}88`, backgroundColor: `${meta.color}20` }}
+            >
+              <Trophy className="w-5 h-5" style={{ color: meta.color }} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="text-[9.5px] font-black uppercase tracking-widest"
+                  style={{ color: meta.color }}
+                >
+                  {t.achievementUnlockedBanner} · {meta.label}
+                </span>
+              </div>
+              <div className="text-xs sm:text-sm font-extrabold text-white truncate">
+                {achName}
+                {achievementBanner.extraCount > 0 ? ` (+${achievementBanner.extraCount})` : ''}
+              </div>
+              <div className="text-[10px] text-amber-300 font-semibold mt-0.5">
+                +{ach.reward.diamonds.toLocaleString()} ◆ · {t.claimRewardBtn} →
+              </div>
+            </div>
+          </button>
+        );
+      })()}
+
+      {/* Rank Ascension Floating Banner */}
+      {rankUpBanner && (() => {
+        const rk = PLAYER_RANKS[rankUpBanner.rankId];
+        return (
+          <div
+            key={rankUpBanner.key}
+            role="status"
+            className={`fixed top-32 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-5 py-3 rounded-2xl border-2 ${rk.borderClass} bg-gradient-to-r ${rk.badgeBg} backdrop-blur-md shadow-[0_0_50px_rgba(168,85,247,0.55)] flex items-center gap-3.5 animate-gacha-reveal`}
+          >
+            <RankCrest rankId={rk.id} size={44} />
+            <div>
+              <div
+                className="text-[10px] font-black uppercase tracking-[0.2em]"
+                style={{ color: rk.primaryColor }}
+              >
+                {t.rankUpBannerTitle}
+              </div>
+              <div className="font-display text-base sm:text-lg font-extrabold text-white tracking-wider uppercase">
+                {rk.name} Rank
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Main Play Workspace */}
       <main
@@ -1990,8 +2804,8 @@ function ShadowOfAetherApp() {
                     const isG = sp.id === 'sword_wave';
                     const isH = !isK && !isG;
                     const isFinisher = isH && hud.finisherReady && hud.gameState === 'PLAYING';
-                    const enoughMp = !isK || hud.mp >= sp.cost || hud.powerUpSeconds > 0;
-                    const cdVal = isK ? hud.skillKCooldown : isG ? hud.skillGCooldown : 0;
+                    const enoughMp = !isK || isOwner || hud.mp >= sp.cost || hud.powerUpSeconds > 0;
+                    const cdVal = isK ? (isOwner ? 0 : hud.skillKCooldown) : isG ? hud.skillGCooldown : 0;
                     const onCd = cdVal > 0;
                     return (
                       <button
@@ -2037,6 +2851,30 @@ function ShadowOfAetherApp() {
                       </button>
                     );
                   })}
+
+                  <button
+                    type="button"
+                    disabled={hud.gameState !== 'PLAYING' || !hud.shiftDashReady}
+                    onClick={(e) => {
+                      (e.currentTarget as HTMLButtonElement).blur();
+                      engineRef.current?.setVirtualInput('ShiftLeft', true);
+                      window.setTimeout(() => engineRef.current?.setVirtualInput('ShiftLeft', false), 60);
+                    }}
+                    title={`${t.keyDash} (Shift)`}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed backdrop-blur-sm ${
+                      hud.shiftDashReady
+                        ? isHellHud
+                          ? 'bg-rose-950/80 hover:bg-rose-900/85 border-rose-400/55 text-rose-200'
+                          : 'bg-sky-950/75 hover:bg-sky-900/85 border-sky-400/55 text-sky-200'
+                        : 'bg-slate-950/75 border-slate-700 text-slate-500'
+                    }`}
+                  >
+                    <Wind className="w-3 h-3" />
+                    <span>Shift</span>
+                    {!hud.shiftDashReady && hud.shiftDashCooldown > 0 && (
+                      <span className="text-[10px] tabular-nums">{hud.shiftDashCooldown.toFixed(1)}s</span>
+                    )}
+                  </button>
 
                   <button
                     type="button"
@@ -2159,7 +2997,7 @@ function ShadowOfAetherApp() {
                     HP
                   </div>
                   <div className="text-[10px] font-bold tabular-nums text-white mt-0.5">
-                    {Math.ceil(hud.hp)}/{hud.maxHp}
+                    {isOwner ? '∞/∞' : `${Math.ceil(hud.hp)}/${hud.maxHp}`}
                   </div>
                 </div>
               </div>
@@ -2211,7 +3049,7 @@ function ShadowOfAetherApp() {
                     {hud.powerUpSeconds > 0 ? `Over ${hud.powerUpSeconds}s` : 'MP'}
                   </div>
                   <div className="text-[10px] font-bold tabular-nums text-white mt-0.5">
-                    {Math.floor(hud.mp)}/{hud.maxMp}
+                    {isOwner ? '∞/∞' : `${Math.floor(hud.mp)}/${hud.maxMp}`}
                   </div>
                 </div>
               </div>
@@ -2263,103 +3101,151 @@ function ShadowOfAetherApp() {
                 ))}
               </div>
 
-              {/* Top Row: Sculpted Heroic Title Lockup (Left) + Obsidian Glass Status Console (Right) */}
+              {/* Top Row: Top-Left Google-Only Profile Crest + Sculpted Heroic Title Lockup (Left) + Obsidian Glass Status Console (Right) */}
               <div className="relative z-10 flex items-start justify-between gap-4">
-                <div className="select-none w-fit animate-title-reveal">
-                  {isHellMenu && (
-                    <div className="inline-flex items-center gap-1.5 mb-1 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-rose-950/90 via-orange-950/85 to-rose-950/90 border border-orange-400/65 text-[10px] font-extrabold tracking-[0.18em] text-orange-200 uppercase shadow-[0_0_18px_rgba(249,115,22,0.45)]">
-                      <Flame className="w-3 h-3 text-orange-400 animate-pulse" />
-                      <span>{t.hellMenuLabel}</span>
-                    </div>
-                  )}
-                  <div className="relative inline-flex items-center gap-2 sm:gap-3">
-                    <h1
-                      className={`flex items-center gap-2 sm:gap-3 font-display font-extrabold text-lg sm:text-2xl md:text-[30px] tracking-[0.06em] text-white uppercase whitespace-nowrap ${
-                        isHellMenu
-                          ? 'drop-shadow-[0_4px_22px_rgba(239,68,68,0.8)]'
-                          : 'drop-shadow-[0_4px_20px_rgba(34,211,238,0.65)]'
-                      }`}
-                    >
-                      <span
-                        className={`bg-clip-text text-transparent ${
+                <div className="flex flex-col items-start gap-2 min-w-0">
+                  {/* Top-Left Corner Profile Button — Strictly Google Mode Only (NEVER shown to Guests!) */}
+                  {accountMode === 'google' && authUser && (() => {
+                    const rankDef = PLAYER_RANKS[currentRankId] ?? PLAYER_RANKS.starter;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.unlock();
+                          audio.playSfx('ui');
+                          setShowProfileModal(true);
+                        }}
+                        className={`group/prof inline-flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl border ${rankDef.borderClass} bg-gradient-to-r ${rankDef.badgeBg} backdrop-blur-md shadow-[0_10px_28px_rgba(2,6,23,0.75)] hover:brightness-115 active:scale-[0.985] transition-all cursor-pointer`}
+                        title={t.profileTitle}
+                      >
+                        <RankCrest rankId={currentRankId} size={30} />
+                        <div className="text-left leading-tight min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-extrabold text-white truncate max-w-[130px]">
+                              {nickname}
+                            </span>
+                            <span
+                              className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider border"
+                              style={{
+                                color: rankDef.primaryColor,
+                                borderColor: `${rankDef.primaryColor}66`,
+                                backgroundColor: `${rankDef.primaryColor}18`,
+                              }}
+                            >
+                              {rankDef.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[9px] text-slate-300/90 mt-0.5">
+                            <span className="font-mono font-bold text-cyan-200 tracking-wider">
+                              ID: {formatPlayerId(isOwner ? 1 : playerNumericId)}
+                            </span>
+                            <span aria-hidden="true" className="text-slate-500">·</span>
+                            <span className="tabular-nums font-semibold" style={{ color: rankDef.primaryColor }}>
+                              {rankScore.toLocaleString()} {t.rankScoreShort}
+                            </span>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover/prof:translate-x-0.5 group-hover/prof:text-white transition-transform shrink-0" />
+                      </button>
+                    );
+                  })()}
+
+                  <div className="select-none w-fit animate-title-reveal">
+                    {isHellMenu && (
+                      <div className="inline-flex items-center gap-1.5 mb-1 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-rose-950/90 via-orange-950/85 to-rose-950/90 border border-orange-400/65 text-[10px] font-extrabold tracking-[0.18em] text-orange-200 uppercase shadow-[0_0_18px_rgba(249,115,22,0.45)]">
+                        <Flame className="w-3 h-3 text-orange-400 animate-pulse" />
+                        <span>{t.hellMenuLabel}</span>
+                      </div>
+                    )}
+                    <div className="relative inline-flex items-center gap-2 sm:gap-3">
+                      <h1
+                        className={`flex items-center gap-2 sm:gap-3 font-display font-extrabold text-lg sm:text-2xl md:text-[30px] tracking-[0.06em] text-white uppercase whitespace-nowrap ${
                           isHellMenu
-                            ? 'bg-gradient-to-b from-amber-100 via-orange-300 to-rose-500'
-                            : 'bg-gradient-to-b from-white via-cyan-100 to-sky-300'
+                            ? 'drop-shadow-[0_4px_22px_rgba(239,68,68,0.8)]'
+                            : 'drop-shadow-[0_4px_20px_rgba(34,211,238,0.65)]'
                         }`}
                       >
-                        SHADOW
-                      </span>
-
-                      <span className="relative inline-flex items-center justify-center w-8 h-10 sm:w-10 sm:h-12 shrink-0">
-                        <svg
-                          viewBox="0 0 44 44"
-                          className={`absolute inset-0 w-full h-full animate-emblem-rotate ${
-                            isHellMenu ? 'text-orange-400/75' : 'text-cyan-300/60'
-                          }`}
-                          aria-hidden="true"
-                        >
-                          <circle
-                            cx="22"
-                            cy="22"
-                            r="19"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.2"
-                            strokeDasharray="5 4"
-                          />
-                          <polygon
-                            points="22,3 25,8 19,8"
-                            fill={isHellMenu ? '#fb923c' : '#fde047'}
-                          />
-                        </svg>
-                        <svg
-                          viewBox="0 0 24 32"
-                          className={`relative w-5 h-7 sm:w-7 sm:h-9 animate-flame-float ${
+                        <span
+                          className={`bg-clip-text text-transparent ${
                             isHellMenu
-                              ? 'text-orange-300 drop-shadow-[0_0_20px_rgba(249,115,22,0.98)]'
-                              : 'text-cyan-200 drop-shadow-[0_0_18px_rgba(56,189,248,0.98)]'
+                              ? 'bg-gradient-to-b from-amber-100 via-orange-300 to-rose-500'
+                              : 'bg-gradient-to-b from-white via-cyan-100 to-sky-300'
                           }`}
-                          aria-hidden="true"
                         >
-                          <path
-                            fill="currentColor"
-                            d="M12 1C12 6 6 9 7 15C5 13 4 10 5 8C2 12 2 19 6 24C8 27 11 30 12 31C14 29 18 26 20 22C23 16 20 9 15 6C16 9 15 12 13 13C14 8 13 4 12 1ZM12 17L15 21L12 25L9 21L12 17Z"
-                          />
-                        </svg>
-                      </span>
+                          SHADOW
+                        </span>
 
-                      <span
-                        className={`bg-clip-text text-transparent ${
+                        <span className="relative inline-flex items-center justify-center w-8 h-10 sm:w-10 sm:h-12 shrink-0">
+                          <svg
+                            viewBox="0 0 44 44"
+                            className={`absolute inset-0 w-full h-full animate-emblem-rotate ${
+                              isHellMenu ? 'text-orange-400/75' : 'text-cyan-300/60'
+                            }`}
+                            aria-hidden="true"
+                          >
+                            <circle
+                              cx="22"
+                              cy="22"
+                              r="19"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.2"
+                              strokeDasharray="5 4"
+                            />
+                            <polygon
+                              points="22,3 25,8 19,8"
+                              fill={isHellMenu ? '#fb923c' : '#fde047'}
+                            />
+                          </svg>
+                          <svg
+                            viewBox="0 0 24 32"
+                            className={`relative w-5 h-7 sm:w-7 sm:h-9 animate-flame-float ${
+                              isHellMenu
+                                ? 'text-orange-300 drop-shadow-[0_0_20px_rgba(249,115,22,0.98)]'
+                                : 'text-cyan-200 drop-shadow-[0_0_18px_rgba(56,189,248,0.98)]'
+                            }`}
+                            aria-hidden="true"
+                          >
+                            <path
+                              fill="currentColor"
+                              d="M12 1C12 6 6 9 7 15C5 13 4 10 5 8C2 12 2 19 6 24C8 27 11 30 12 31C14 29 18 26 20 22C23 16 20 9 15 6C16 9 15 12 13 13C14 8 13 4 12 1ZM12 17L15 21L12 25L9 21L12 17Z"
+                            />
+                          </svg>
+                        </span>
+
+                        <span
+                          className={`bg-clip-text text-transparent ${
+                            isHellMenu
+                              ? 'bg-gradient-to-b from-amber-100 via-rose-300 to-amber-400'
+                              : 'bg-gradient-to-b from-white via-amber-100 to-amber-300'
+                          }`}
+                        >
+                          {isHellMenu ? 'OF HELL' : 'OF AETHER'}
+                        </span>
+                      </h1>
+                    </div>
+
+                    {/* Ornamental Forged Divider Line with Sweeping Light Gleam */}
+                    <div className="relative mt-1 flex items-center gap-2">
+                      <SpinningDiamondIcon size={13} className="shrink-0" />
+                      <div
+                        className={`relative h-[2px] flex-1 overflow-hidden bg-gradient-to-r to-transparent ${
                           isHellMenu
-                            ? 'bg-gradient-to-b from-amber-100 via-rose-300 to-amber-400'
-                            : 'bg-gradient-to-b from-white via-amber-100 to-amber-300'
+                            ? 'from-orange-400 via-rose-500/95 shadow-[0_0_14px_rgba(249,115,22,0.9)]'
+                            : 'from-cyan-300 via-amber-300/90 shadow-[0_0_12px_rgba(34,211,238,0.85)]'
                         }`}
                       >
-                        {isHellMenu ? 'OF HELL' : 'OF AETHER'}
-                      </span>
-                    </h1>
-                  </div>
-
-                  {/* Ornamental Forged Divider Line with Sweeping Light Gleam */}
-                  <div className="relative mt-1 flex items-center gap-2">
-                    <SpinningDiamondIcon size={13} className="shrink-0" />
-                    <div
-                      className={`relative h-[2px] flex-1 overflow-hidden bg-gradient-to-r to-transparent ${
-                        isHellMenu
-                          ? 'from-orange-400 via-rose-500/95 shadow-[0_0_14px_rgba(249,115,22,0.9)]'
-                          : 'from-cyan-300 via-amber-300/90 shadow-[0_0_12px_rgba(34,211,238,0.85)]'
+                        <div className="absolute inset-y-0 w-16 bg-gradient-to-r from-transparent via-white to-transparent menu-sheen-bar" />
+                      </div>
+                    </div>
+                    <p
+                      className={`mt-1 text-[10px] sm:text-xs tracking-[0.18em] font-medium drop-shadow-[0_2px_8px_rgba(5,4,14,0.98)] ${
+                        isHellMenu ? 'text-orange-100/90' : 'text-cyan-100/85'
                       }`}
                     >
-                      <div className="absolute inset-y-0 w-16 bg-gradient-to-r from-transparent via-white to-transparent menu-sheen-bar" />
-                    </div>
+                      {t.tagline}
+                    </p>
                   </div>
-                  <p
-                    className={`mt-1 text-[10px] sm:text-xs tracking-[0.18em] font-medium drop-shadow-[0_2px_8px_rgba(5,4,14,0.98)] ${
-                      isHellMenu ? 'text-orange-100/90' : 'text-cyan-100/85'
-                    }`}
-                  >
-                    {t.tagline}
-                  </p>
                 </div>
 
                 {/* Top-Right Sculpted Obsidian Armory & Balance Card + Fullscreen Controls */}
@@ -2469,208 +3355,359 @@ function ShadowOfAetherApp() {
                 </div>
               </div>
 
-              {/* Left-Aligned Chamfered Crest Navigation Rail (Aether vs Fiery Hell Variant) */}
-              <nav
-                aria-label="Main Menu"
-                className="relative z-10 flex flex-col items-start gap-1.5 sm:gap-2 w-64 sm:w-[300px] my-auto"
-              >
-                {menuItems.map((item, idx) => {
-                  const active = menuIndex === idx;
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onMouseEnter={() => {
-                        if (menuIndex !== idx) {
-                          setMenuIndex(idx);
-                          audio.unlock();
-                          audio.playSfx('uiHover');
-                        }
-                      }}
-                      onFocus={() => setMenuIndex(idx)}
-                      onClick={item.onClick}
-                      style={{ animationDelay: `${idx * 50}ms` }}
-                      className={`group relative w-full text-left cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 ${
-                        isHellMenu ? 'focus-visible:ring-orange-300/80' : 'focus-visible:ring-cyan-300/80'
-                      } transition-[transform,filter,opacity] duration-150 ease-out active:scale-[0.985] animate-menu-item ${
-                        active ? 'translate-x-2.5' : 'hover:translate-x-1.5'
-                      }`}
-                    >
-                      {/* Outer Radiant Glow Aura when Active */}
-                      <span
-                        aria-hidden="true"
-                        className={`pointer-events-none absolute -inset-1 blur-md transition-opacity duration-200 ${
-                          isHellMenu
-                            ? active
-                              ? 'bg-gradient-to-r from-orange-500/70 via-rose-600/45 to-transparent opacity-100'
-                              : 'opacity-20 group-hover:opacity-75 bg-gradient-to-r from-orange-500/45 via-rose-600/25 to-transparent'
-                            : active
-                            ? item.primary
-                              ? 'bg-gradient-to-r from-cyan-400/60 via-sky-400/35 to-transparent opacity-100'
-                              : item.isOwnerAction
-                              ? 'bg-gradient-to-r from-amber-400/55 via-yellow-400/25 to-transparent opacity-100'
-                              : 'bg-gradient-to-r from-amber-300/45 via-cyan-400/25 to-transparent opacity-100'
-                            : 'opacity-0 group-hover:opacity-60 bg-gradient-to-r from-cyan-400/30 to-transparent'
-                        }`}
-                      />
-
-                      {/* Chamfered Forged Plate */}
-                      <div
-                        className={`relative overflow-hidden ${
-                          item.primary ? 'aaa-chamfer-primary py-2.5 sm:py-3 px-4' : 'aaa-chamfer-plate py-1.5 sm:py-2 px-3.5 sm:px-4'
-                        } border transition-all duration-150 flex items-center justify-between gap-2.5 backdrop-blur-md ${
-                          isHellMenu
-                            ? active
-                              ? item.primary
-                                ? 'aaa-hell-fire-btn bg-gradient-to-r from-[#6c1614]/96 via-[#461015]/94 to-[#180509]/92 border-orange-300/95 text-white'
-                                : item.isOwnerAction
-                                ? 'aaa-hell-fire-btn bg-gradient-to-r from-[#57270e]/95 via-[#351314]/92 to-[#140508]/90 border-amber-300/90 text-amber-100'
-                                : 'aaa-hell-fire-btn bg-gradient-to-r from-[#52121a]/95 via-[#310d17]/94 to-[#140509]/90 border-orange-400/90 text-orange-50'
-                              : item.badgeCount > 0
-                              ? 'bg-gradient-to-r from-[#451710]/90 via-[#280b10]/86 to-[#110408]/78 border-amber-400/70 text-amber-100 hover:border-orange-300'
-                              : 'bg-gradient-to-r from-[#26090e]/88 via-[#1b070c]/82 to-[#0b0306]/72 border-orange-500/40 text-orange-100/90 hover:border-orange-400/80 hover:text-white shadow-[inset_0_1px_0_rgba(251,146,60,0.2)]'
-                            : active
-                            ? item.primary
-                              ? 'bg-gradient-to-r from-[#0e3f5e]/96 via-[#12294b]/94 to-[#0a1328]/90 border-cyan-300/95 text-white shadow-[inset_0_1px_0_rgba(224,242,254,0.6),inset_0_-2px_0_rgba(6,182,212,0.35)]'
-                              : item.isOwnerAction
-                              ? 'bg-gradient-to-r from-[#3a2611]/95 via-[#221a30]/92 to-[#0d1022]/88 border-amber-300/90 text-amber-100 shadow-[inset_0_1px_0_rgba(254,240,138,0.5)]'
-                              : 'bg-gradient-to-r from-[#281b38]/95 via-[#171834]/94 to-[#0b0f21]/88 border-amber-300/85 text-amber-50 shadow-[inset_0_1px_0_rgba(253,224,71,0.42)]'
-                            : item.badgeCount > 0
-                            ? 'bg-gradient-to-r from-[#2b1b12]/90 via-[#16152c]/86 to-[#090d1a]/75 border-amber-400/70 text-amber-100 hover:border-amber-300'
-                            : item.isOwnerAction
-                            ? 'bg-gradient-to-r from-[#241b12]/88 via-[#141428]/84 to-[#090d1a]/70 border-amber-400/50 text-amber-100 hover:border-amber-300'
-                            : 'bg-gradient-to-r from-[#0a1021]/88 via-[#0d152a]/80 to-[#070b17]/68 border-white/15 text-slate-200 hover:border-cyan-300/55 hover:text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+              {/* Center Workspace: Left Nav Rail + Right Sanctuary / Achievements / Global Rank Dock */}
+              <div className="relative z-10 flex items-center justify-between gap-4 my-auto">
+                <nav
+                  aria-label="Main Menu"
+                  className="flex flex-col items-start gap-1.5 sm:gap-2 w-64 sm:w-[300px]"
+                >
+                  {menuItems.map((item, idx) => {
+                    const active = menuIndex === idx;
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onMouseEnter={() => {
+                          if (menuIndex !== idx) {
+                            setMenuIndex(idx);
+                            audio.unlock();
+                            audio.playSfx('uiHover');
+                          }
+                        }}
+                        onFocus={() => setMenuIndex(idx)}
+                        onClick={item.onClick}
+                        style={{ animationDelay: `${idx * 50}ms` }}
+                        className={`group relative w-full text-left cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 ${
+                          isHellMenu ? 'focus-visible:ring-orange-300/80' : 'focus-visible:ring-cyan-300/80'
+                        } transition-[transform,filter,opacity] duration-150 ease-out active:scale-[0.985] animate-menu-item ${
+                          active ? 'translate-x-2.5' : 'hover:translate-x-1.5'
                         }`}
                       >
-                        {/* Top Flame Crest Glow in Phase 2 Hell */}
-                        {isHellMenu && (
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] aaa-hell-flame-crest bg-gradient-to-r from-amber-300/70 via-orange-500/85 to-rose-500/70"
-                          />
-                        )}
-
-                        {/* Top specular edge bevel */}
+                        {/* Outer Radiant Glow Aura when Active */}
                         <span
                           aria-hidden="true"
-                          className={`pointer-events-none absolute inset-x-0 top-0 h-px ${
+                          className={`pointer-events-none absolute -inset-1 blur-md transition-opacity duration-200 ${
                             isHellMenu
                               ? active
-                                ? 'bg-gradient-to-r from-amber-200/90 via-orange-300/75 to-transparent'
-                                : 'bg-gradient-to-r from-orange-400/45 via-rose-500/20 to-transparent'
+                                ? 'bg-gradient-to-r from-orange-500/70 via-rose-600/45 to-transparent opacity-100'
+                                : 'opacity-20 group-hover:opacity-75 bg-gradient-to-r from-orange-500/45 via-rose-600/25 to-transparent'
                               : active
                               ? item.primary
-                                ? 'bg-gradient-to-r from-cyan-200/85 via-white/70 to-transparent'
-                                : 'bg-gradient-to-r from-amber-200/80 via-white/50 to-transparent'
-                              : 'bg-gradient-to-r from-white/20 via-white/5 to-transparent'
+                                ? 'bg-gradient-to-r from-cyan-400/60 via-sky-400/35 to-transparent opacity-100'
+                                : item.isOwnerAction
+                                ? 'bg-gradient-to-r from-amber-400/55 via-yellow-400/25 to-transparent opacity-100'
+                                : 'bg-gradient-to-r from-amber-300/45 via-cyan-400/25 to-transparent opacity-100'
+                              : 'opacity-0 group-hover:opacity-60 bg-gradient-to-r from-cyan-400/30 to-transparent'
                           }`}
                         />
 
-                        {/* Left forged energy edge notch */}
-                        <span
-                          aria-hidden="true"
-                          className={`absolute left-0 top-1 bottom-1 w-[3.5px] transition-transform duration-200 origin-center ${
+                        {/* Chamfered Forged Plate */}
+                        <div
+                          className={`relative overflow-hidden ${
+                            item.primary ? 'aaa-chamfer-primary py-2 sm:py-2.5 px-4' : 'aaa-chamfer-plate py-1.5 sm:py-1.5 px-3.5 sm:px-4'
+                          } border transition-all duration-150 flex items-center justify-between gap-2.5 backdrop-blur-md ${
                             isHellMenu
                               ? active
-                                ? 'scale-y-100 bg-gradient-to-b from-amber-200 via-orange-500 to-rose-500 shadow-[0_0_14px_#f97316]'
-                                : 'scale-y-50 bg-gradient-to-b from-orange-400/60 to-rose-600/60'
+                                ? item.primary
+                                  ? 'aaa-hell-fire-btn bg-gradient-to-r from-[#6c1614]/96 via-[#461015]/94 to-[#180509]/92 border-orange-300/95 text-white'
+                                  : item.isOwnerAction
+                                  ? 'aaa-hell-fire-btn bg-gradient-to-r from-[#57270e]/95 via-[#351314]/92 to-[#140508]/90 border-amber-300/90 text-amber-100'
+                                  : 'aaa-hell-fire-btn bg-gradient-to-r from-[#52121a]/95 via-[#310d17]/94 to-[#140509]/90 border-orange-400/90 text-orange-50'
+                                : item.badgeCount > 0
+                                ? 'bg-gradient-to-r from-[#451710]/90 via-[#280b10]/86 to-[#110408]/78 border-amber-400/70 text-amber-100 hover:border-orange-300'
+                                : 'bg-gradient-to-r from-[#26090e]/88 via-[#1b070c]/82 to-[#0b0306]/72 border-orange-500/40 text-orange-100/90 hover:border-orange-400/80 hover:text-white shadow-[inset_0_1px_0_rgba(251,146,60,0.2)]'
                               : active
                               ? item.primary
-                                ? 'scale-y-100 bg-gradient-to-b from-white via-cyan-300 to-sky-400 shadow-[0_0_12px_#38bdf8]'
-                                : 'scale-y-100 bg-gradient-to-b from-amber-100 via-amber-400 to-amber-200 shadow-[0_0_12px_#fbbf24]'
-                              : 'scale-y-0 bg-slate-500'
+                                ? 'bg-gradient-to-r from-[#0e3f5e]/96 via-[#12294b]/94 to-[#0a1328]/90 border-cyan-300/95 text-white shadow-[inset_0_1px_0_rgba(224,242,254,0.6),inset_0_-2px_0_rgba(6,182,212,0.35)]'
+                                : item.isOwnerAction
+                                ? 'bg-gradient-to-r from-[#3a2611]/95 via-[#221a30]/92 to-[#0d1022]/88 border-amber-300/90 text-amber-100 shadow-[inset_0_1px_0_rgba(254,240,138,0.5)]'
+                                : 'bg-gradient-to-r from-[#281b38]/95 via-[#171834]/94 to-[#0b0f21]/88 border-amber-300/85 text-amber-50 shadow-[inset_0_1px_0_rgba(253,224,71,0.42)]'
+                              : item.badgeCount > 0
+                              ? 'bg-gradient-to-r from-[#2b1b12]/90 via-[#16152c]/86 to-[#090d1a]/75 border-amber-400/70 text-amber-100 hover:border-amber-300'
+                              : item.isOwnerAction
+                              ? 'bg-gradient-to-r from-[#241b12]/88 via-[#141428]/84 to-[#090d1a]/70 border-amber-400/50 text-amber-100 hover:border-amber-300'
+                              : 'bg-gradient-to-r from-[#0a1021]/88 via-[#0d152a]/80 to-[#070b17]/68 border-white/15 text-slate-200 hover:border-cyan-300/55 hover:text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
                           }`}
-                        />
+                        >
+                          {isHellMenu && (
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] aaa-hell-flame-crest bg-gradient-to-r from-amber-300/70 via-orange-500/85 to-rose-500/70"
+                            />
+                          )}
 
-                        {/* Active light sweep */}
-                        {active && (
                           <span
                             aria-hidden="true"
-                            className={`pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-transparent to-transparent menu-sheen-bar ${
-                              isHellMenu ? 'via-orange-200/30' : 'via-white/25'
-                            }`}
-                          />
-                        )}
-
-                        <div className="relative flex items-center gap-3 min-w-0">
-                          <span
-                            aria-hidden="true"
-                            className={`inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-sm border transition-all duration-200 ${
+                            className={`pointer-events-none absolute inset-x-0 top-0 h-px ${
                               isHellMenu
                                 ? active
-                                  ? 'border-orange-200 bg-orange-500/30 text-amber-100 rotate-45 scale-105 shadow-[0_0_14px_rgba(249,115,22,0.75)]'
-                                  : 'border-orange-500/45 bg-rose-950/80 text-orange-200 rotate-0 group-hover:border-orange-300 group-hover:text-amber-100'
+                                  ? 'bg-gradient-to-r from-amber-200/90 via-orange-300/75 to-transparent'
+                                  : 'bg-gradient-to-r from-orange-400/45 via-rose-500/20 to-transparent'
                                 : active
                                 ? item.primary
-                                  ? 'border-cyan-200 bg-cyan-400/25 text-white rotate-45 scale-105 shadow-[0_0_14px_rgba(34,211,238,0.65)]'
-                                  : 'border-amber-200 bg-amber-400/25 text-amber-100 rotate-45 scale-105 shadow-[0_0_14px_rgba(251,191,36,0.55)]'
-                                : 'border-slate-600/70 bg-slate-900/80 text-slate-300 rotate-0 group-hover:border-cyan-400/60 group-hover:text-cyan-200'
-                            }`}
-                          >
-                            {'use3DDiamond' in item && item.use3DDiamond ? (
-                              <span className={`inline-flex items-center justify-center transition-transform duration-200 ${active ? '-rotate-45' : ''}`}>
-                                <SpinningDiamondIcon size={14} />
-                              </span>
-                            ) : (
-                              <Icon
-                                className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                                  active ? '-rotate-45' : ''
-                                }`}
-                              />
-                            )}
-                          </span>
-
-                          <div className="flex flex-col min-w-0">
-                            <span
-                              className={`font-display font-bold tracking-wider leading-tight ${
-                                item.primary ? 'text-sm sm:text-base' : 'text-xs sm:text-[13.5px]'
-                              }`}
-                            >
-                              {item.label}
-                            </span>
-                            <span
-                              className={`text-[9.5px] sm:text-[10px] tracking-wide truncate transition-colors duration-150 ${
-                                item.badgeCount > 0
-                                  ? 'text-amber-300 font-bold'
-                                  : isHellMenu
-                                  ? active
-                                    ? 'text-orange-200/90'
-                                    : 'text-rose-200/70'
-                                  : active
-                                  ? 'text-cyan-100/85'
-                                  : 'text-slate-400/90'
-                              }`}
-                            >
-                              {item.hint}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="relative flex items-center gap-1.5 shrink-0">
-                          {item.badgeCount > 0 && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold tabular-nums shadow-[0_0_10px_rgba(251,191,36,0.65)]">
-                              {item.badgeCount}
-                            </span>
-                          )}
-                          <ChevronRight
-                            aria-hidden="true"
-                            className={`w-4 h-4 transition-all duration-150 ${
-                              active
-                                ? isHellMenu
-                                  ? 'text-orange-200 translate-x-0.5 opacity-100'
-                                  : item.primary
-                                  ? 'text-cyan-200 translate-x-0.5 opacity-100'
-                                  : 'text-amber-200 translate-x-0.5 opacity-100'
-                                : 'text-slate-500/70 -translate-x-1 opacity-45 group-hover:opacity-85 group-hover:translate-x-0'
+                                  ? 'bg-gradient-to-r from-cyan-200/85 via-white/70 to-transparent'
+                                  : 'bg-gradient-to-r from-amber-200/80 via-white/50 to-transparent'
+                                : 'bg-gradient-to-r from-white/20 via-white/5 to-transparent'
                             }`}
                           />
+
+                          <span
+                            aria-hidden="true"
+                            className={`absolute left-0 top-1 bottom-1 w-[3.5px] transition-transform duration-200 origin-center ${
+                              isHellMenu
+                                ? active
+                                  ? 'scale-y-100 bg-gradient-to-b from-amber-200 via-orange-500 to-rose-500 shadow-[0_0_14px_#f97316]'
+                                  : 'scale-y-50 bg-gradient-to-b from-orange-400/60 to-rose-600/60'
+                                : active
+                                ? item.primary
+                                  ? 'scale-y-100 bg-gradient-to-b from-white via-cyan-300 to-sky-400 shadow-[0_0_12px_#38bdf8]'
+                                  : 'scale-y-100 bg-gradient-to-b from-amber-100 via-amber-400 to-amber-200 shadow-[0_0_12px_#fbbf24]'
+                                : 'scale-y-0 bg-slate-500'
+                            }`}
+                          />
+
+                          {active && (
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-transparent to-transparent menu-sheen-bar ${
+                                isHellMenu ? 'via-orange-200/30' : 'via-white/25'
+                              }`}
+                            />
+                          )}
+
+                          <div className="relative flex items-center gap-3 min-w-0">
+                            <span
+                              aria-hidden="true"
+                              className={`inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-sm border transition-all duration-200 ${
+                                isHellMenu
+                                  ? active
+                                    ? 'border-orange-200 bg-orange-500/30 text-amber-100 rotate-45 scale-105 shadow-[0_0_14px_rgba(249,115,22,0.75)]'
+                                    : 'border-orange-500/45 bg-rose-950/80 text-orange-200 rotate-0 group-hover:border-orange-300 group-hover:text-amber-100'
+                                  : active
+                                  ? item.primary
+                                    ? 'border-cyan-200 bg-cyan-400/25 text-white rotate-45 scale-105 shadow-[0_0_14px_rgba(34,211,238,0.65)]'
+                                    : 'border-amber-200 bg-amber-400/25 text-amber-100 rotate-45 scale-105 shadow-[0_0_14px_rgba(251,191,36,0.55)]'
+                                  : 'border-slate-600/70 bg-slate-900/80 text-slate-300 rotate-0 group-hover:border-cyan-400/60 group-hover:text-cyan-200'
+                              }`}
+                            >
+                              {'use3DDiamond' in item && item.use3DDiamond ? (
+                                <span className={`inline-flex items-center justify-center transition-transform duration-200 ${active ? '-rotate-45' : ''}`}>
+                                  <SpinningDiamondIcon size={14} />
+                                </span>
+                              ) : (
+                                <Icon
+                                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                    active ? '-rotate-45' : ''
+                                  }`}
+                                />
+                              )}
+                            </span>
+
+                            <div className="flex flex-col min-w-0">
+                              <span
+                                className={`font-display font-bold tracking-wider leading-tight ${
+                                  item.primary ? 'text-sm sm:text-base' : 'text-xs sm:text-[13px]'
+                                }`}
+                              >
+                                {item.label}
+                              </span>
+                              <span
+                                className={`text-[9.5px] sm:text-[10px] tracking-wide truncate transition-colors duration-150 ${
+                                  item.badgeCount > 0
+                                    ? 'text-amber-300 font-bold'
+                                    : isHellMenu
+                                    ? active
+                                      ? 'text-orange-200/90'
+                                      : 'text-rose-200/70'
+                                    : active
+                                    ? 'text-cyan-100/85'
+                                    : 'text-slate-400/90'
+                                }`}
+                              >
+                                {item.hint}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="relative flex items-center gap-1.5 shrink-0">
+                            {item.badgeCount > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold tabular-nums shadow-[0_0_10px_rgba(251,191,36,0.65)]">
+                                {item.badgeCount}
+                              </span>
+                            )}
+                            <ChevronRight
+                              aria-hidden="true"
+                              className={`w-4 h-4 transition-all duration-150 ${
+                                active
+                                  ? isHellMenu
+                                    ? 'text-orange-200 translate-x-0.5 opacity-100'
+                                    : item.primary
+                                    ? 'text-cyan-200 translate-x-0.5 opacity-100'
+                                    : 'text-amber-200 translate-x-0.5 opacity-100'
+                                  : 'text-slate-500/70 -translate-x-1 opacity-45 group-hover:opacity-85 group-hover:translate-x-0'
+                              }`}
+                            />
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                {/* Right-Side Sculpted Command Dock: Sanctuary, Achievements & Global Rank */}
+                <div className="hidden sm:flex flex-col items-end gap-2 w-60 md:w-64 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.unlock();
+                      audio.playSfx('ui');
+                      setShowSanctuaryModal(true);
+                    }}
+                    className={`group w-full text-left aaa-chamfer-plate px-3.5 py-2.5 border backdrop-blur-md transition-all hover:-translate-x-1 cursor-pointer ${
+                      isHellMenu
+                        ? 'bg-gradient-to-l from-[#320c14]/90 to-[#14060a]/84 border-orange-400/55 hover:border-orange-300'
+                        : 'bg-gradient-to-l from-[#1a1333]/90 to-[#0a0f22]/84 border-purple-400/50 hover:border-purple-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-purple-500/20 border border-purple-300/60 flex items-center justify-center shrink-0">
+                          <Castle className="w-4 h-4 text-purple-300" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-display text-xs font-extrabold tracking-wider text-white uppercase truncate">
+                            {t.sanctuaryMenuLabel}
+                          </div>
+                          <div className="text-[9.5px] text-purple-200/85 truncate">
+                            Lv.{sanctuaryBonuses.totalRoomLevel} · +{sanctuaryBonuses.bonusDamagePct}% DMG
+                            {sanctuaryBonuses.bonusHp > 0
+                              ? ` · +${sanctuaryBonuses.bonusHp} HP`
+                              : ` · ${SANCTUARY_ROOMS.filter((r) => effectiveSanctuaryRooms[r.id] > 0).length}/6`}
+                          </div>
                         </div>
                       </div>
-                    </button>
-                  );
-                })}
-              </nav>
+                      <ChevronRight className="w-4 h-4 text-purple-300 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.unlock();
+                      audio.playSfx('ui');
+                      setShowAchievementsModal(true);
+                    }}
+                    className={`group relative w-full text-left aaa-chamfer-plate px-3.5 py-2.5 border backdrop-blur-md transition-all hover:-translate-x-1 cursor-pointer ${
+                      unclaimedAchievementCount > 0
+                        ? 'bg-gradient-to-l from-[#3a250a]/92 to-[#160f08]/88 border-amber-300/90 shadow-[0_0_24px_rgba(251,191,36,0.3)]'
+                        : isHellMenu
+                        ? 'bg-gradient-to-l from-[#2b0b12]/90 to-[#14060a]/84 border-rose-400/50 hover:border-rose-300'
+                        : 'bg-gradient-to-l from-[#1f1712]/90 to-[#0a0f22]/84 border-amber-400/50 hover:border-amber-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-300/65 flex items-center justify-center shrink-0">
+                          <Trophy className="w-4 h-4 text-amber-300" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-display text-xs font-extrabold tracking-wider text-white uppercase truncate">
+                              {t.achievementsLabel}
+                            </span>
+                            {unclaimedAchievementCount > 0 && (
+                              <span className="px-1.5 py-0.2 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black animate-pulse">
+                                {unclaimedAchievementCount}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[9.5px] text-amber-200/85 truncate">
+                            {effectiveUnlockedAchievements.length}/{ACHIEVEMENTS.length} · Demon 2,000 ◆
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-amber-300 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.unlock();
+                      audio.playSfx('ui');
+                      setShowGlobalRankModal(true);
+                    }}
+                    className={`group w-full text-left aaa-chamfer-plate px-3.5 py-2.5 border backdrop-blur-md transition-all hover:-translate-x-1 cursor-pointer ${
+                      isHellMenu
+                        ? 'bg-gradient-to-l from-[#2a0915]/90 to-[#14060a]/84 border-cyan-400/45 hover:border-cyan-300'
+                        : 'bg-gradient-to-l from-[#0b2238]/90 to-[#090f20]/84 border-cyan-400/50 hover:border-cyan-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-300/60 flex items-center justify-center shrink-0">
+                          <Globe className="w-4 h-4 text-cyan-300" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-display text-xs font-extrabold tracking-wider text-white uppercase truncate">
+                            {t.globalRankMenuLabel}
+                          </div>
+                          <div className="text-[9.5px] text-cyan-200/85 truncate tabular-nums">
+                            {PLAYER_RANKS[currentRankId].name} · {rankScore.toLocaleString()} {t.rankScoreShort}
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-cyan-300 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Mobile Quick Bar for Sanctuary, Achievements & Global Rank */}
+              <div className="relative z-10 flex sm:hidden items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.unlock();
+                    audio.playSfx('ui');
+                    setShowSanctuaryModal(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-950/85 border border-purple-400/60 text-[10px] font-bold text-purple-100 cursor-pointer"
+                >
+                  <Castle className="w-3 h-3" />
+                  <span>{t.sanctuaryMenuLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.unlock();
+                    audio.playSfx('ui');
+                    setShowAchievementsModal(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-950/85 border border-amber-400/60 text-[10px] font-bold text-amber-100 cursor-pointer"
+                >
+                  <Trophy className="w-3 h-3" />
+                  <span>{t.achievementsLabel}</span>
+                  {unclaimedAchievementCount > 0 && (
+                    <span className="px-1 rounded-full bg-emerald-400 text-slate-950 text-[8.5px] font-black">
+                      {unclaimedAchievementCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.unlock();
+                    audio.playSfx('ui');
+                    setShowGlobalRankModal(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-950/85 border border-cyan-400/60 text-[10px] font-bold text-cyan-100 cursor-pointer"
+                >
+                  <Award className="w-3 h-3" />
+                  <span>{t.globalRankMenuLabel}</span>
+                </button>
+              </div>
 
               {/* Quiet Unboxed Bottom Controls, Version 1.0 & Progress Whisper */}
               <div className="relative z-10 flex items-center justify-between gap-4 text-[10px] sm:text-[11px] text-slate-200/85 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] select-none">
@@ -2883,13 +3920,13 @@ function ShadowOfAetherApp() {
                     <div>
                       <div className="text-slate-400">{t.health}</div>
                       <div className={`font-bold tabular-nums ${hpPct <= 28 ? 'text-rose-400' : 'text-emerald-300'}`}>
-                        {Math.ceil(hud.hp)}/{hud.maxHp}
+                        {isOwner ? '∞/∞' : `${Math.ceil(hud.hp)}/${hud.maxHp}`}
                       </div>
                     </div>
                     <div>
                       <div className="text-slate-400">{t.aether}</div>
                       <div className="font-bold text-cyan-300 tabular-nums">
-                        {Math.floor(hud.mp)}/{hud.maxMp}
+                        {isOwner ? '∞/∞' : `${Math.floor(hud.mp)}/${hud.maxMp}`}
                       </div>
                     </div>
                     <div>
@@ -3844,6 +4881,17 @@ function ShadowOfAetherApp() {
                 </button>
                 <button
                   type="button"
+                  {...bindHold('ShiftLeft')}
+                  className={`px-2.5 h-10 text-xs font-semibold rounded-lg border ${
+                    hud.shiftDashReady
+                      ? 'bg-sky-950/85 active:bg-sky-600 border-sky-400/60 text-sky-200'
+                      : 'bg-slate-950/70 border-slate-700 text-slate-500'
+                  }`}
+                >
+                  DASH
+                </button>
+                <button
+                  type="button"
                   {...bindHold('Space')}
                   aria-label="Jump"
                   className="w-11 h-10 flex items-center justify-center bg-amber-400 active:bg-amber-300 text-slate-950 font-bold rounded-lg"
@@ -4474,6 +5522,11 @@ function ShadowOfAetherApp() {
                   tone: 'text-amber-100 border-amber-400/65 bg-gradient-to-b from-amber-800/80 to-amber-950',
                 },
                 {
+                  action: t.keyDash,
+                  keys: ['Shift'],
+                  tone: 'text-sky-100 border-sky-400/75 bg-gradient-to-b from-sky-800/80 to-sky-950',
+                },
+                {
                   action: t.keyCleave,
                   keys: ['H'],
                   tone: 'text-cyan-100 border-cyan-400/75 bg-gradient-to-b from-cyan-800/80 to-cyan-950',
@@ -4816,6 +5869,81 @@ function ShadowOfAetherApp() {
             }
             audio.playMusic('title');
           }}
+        />
+      )}
+
+      {/* Player Profile & Rank Modal (Google Account Only) */}
+      {showProfileModal && accountMode === 'google' && authUser && (
+        <ProfileRankModal
+          lang={language}
+          t={t}
+          authUser={authUser}
+          isOwner={isOwner}
+          playerNumericId={playerNumericId}
+          nickname={nickname}
+          currentRankId={currentRankId}
+          rankScore={rankScore}
+          evalInput={rankEvalInput}
+          claimedAchievementIds={effectiveClaimedAchievements}
+          equippedTitle={equippedTitle}
+          onSaveNickname={handleSaveNickname}
+          onSelectTitle={handleSelectTitle}
+          onClose={() => setShowProfileModal(false)}
+        />
+      )}
+
+      {/* Player Sanctuary (Interactive Personal Room Base) Modal */}
+      {showSanctuaryModal && (
+        <SanctuaryModal
+          lang={language}
+          t={t}
+          diamonds={diamonds}
+          isOwner={isOwner}
+          currentRankId={currentRankId}
+          demonVitalityUnlocked={isOwner || demonVitalityUnlocked}
+          ownedSwords={effectiveOwnedSwords}
+          equippedSwordId={equippedSwordId}
+          defeatedBosses={defeatedBosses}
+          sanctuaryRooms={effectiveSanctuaryRooms}
+          sanctuaryDecorations={sanctuaryDecorations}
+          onUpgradeRoom={handleUpgradeRoom}
+          onUnlockDemonVitality={handleUnlockDemonVitality}
+          onBuyDecoration={handleBuyDecoration}
+          onEquipSword={handleEquipSword}
+          onOpenAchievements={() => {
+            setShowSanctuaryModal(false);
+            setShowAchievementsModal(true);
+          }}
+          onClose={() => setShowSanctuaryModal(false)}
+        />
+      )}
+
+      {/* Achievement System Modal */}
+      {showAchievementsModal && (
+        <AchievementsModal
+          lang={language}
+          t={t}
+          isOwner={isOwner}
+          evalState={achievementEvalState}
+          claimedIds={effectiveClaimedAchievements}
+          onClaimAchievement={handleClaimAchievement}
+          onClose={() => setShowAchievementsModal(false)}
+        />
+      )}
+
+      {/* Global Rank & Leaderboard Modal */}
+      {showGlobalRankModal && (
+        <GlobalRankModal
+          lang={language}
+          t={t}
+          currentUid={authUser?.uid ?? null}
+          currentPlayerNumericId={playerNumericId}
+          currentNickname={nickname}
+          currentRankId={currentRankId}
+          currentRankScore={rankScore}
+          currentTitle={equippedTitle}
+          isGoogleUser={accountMode === 'google' && Boolean(authUser)}
+          onClose={() => setShowGlobalRankModal(false)}
         />
       )}
 

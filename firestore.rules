@@ -33,16 +33,52 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'abdulvorisabduraximov7@gmail.com';
     }
 
+    function hasOwnerRankOnUser(targetUserId) {
+      return isOwner()
+        || (exists(/databases/$(database)/documents/users/$(targetUserId))
+          && ('grantedOwnerRank' in get(/databases/$(database)/documents/users/$(targetUserId)).data)
+          && get(/databases/$(database)/documents/users/$(targetUserId)).data.grantedOwnerRank == true);
+    }
+
+    function isValidUserRankId(r, data) {
+      return r in ['starter', 'novice', 'common', 'advanced', 'hero', 'legendary', 'divine', 'demon', 'owner']
+        && (r != 'owner' || isOwner() || ('grantedOwnerRank' in data && data.grantedOwnerRank == true));
+    }
+
+    function isValidLeaderboardRankId(r, targetUserId) {
+      return r in ['starter', 'novice', 'common', 'advanced', 'hero', 'legendary', 'divine', 'demon', 'owner']
+        && (r != 'owner' || hasOwnerRankOnUser(targetUserId));
+    }
+
+    function isValidSanctuaryRooms(rooms) {
+      return rooms is map
+        && rooms.keys().hasOnly(['hall', 'armory', 'trophy_vault', 'forge', 'observatory', 'abyss_altar'])
+        && (!('hall' in rooms) || (rooms.hall is int && rooms.hall >= 1 && rooms.hall <= 5))
+        && (!('armory' in rooms) || (rooms.armory is int && rooms.armory >= 0 && rooms.armory <= 5))
+        && (!('trophy_vault' in rooms) || (rooms.trophy_vault is int && rooms.trophy_vault >= 0 && rooms.trophy_vault <= 5))
+        && (!('forge' in rooms) || (rooms.forge is int && rooms.forge >= 0 && rooms.forge <= 5))
+        && (!('observatory' in rooms) || (rooms.observatory is int && rooms.observatory >= 0 && rooms.observatory <= 5))
+        && (!('abyss_altar' in rooms) || (rooms.abyss_altar is int && rooms.abyss_altar >= 0 && rooms.abyss_altar <= 5));
+    }
+
     function isValidUserProgress(data, targetUserId) {
       return data.uid is string
         && isValidId(data.uid)
         && data.uid == targetUserId
+        && (!('playerNumericId' in data) || (
+          data.playerNumericId is int
+          && data.playerNumericId >= 1
+          && data.playerNumericId <= 999999999
+          && (data.playerNumericId != 1 || isOwner())
+        ))
         && data.displayName is string
         && data.displayName.size() <= 80
+        && (!('nickname' in data) || (data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 20))
         && (!('email' in data) || (data.email is string && data.email.size() <= 160))
         && data.diamonds is int
         && data.diamonds >= 0
         && data.diamonds <= 9999999
+        && (!('lifetimeDiamonds' in data) || (data.lifetimeDiamonds is int && data.lifetimeDiamonds >= 0 && data.lifetimeDiamonds <= 99999999))
         && data.ownedSwords is list
         && data.ownedSwords.size() <= 120
         && (data.ownedSwords.size() == 0 || (data.ownedSwords[0] is string && data.ownedSwords[0].size() <= 64))
@@ -68,7 +104,70 @@ service cloud.firestore {
           && data.defeatedBosses.size() <= 32
           && (data.defeatedBosses.size() == 0 || (data.defeatedBosses[0] is string && data.defeatedBosses[0].size() <= 48))
         ))
+        && (!('grantedOwnerRank' in data) || data.grantedOwnerRank is bool)
+        && (!('demonVitalityUnlocked' in data) || (
+          data.demonVitalityUnlocked is bool
+          && (!data.demonVitalityUnlocked || (('highestRankId' in data) && data.highestRankId in ['demon', 'owner']) || isOwner() || ('grantedOwnerRank' in data && data.grantedOwnerRank == true))
+        ))
+        && (!('highestRankId' in data) || (data.highestRankId is string && isValidUserRankId(data.highestRankId, data)))
+        && (!('rankScore' in data) || (data.rankScore is int && data.rankScore >= 0 && data.rankScore <= 99999999))
+        && (!('equippedArmorId' in data) || (data.equippedArmorId is string && data.equippedArmorId.size() <= 64))
+        && (!('ownedArmors' in data) || (
+          data.ownedArmors is list
+          && data.ownedArmors.size() <= 20
+          && (data.ownedArmors.size() == 0 || (data.ownedArmors[0] is string && data.ownedArmors[0].size() <= 64))
+        ))
+        && (!('sanctuaryRooms' in data) || isValidSanctuaryRooms(data.sanctuaryRooms))
+        && (!('sanctuaryDecorations' in data) || (
+          data.sanctuaryDecorations is list
+          && data.sanctuaryDecorations.size() <= 32
+          && (data.sanctuaryDecorations.size() == 0 || (data.sanctuaryDecorations[0] is string && data.sanctuaryDecorations[0].size() <= 64))
+        ))
+        && (!('unlockedAchievements' in data) || (
+          data.unlockedAchievements is list
+          && data.unlockedAchievements.size() <= 96
+          && (data.unlockedAchievements.size() == 0 || (data.unlockedAchievements[0] is string && data.unlockedAchievements[0].size() <= 64))
+        ))
+        && (!('claimedAchievements' in data) || (
+          data.claimedAchievements is list
+          && data.claimedAchievements.size() <= 96
+          && (data.claimedAchievements.size() == 0 || (data.claimedAchievements[0] is string && data.claimedAchievements[0].size() <= 64))
+        ))
+        && (!('equippedTitle' in data) || (data.equippedTitle is string && data.equippedTitle.size() <= 64))
+        && (!('bestComboStreak' in data) || (data.bestComboStreak is int && data.bestComboStreak >= 0 && data.bestComboStreak <= 9999))
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, targetUserId) {
+      return data.uid is string
+        && isValidId(data.uid)
+        && data.uid == targetUserId
+        && (!('playerNumericId' in data) || (
+          data.playerNumericId is int
+          && data.playerNumericId >= 1
+          && data.playerNumericId <= 999999999
+          && (data.playerNumericId != 1 || hasOwnerRankOnUser(targetUserId))
+        ))
+        && data.nickname is string
+        && data.nickname.size() >= 1
+        && data.nickname.size() <= 20
+        && data.rankId is string
+        && isValidLeaderboardRankId(data.rankId, targetUserId)
+        && data.rankScore is int
+        && data.rankScore >= 0
+        && data.rankScore <= 99999999
+        && data.equippedTitle is string
+        && data.equippedTitle.size() <= 64
+        && data.highestSwordRarity in ['none', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'immortal', 'divine', 'demon']
+        && data.sanctuaryLevel is int
+        && data.sanctuaryLevel >= 0
+        && data.sanctuaryLevel <= 50
+        && data.achievementsCount is int
+        && data.achievementsCount >= 0
+        && data.achievementsCount <= 96
+        && data.isOwnerBadge is bool
+        && (!data.isOwnerBadge || hasOwnerRankOnUser(targetUserId))
         && data.updatedAt is timestamp;
     }
 
@@ -100,8 +199,79 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidNicknameClaim(data, targetNickKey) {
+      return data.uid is string
+        && isValidId(data.uid)
+        && data.nickKey is string
+        && isValidId(data.nickKey)
+        && data.nickKey == targetNickKey
+        && data.nickKey.matches('^nk_[a-zA-Z0-9_\\-]+$')
+        && data.nickname is string
+        && data.nickname.size() >= 1
+        && data.nickname.size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /meta/{docId} {
+      // Atomic sequential Player ID counter (000 000 000 0001 reserved for Owner, 2+ for new players)
+      allow get: if isVerifiedUser() && docId == 'playerCounter';
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && docId == 'playerCounter'
+        && incoming().keys().hasAll(['nextId', 'updatedAt'])
+        && incoming().keys().hasOnly(['nextId', 'updatedAt'])
+        && incoming().nextId is int
+        && incoming().nextId >= 2
+        && incoming().nextId <= 999999999
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && docId == 'playerCounter'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nextId', 'updatedAt'])
+        && existing().nextId is int
+        && incoming().nextId is int
+        && incoming().nextId == (existing().nextId < 2 ? 3 : existing().nextId + 1)
+        && incoming().nextId <= 999999999
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    match /nicknames/{nickKey} {
+      // Globally unique case-insensitive nickname registry (first-come, first-served; atomic sync with users/{uid})
+      allow get: if isVerifiedUser() && isValidId(nickKey);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(nickKey)
+        && isValidNicknameClaim(incoming(), nickKey)
+        && incoming().uid == request.auth.uid
+        && incoming().keys().hasAll(['uid', 'nickKey', 'nickname', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'nickKey', 'nickname', 'createdAt', 'updatedAt'])
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.nickname == incoming().nickname
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(nickKey)
+        && isValidNicknameClaim(incoming(), nickKey)
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt'])
+        && incoming().nickKey == existing().nickKey
+        && incoming().createdAt == existing().createdAt
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.nickname == incoming().nickname
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(nickKey)
+        && existing().uid == request.auth.uid;
+    }
+
     match /users/{userId} {
-      // PII-protected: user can get own doc; verified Owner can get/list players to dispatch gifts
+      // PII-protected: user can get own doc; verified Owner can get/list players to dispatch gifts & grant Owner rank
       allow get: if isVerifiedUser() && isValidId(userId) && (userId == request.auth.uid || isOwner());
       allow list: if isOwner();
 
@@ -110,13 +280,18 @@ service cloud.firestore {
         && userId == request.auth.uid
         && isValidUserProgress(incoming(), userId)
         && incoming().uid == request.auth.uid
+        && (!('grantedOwnerRank' in incoming()) || incoming().grantedOwnerRank == false || isOwner())
         && incoming().keys().hasAll([
           'uid', 'displayName', 'email', 'diamonds', 'ownedSwords', 'equippedSwordId',
           'levelsCleared', 'relicsFound', 'highScore', 'createdAt', 'updatedAt'
         ])
         && incoming().keys().hasOnly([
-          'uid', 'displayName', 'email', 'diamonds', 'ownedSwords', 'equippedSwordId',
-          'levelsCleared', 'relicsFound', 'highScore', 'phase2Unlocked', 'slainEnemies', 'defeatedBosses',
+          'uid', 'playerNumericId', 'displayName', 'nickname', 'email', 'diamonds', 'lifetimeDiamonds',
+          'ownedSwords', 'equippedSwordId', 'levelsCleared', 'relicsFound', 'highScore',
+          'phase2Unlocked', 'slainEnemies', 'defeatedBosses',
+          'highestRankId', 'grantedOwnerRank', 'demonVitalityUnlocked', 'rankScore', 'equippedArmorId', 'ownedArmors',
+          'sanctuaryRooms', 'sanctuaryDecorations', 'unlockedAchievements',
+          'claimedAchievements', 'equippedTitle', 'bestComboStreak',
           'createdAt', 'updatedAt'
         ])
         && incoming().createdAt == request.time
@@ -124,16 +299,97 @@ service cloud.firestore {
 
       allow update: if isVerifiedUser()
         && isValidId(userId)
+        && (
+          (
+            // Self save (non-Owner or Owner): strict validation, immutable uid/createdAt/playerNumericId once valid, no self-grant of grantedOwnerRank
+            userId == request.auth.uid
+            && isValidUserProgress(incoming(), userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'uid', 'playerNumericId', 'displayName', 'nickname', 'email', 'diamonds', 'lifetimeDiamonds',
+              'ownedSwords', 'equippedSwordId', 'levelsCleared', 'relicsFound', 'highScore',
+              'phase2Unlocked', 'slainEnemies', 'defeatedBosses',
+              'highestRankId', 'grantedOwnerRank', 'demonVitalityUnlocked', 'rankScore', 'equippedArmorId', 'ownedArmors',
+              'sanctuaryRooms', 'sanctuaryDecorations', 'unlockedAchievements',
+              'claimedAchievements', 'equippedTitle', 'bestComboStreak',
+              'createdAt', 'updatedAt'
+            ])
+            && ((!('uid' in existing()) || !(existing().uid is string) || existing().uid != request.auth.uid) ? incoming().uid == request.auth.uid : incoming().uid == existing().uid)
+            && ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt)
+            && (
+              (!('playerNumericId' in existing()) || !(existing().playerNumericId is int) || existing().playerNumericId < (isOwner() ? 1 : 2))
+              ? (!('playerNumericId' in incoming()) || (incoming().playerNumericId is int && (isOwner() ? incoming().playerNumericId == 1 : incoming().playerNumericId >= 2)))
+              : (incoming().playerNumericId == existing().playerNumericId || (isOwner() && incoming().playerNumericId == 1))
+            )
+            && (
+              isOwner()
+              ? (!('grantedOwnerRank' in incoming()) || incoming().grantedOwnerRank is bool)
+              : (
+                (!('grantedOwnerRank' in existing()) || !(existing().grantedOwnerRank is bool))
+                ? (!('grantedOwnerRank' in incoming()) || incoming().grantedOwnerRank == false)
+                : (incoming().grantedOwnerRank == existing().grantedOwnerRank)
+              )
+            )
+            && incoming().updatedAt == request.time
+          )
+          ||
+          (
+            // Verified Creator can explicitly grant or revoke Owner Rank on any player
+            isOwner()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['grantedOwnerRank', 'highestRankId', 'updatedAt'])
+            && incoming().grantedOwnerRank is bool
+            && incoming().highestRankId in ['starter', 'novice', 'common', 'advanced', 'hero', 'legendary', 'divine', 'demon', 'owner']
+            && (!incoming().grantedOwnerRank || incoming().highestRankId == 'owner')
+            && incoming().updatedAt == request.time
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /leaderboard/{userId} {
+      // Zero-PII public leaderboard entries
+      allow get: if isValidId(userId);
+      allow list: if request.query.limit == null || request.query.limit <= 200;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
         && userId == request.auth.uid
-        && isValidUserProgress(incoming(), userId)
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'email', 'diamonds', 'ownedSwords', 'equippedSwordId',
-          'levelsCleared', 'relicsFound', 'highScore', 'phase2Unlocked', 'slainEnemies', 'defeatedBosses',
-          'updatedAt'
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().keys().hasAll([
+          'uid', 'nickname', 'rankId', 'rankScore', 'equippedTitle',
+          'highestSwordRarity', 'sanctuaryLevel', 'achievementsCount', 'isOwnerBadge', 'updatedAt'
         ])
-        && incoming().uid == existing().uid
-        && incoming().createdAt == existing().createdAt
+        && incoming().keys().hasOnly([
+          'uid', 'playerNumericId', 'nickname', 'rankId', 'rankScore', 'equippedTitle',
+          'highestSwordRarity', 'sanctuaryLevel', 'achievementsCount', 'isOwnerBadge', 'updatedAt'
+        ])
         && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && (
+          (
+            userId == request.auth.uid
+            && isValidLeaderboardEntry(incoming(), userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'playerNumericId', 'nickname', 'rankId', 'rankScore', 'equippedTitle',
+              'highestSwordRarity', 'sanctuaryLevel', 'achievementsCount', 'isOwnerBadge', 'updatedAt'
+            ])
+            && incoming().uid == existing().uid
+            && incoming().updatedAt == request.time
+          )
+          ||
+          (
+            isOwner()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['rankId', 'rankScore', 'isOwnerBadge', 'updatedAt'])
+            && incoming().rankId in ['starter', 'novice', 'common', 'advanced', 'hero', 'legendary', 'divine', 'demon', 'owner']
+            && incoming().rankScore is int
+            && incoming().rankScore >= 0
+            && incoming().rankScore <= 99999999
+            && incoming().isOwnerBadge is bool
+            && incoming().updatedAt == request.time
+          )
+        );
 
       allow delete: if false;
     }

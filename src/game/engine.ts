@@ -35,6 +35,7 @@ import {
   type SwordFinisherPose,
 } from './swordChoreography';
 import { prewarmLevelSprites25D } from './spriteExtrude25d';
+import type { SanctuaryBonuses } from './sanctuary';
 import { getSwordById, type SwordDef } from './swords';
 import {
   renderArenaHazard25D,
@@ -188,6 +189,7 @@ export class ShadowOfAetherEngine {
   private prevHDown = false;
   private prevGDown = false;
   private prevKDown = false;
+  private prevShiftDown = false;
   private finisherToggle = false;
   private footstepTimer = 0;
   private prevShadowStepActive = false;
@@ -223,6 +225,15 @@ export class ShadowOfAetherEngine {
   private phase2Unlocked = false;
   private phase2Eligible = false;
   private menuPhase: 1 | 2 = 1;
+  private sanctuaryBonuses: SanctuaryBonuses = {
+    bonusHp: 0,
+    bonusMp: 0,
+    bonusDamageFlat: 0,
+    bonusDamagePct: 0,
+    bonusCritPct: 0,
+    defensePct: 0,
+    totalRoomLevel: 1,
+  };
   private staticTileChunks: HTMLCanvasElement[] = [];
   private readonly staticChunkLogicalW = 512;
   private staticSpecialTiles: Array<{ tx: number; ty: number; ch: string }> = [];
@@ -456,6 +467,32 @@ export class ShadowOfAetherEngine {
     this.menuPhase = phase;
   }
 
+  public setSanctuaryBonuses(bonuses: SanctuaryBonuses): void {
+    const prevMaxHp = this.player?.maxHp ?? 100;
+    const prevMaxMp = this.player?.maxMp ?? 100;
+    this.sanctuaryBonuses = { ...bonuses };
+    if (this.player) {
+      const nextMaxHp = 100 + Math.max(0, Math.round(bonuses.bonusHp));
+      const nextMaxMp = 100 + Math.max(0, Math.round(bonuses.bonusMp));
+      const hpDiff = nextMaxHp - prevMaxHp;
+      const mpDiff = nextMaxMp - prevMaxMp;
+      this.player.maxHp = nextMaxHp;
+      this.player.maxMp = nextMaxMp;
+      if (this.gameState !== 'GAME_OVER') {
+        this.player.hp = Math.min(nextMaxHp, Math.max(1, this.player.hp + Math.max(0, hpDiff)));
+        this.player.mp = Math.min(nextMaxMp, Math.max(0, this.player.mp + Math.max(0, mpDiff)));
+      }
+      this.emitHud();
+    }
+  }
+
+  private applySanctuaryOffense(amount: number): number {
+    const flatRaw = Math.max(0, this.sanctuaryBonuses.bonusDamageFlat);
+    const scaledFlat = amount >= 14 ? flatRaw : Math.round(flatRaw * (amount / 14));
+    const pctMult = 1 + Math.max(0, this.sanctuaryBonuses.bonusDamagePct) / 100;
+    return Math.max(1, Math.round((amount + scaledFlat) * pctMult));
+  }
+
   public setOnHellPortalEntered(cb: () => void): void {
     this.onHellPortalEnteredCallback = cb;
   }
@@ -539,6 +576,8 @@ export class ShadowOfAetherEngine {
       powerUpSeconds: Math.max(0, Math.ceil(this.player.powerUpTimer)),
       shieldActive: this.player.shieldTimer > 0 && this.player.shieldCharges > 0,
       dashReady: this.player.skillKCooldown <= 0,
+      shiftDashReady: this.player.dashCooldown <= 0 && this.player.dashTimer <= 0,
+      shiftDashCooldown: Math.max(0, Number(this.player.dashCooldown.toFixed(2))),
       skillGCooldown: Math.max(0, Number(this.player.skillGCooldown.toFixed(2))),
       skillKCooldown: Math.max(0, Number(this.player.skillKCooldown.toFixed(2))),
       comboStep: this.player.comboStep,
@@ -834,10 +873,10 @@ export class ShadowOfAetherEngine {
       skillKCooldown: 0,
       leechTimer: 0,
       animTime: 0,
-      hp: 100,
-      maxHp: 100,
-      mp: 100,
-      maxMp: 100,
+      hp: 100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusHp)),
+      maxHp: 100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusHp)),
+      mp: 100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusMp)),
+      maxMp: 100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusMp)),
       mpRegenRate: 9.5,
       checkpointX: spawnX,
       checkpointY: spawnY,
@@ -1481,13 +1520,18 @@ export class ShadowOfAetherEngine {
     if (p.swordCastTimer > 0) p.swordCastTimer -= dt;
     if (p.skillGCooldown > 0) p.skillGCooldown -= dt;
     if (p.skillKCooldown > 0) p.skillKCooldown -= dt;
+    if (this.isOwnerMode) {
+      p.skillKCooldown = 0;
+    }
     if (p.comboWindowTimer > 0) {
       p.comboWindowTimer -= dt;
       if (p.comboWindowTimer <= 0) p.comboStep = 0;
     }
     if (p.leechTimer > 0) {
       p.leechTimer -= dt;
-      p.mp = Math.max(0, p.mp - 15 * dt);
+      if (!this.isOwnerMode) {
+        p.mp = Math.max(0, p.mp - 15 * dt);
+      }
       if (Math.random() < 0.35) {
         this.particles.push({
           x: p.x + p.w / 2 + (Math.random() - 0.5) * 8,
@@ -1525,7 +1569,12 @@ export class ShadowOfAetherEngine {
     }
 
     const regenMultiplier = p.powerUpTimer > 0 ? 4.2 : 1;
-    p.mp = Math.min(p.maxMp, p.mp + p.mpRegenRate * regenMultiplier * dt);
+    if (this.isOwnerMode) {
+      p.hp = p.maxHp;
+      p.mp = p.maxMp;
+    } else {
+      p.mp = Math.min(p.maxMp, p.mp + p.mpRegenRate * regenMultiplier * dt);
+    }
 
     for (let i = p.afterimages.length - 1; i >= 0; i--) {
       p.afterimages[i].alpha -= 4.2 * dt;
@@ -1559,6 +1608,13 @@ export class ShadowOfAetherEngine {
       this.performHeroSkillK();
     }
     this.prevKDown = kDown;
+
+    // Swift Dodge Dash (Left / Right Shift)
+    const shiftDown = this.isDown('ShiftLeft', 'ShiftRight');
+    if (shiftDown && !this.prevShiftDown) {
+      this.performShiftDash(moveDir);
+    }
+    this.prevShiftDown = shiftDown;
 
     const jumpDown = this.isDown('Space', 'ArrowUp', 'KeyW');
     if ((jumpDown && !this.prevJumpDown) || this.jumpQueued) {
@@ -1617,13 +1673,29 @@ export class ShadowOfAetherEngine {
         p.dashTimer -= dt;
         p.vx = p.dashDir * DASH_SPEED;
         p.vy = 0;
+        const eqDashSword = this.getEquippedSword();
+        const isHellDash = (this.level.phase ?? 1) === 2 || eqDashSword?.rarity === 'demon';
         p.afterimages.push({
           x: p.x,
           y: p.y,
           facing: p.facing,
-          alpha: 0.82,
-          tint: '#38bdf8',
+          alpha: 0.85,
+          tint: isHellDash ? '#fb7185' : eqDashSword?.glowColor ?? '#38bdf8',
         });
+        if (Math.random() < 0.82 && this.particles.length < 180) {
+          this.particles.push({
+            x: p.x + p.w / 2 - p.dashDir * 5,
+            y: p.y + 3 + Math.random() * 11,
+            vx: -p.dashDir * (75 + Math.random() * 70),
+            vy: (Math.random() - 0.5) * 16,
+            size: 1.9,
+            color: isHellDash ? '#fb923c' : '#67e8f9',
+            life: 0.18,
+            maxLife: 0.18,
+            gravity: 0,
+            glow: !isHellDash,
+          });
+        }
       } else {
         const isSlashMomentum = p.swordSlashTimer > 0 && Math.abs(p.vx) > MAX_RUN_SPEED;
         if (isSlashMomentum) {
@@ -2635,30 +2707,100 @@ export class ShadowOfAetherEngine {
       !isDemonSword && !isHellLevel
     );
 
+    this.spawnMagicFx({
+      kind: 'wave_launch',
+      x: cx + p.facing * 12,
+      y: cy,
+      w: isColossalDemonWave ? 52 : gStage === 2 ? 34 : 26,
+      h: isColossalDemonWave ? 56 : gStage === 2 ? 34 : 26,
+      facing: p.facing,
+      duration: gStage === 2 ? 0.24 : 0.19,
+      frameCount: 4,
+      tint: isDemonSword ? '#e11d48' : slashTint,
+      accentTint,
+    });
+
     if (!hasAbility) {
-      // Starter/Common/Uncommon swords fire a crisp air-steel crescent wave on G
+      // Starter/Common/Uncommon swords fire 3-stage steel/leaf crescent waves on G!
       const baseDmg = Math.round((overdrive ? 24 : 18) + dmgBonus);
-      this.projectiles.push({
-        id: this.nextEntityId++,
-        fromPlayer: true,
-        kind: 'crescent_wave',
-        x: p.facing === 1 ? p.x + p.w - 4 : p.x - 11,
-        y: cy - 7,
-        w: 15,
-        h: 15,
-        vx: p.facing * 310,
-        vy: 0,
-        damage: baseDmg,
-        life: 0.48,
-        pierce: 2,
-        homing: 0,
-        tint: slashTint,
-        accentTint,
-        swordAbility: 'none',
-        hitIds: [],
-        hitBoss: false,
-        dead: false,
-      });
+      if (gStage === 0) {
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          fromPlayer: true,
+          kind: 'crescent_wave',
+          x: p.facing === 1 ? p.x + p.w - 4 : p.x - 12,
+          y: cy - 8,
+          w: 16,
+          h: 16,
+          vx: p.facing * 315,
+          vy: 0,
+          damage: baseDmg,
+          life: 0.48,
+          pierce: 2,
+          homing: 0,
+          tint: slashTint,
+          accentTint,
+          swordAbility: 'none',
+          bladeShape: sword?.bladeShape,
+          swordRarity: sword?.rarity,
+          gStage,
+          hitIds: [],
+          hitBoss: false,
+          dead: false,
+        });
+      } else if (gStage === 1) {
+        for (const vy of [-16, 16]) {
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            fromPlayer: true,
+            kind: 'crescent_wave',
+            x: p.facing === 1 ? p.x + p.w - 4 : p.x - 12,
+            y: cy - 8,
+            w: 16,
+            h: 16,
+            vx: p.facing * 320,
+            vy,
+            damage: Math.round(baseDmg * 0.62),
+            life: 0.5,
+            pierce: 2,
+            homing: 0,
+            tint: slashTint,
+            accentTint,
+            swordAbility: 'none',
+            bladeShape: sword?.bladeShape,
+            swordRarity: sword?.rarity,
+            gStage,
+            hitIds: [],
+            hitBoss: false,
+            dead: false,
+          });
+        }
+      } else {
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          fromPlayer: true,
+          kind: 'crescent_wave',
+          x: p.facing === 1 ? p.x + p.w - 4 : p.x - 18,
+          y: cy - 11,
+          w: 22,
+          h: 22,
+          vx: p.facing * 345,
+          vy: 0,
+          damage: Math.round(baseDmg * 1.25),
+          life: 0.56,
+          pierce: 3,
+          homing: 0,
+          tint: slashTint,
+          accentTint,
+          swordAbility: 'none',
+          bladeShape: sword?.bladeShape,
+          swordRarity: sword?.rarity,
+          gStage,
+          hitIds: [],
+          hitBoss: false,
+          dead: false,
+        });
+      }
       this.emitHud();
       return;
     }
@@ -2679,8 +2821,8 @@ export class ShadowOfAetherEngine {
         kind: sword?.element === 'solar' || sword?.element === 'celestial' ? 'golden_starburst' : 'cyan_rune_burst',
         x: cx + p.facing * 14,
         y: cy,
-        w: 34,
-        h: 34,
+        w: 36,
+        h: 36,
         facing: p.facing,
         duration: 0.22,
         frameCount: 4,
@@ -2690,8 +2832,8 @@ export class ShadowOfAetherEngine {
 
     if (gStage === 0) {
       const s0Dmg = (overdrive ? 28 : 21) + dmgBonus;
-      const pw = isDemonSword ? demonProjW : 15;
-      const ph = isDemonSword ? demonProjH : 15;
+      const pw = isDemonSword ? demonProjW : 16;
+      const ph = isDemonSword ? demonProjH : 16;
       this.projectiles.push({
         id: this.nextEntityId++,
         fromPlayer: true,
@@ -2709,6 +2851,9 @@ export class ShadowOfAetherEngine {
         tint: slashTint,
         accentTint,
         swordAbility: kind,
+        bladeShape: sword?.bladeShape,
+        swordRarity: sword?.rarity,
+        gStage,
         boomerang: isBoomerang,
         boomerangAge: 0,
         splitOnHit: isPrismSplit,
@@ -2732,8 +2877,8 @@ export class ShadowOfAetherEngine {
           ? [-24, 24]
           : [0];
       for (const vy of s2Offsets) {
-        const pw = isDemonSword ? 20 : 15;
-        const ph = isDemonSword ? 22 : 15;
+        const pw = isDemonSword ? 21 : 16;
+        const ph = isDemonSword ? 23 : 16;
         this.projectiles.push({
           id: this.nextEntityId++,
           fromPlayer: true,
@@ -2751,6 +2896,9 @@ export class ShadowOfAetherEngine {
           tint: slashTint,
           accentTint,
           swordAbility: kind,
+          bladeShape: sword?.bladeShape,
+          swordRarity: sword?.rarity,
+          gStage,
           boomerang: isBoomerang,
           boomerangAge: 0,
           splitOnHit: isPrismSplit,
@@ -2764,14 +2912,14 @@ export class ShadowOfAetherEngine {
     } else {
       // G Stage 2: Full signature fan / Colossal Demon Wave!
       const finDmg = (overdrive ? 44 : 32) + Math.round(dmgBonus * (isColossalDemonWave ? 1.35 : 1.25));
-      const mainW = isDemonSword ? demonProjW : 18;
-      const mainH = isDemonSword ? demonProjH : 18;
+      const mainW = isColossalDemonWave ? demonProjW : isDemonSword ? 24 : 22;
+      const mainH = isColossalDemonWave ? demonProjH : isDemonSword ? 26 : 22;
       this.projectiles.push({
         id: this.nextEntityId++,
         fromPlayer: true,
         kind: 'crescent_wave',
         x: p.facing === 1 ? p.x + p.w - 4 : p.x - mainW + 4,
-        y: isDemonSword ? cy - mainH / 2 : p.y - 2,
+        y: isDemonSword ? cy - mainH / 2 : p.y - 3,
         w: mainW,
         h: mainH,
         vx: p.facing * (projSpeed + (isColossalDemonWave ? 26 : isDemonSword ? 10 : 30)),
@@ -2783,6 +2931,9 @@ export class ShadowOfAetherEngine {
         tint: slashTint,
         accentTint,
         swordAbility: kind,
+        bladeShape: sword?.bladeShape,
+        swordRarity: sword?.rarity,
+        gStage,
         boomerang: isBoomerang,
         boomerangAge: 0,
         splitOnHit: isPrismSplit,
@@ -2828,8 +2979,8 @@ export class ShadowOfAetherEngine {
           : [];
 
       for (const vyOff of spreadList) {
-        const sw = isDemonSword ? 19 : 16;
-        const sh = isDemonSword ? 21 : 16;
+        const sw = isDemonSword ? 20 : 18;
+        const sh = isDemonSword ? 22 : 18;
         this.projectiles.push({
           id: this.nextEntityId++,
           fromPlayer: true,
@@ -2847,6 +2998,9 @@ export class ShadowOfAetherEngine {
           tint: accentTint,
           accentTint: isDemonSword ? (sword?.accentColor ?? '#f43f5e') : isHellLevel ? '#fb923c' : '#ffffff',
           swordAbility: kind,
+          bladeShape: sword?.bladeShape,
+          swordRarity: sword?.rarity,
+          gStage,
           boomerang: isBoomerang,
           boomerangAge: 0,
           splitOnHit: isPrismSplit,
@@ -3187,17 +3341,21 @@ export class ShadowOfAetherEngine {
 
   private performHeroSkillK(): void {
     const p = this.player;
-    if (p.skillKCooldown > 0) return;
+    if (!this.isOwnerMode && p.skillKCooldown > 0) return;
 
-    const freeCast = p.powerUpTimer > 0;
+    const freeCast = this.isOwnerMode || p.powerUpTimer > 0;
     const cost = freeCast ? 0 : 32;
-    if (p.mp < cost) {
+    if (!this.isOwnerMode && p.mp < cost) {
       this.addFloatingText(p.x, p.y - 8, 'Low Aether', '#f87171');
       return;
     }
 
-    p.mp -= cost;
-    p.skillKCooldown = freeCast ? 0.85 : 1.3;
+    if (!this.isOwnerMode) {
+      p.mp -= cost;
+    } else {
+      p.mp = p.maxMp;
+    }
+    p.skillKCooldown = this.isOwnerMode ? 0 : freeCast ? 0.85 : 1.3;
     p.castSpellKind = 'void_cataclysm';
     p.castAnimTimer = 0.54;
     p.leechTimer = 0;
@@ -3378,6 +3536,49 @@ export class ShadowOfAetherEngine {
         });
       }
     }
+  }
+
+  private performShiftDash(moveDir: number): void {
+    const p = this.player;
+    if (p.dashCooldown > 0 || p.dashTimer > 0 || p.shadowStepTimer > 0) return;
+
+    const dir = (moveDir !== 0 ? moveDir : p.facing) as 1 | -1;
+    p.facing = dir;
+    p.dashDir = dir;
+    p.dashTimer = DASH_DURATION + 0.015;
+    p.dashCooldown = this.isOwnerMode ? 0.18 : DASH_COOLDOWN;
+    p.vy = 0;
+    p.invulnTimer = Math.max(p.invulnTimer, 0.22);
+    this.airPlungeActive = false;
+    this.squashX = 1.28;
+    this.squashY = 0.78;
+
+    audio.playSfx('dash');
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    const eqSword = this.getEquippedSword();
+    const isHellWorld = (this.level.phase ?? 1) === 2 || eqSword?.rarity === 'demon';
+
+    this.spawnMagicFx({
+      kind: 'dash_sonic',
+      x: cx,
+      y: cy,
+      w: 34,
+      h: 24,
+      facing: dir,
+      duration: 0.18,
+      frameCount: 4,
+      tint: isHellWorld ? '#fb7185' : eqSword?.glowColor ?? '#38bdf8',
+    });
+
+    this.spawnBurst(
+      cx - dir * 5,
+      cy,
+      isHellWorld ? '#fb923c' : '#67e8f9',
+      10,
+      115,
+      !isHellWorld
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -3701,18 +3902,23 @@ export class ShadowOfAetherEngine {
             });
           }
         } else {
-          this.particles.push({
-            x: proj.x + proj.w / 2,
-            y: proj.y + Math.random() * proj.h,
-            vx: -proj.vx * 0.14,
-            vy: (Math.random() - 0.5) * 28,
-            size: 2.4,
-            color: noWhiteProj ? (proj.tint ?? '#fb923c') : '#a5f3fc',
-            life: 0.24,
-            maxLife: 0.24,
-            gravity: 0,
-            glow: !noWhiteProj,
-          });
+          const wakeCount = (proj.gStage ?? 0) === 2 ? 2 : 1;
+          for (let wp = 0; wp < wakeCount; wp++) {
+            this.particles.push({
+              x: proj.x + proj.w * (0.35 + wp * 0.25),
+              y: proj.y + Math.random() * proj.h,
+              vx: -proj.vx * 0.14,
+              vy: (Math.random() - 0.5) * 30,
+              size: wp === 0 ? 2.6 : 2.0,
+              color: noWhiteProj
+                ? (wp % 2 === 0 ? (proj.tint ?? '#fb923c') : (proj.accentTint ?? '#f43f5e'))
+                : (wp % 2 === 0 ? (proj.tint ?? '#38bdf8') : (proj.accentTint ?? '#a5f3fc')),
+              life: 0.24,
+              maxLife: 0.24,
+              gravity: 0,
+              glow: !noWhiteProj,
+            });
+          }
         }
       } else if (Math.random() < 0.75) {
         this.particles.push({
@@ -5248,9 +5454,11 @@ export class ShadowOfAetherEngine {
     }
 
     const sword = this.getEquippedSword();
+    const boostedAmount = this.applySanctuaryOffense(amount);
     const hasAbility = !!sword && sword.abilityKind !== 'none';
     const streakCritBonus = Math.min(0.18, Math.floor(this.combatStreak / 3) * 0.06);
-    const isCrit = Math.random() < ((sword?.critChance ?? 0.08) + streakCritBonus + (sword?.abilityKind === 'eclipse_crit' && (e.slowTimer ?? 0) > 0 ? 0.25 : 0));
+    const sanctuaryCritBonus = Math.max(0, this.sanctuaryBonuses.bonusCritPct) / 100;
+    const isCrit = Math.random() < ((sword?.critChance ?? 0.08) + streakCritBonus + sanctuaryCritBonus + (sword?.abilityKind === 'eclipse_crit' && (e.slowTimer ?? 0) > 0 ? 0.25 : 0));
     const critMult = isCrit ? (sword?.critMultiplier ?? 1.45) : 1;
     const isStaggered = (e.staggerTimer ?? 0) > 0;
     const staggerMult = isStaggered ? 1.35 : 1;
@@ -5275,7 +5483,7 @@ export class ShadowOfAetherEngine {
       this.level.id >= 5 &&
       (!sword || sword.rarity === 'common' || sword.rarity === 'uncommon' || sword.rarity === 'rare');
     const resistTag = phase2MythicImmune ? ' (2x IMMUNE)' : lowTierResist ? ' (RESIST)' : '';
-    const rawDmgBase = Math.max(1, Math.round(amount * critMult * executeMult * staggerMult));
+    const rawDmgBase = Math.max(1, Math.round(boostedAmount * critMult * executeMult * staggerMult));
     const rawDmg = phase2MythicImmune
       ? Math.max(1, Math.round(rawDmgBase * 0.5))
       : lowTierResist
@@ -8115,9 +8323,11 @@ export class ShadowOfAetherEngine {
     }
 
     const sword = this.getEquippedSword();
+    const boostedAmount = this.applySanctuaryOffense(amount);
     const hasAbility = !!sword && sword.abilityKind !== 'none';
     const streakCritBonus = Math.min(0.18, Math.floor(this.combatStreak / 3) * 0.06);
-    const isCrit = Math.random() < ((sword?.critChance ?? 0.08) + streakCritBonus);
+    const sanctuaryCritBonus = Math.max(0, this.sanctuaryBonuses.bonusCritPct) / 100;
+    const isCrit = Math.random() < ((sword?.critChance ?? 0.08) + streakCritBonus + sanctuaryCritBonus);
     const critMult = isCrit ? (sword?.critMultiplier ?? 1.45) : 1;
     const isBossStaggered = (b.staggerTimer ?? 0) > 0;
     const staggerMult = isBossStaggered ? 1.3 : 1;
@@ -8179,7 +8389,7 @@ export class ShadowOfAetherEngine {
       }
     }
 
-    const baseDmg = Math.max(1, Math.round(amount * critMult * elemMult * executeMult * staggerMult));
+    const baseDmg = Math.max(1, Math.round(boostedAmount * critMult * elemMult * executeMult * staggerMult));
     const maxSingleHitCap = isPhase2World
       ? Math.max(90, Math.round(b.maxHp * (isSecretEmperor ? 0.042 : 0.085)))
       : isHighBoss
@@ -8873,6 +9083,11 @@ export class ShadowOfAetherEngine {
 
   private damagePlayer(amount: number, sourceX: number): void {
     const p = this.player;
+    if (this.isOwnerMode) {
+      p.hp = p.maxHp;
+      p.mp = p.maxMp;
+      return;
+    }
     if (p.invulnTimer > 0 || p.shadowStepTimer > 0) return;
 
     if (p.shieldTimer > 0 && p.shieldCharges > 0) {
@@ -8909,7 +9124,9 @@ export class ShadowOfAetherEngine {
       return;
     }
 
-    p.hp -= amount;
+    const defenseFactor = 1 - Math.min(75, Math.max(0, this.sanctuaryBonuses.defensePct)) / 100;
+    const mitigatedAmount = Math.max(1, Math.round(amount * defenseFactor));
+    p.hp -= mitigatedAmount;
     p.invulnTimer = 1.05;
     p.hurtAnimTimer = 0.3;
     p.jumpsLeft = Math.max(p.jumpsLeft, 1);
@@ -8930,7 +9147,7 @@ export class ShadowOfAetherEngine {
       frameCount: 4,
     });
     this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#ef4444', 14, 100, true);
-    this.addFloatingText(p.x, p.y - 8, `-${amount}`, '#f87171', 'damage');
+    this.addFloatingText(p.x, p.y - 8, `-${mitigatedAmount}`, '#f87171', 'damage');
 
     if (p.hp <= 0) {
       p.hp = 0;

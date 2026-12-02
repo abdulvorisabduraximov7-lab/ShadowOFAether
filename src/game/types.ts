@@ -307,7 +307,8 @@ export type MagicFxKind =
   | 'finisher_meteor_barrage'
   | 'finisher_void_collapse'
   | 'finisher_prism_cataclysm'
-  | 'finisher_helllord_cataclysm';
+  | 'finisher_helllord_cataclysm'
+  | 'wave_launch';
 
 export interface MagicFxInstance {
   id: number;
@@ -447,6 +448,9 @@ export interface Projectile {
   tint?: string;
   accentTint?: string;
   swordAbility?: string;
+  bladeShape?: 'straight' | 'leaf' | 'frost' | 'void' | 'winged_sun' | 'serrated_flame' | 'celestial_halo' | 'divine_aureole' | 'demon_fang';
+  swordRarity?: string;
+  gStage?: number;
   bladeSpin?: number;
   boomerang?: boolean;
   boomerangAge?: number;
@@ -601,6 +605,8 @@ export interface HudSnapshot {
   powerUpSeconds: number;
   shieldActive: boolean;
   dashReady: boolean;
+  shiftDashReady: boolean;
+  shiftDashCooldown: number;
   skillGCooldown: number;
   skillKCooldown: number;
   comboStep: 0 | 1 | 2 | 3;

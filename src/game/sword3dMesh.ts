@@ -70,10 +70,12 @@ export function renderSword3DInWorld(
       ? 1.16
       : attackStyle === 'belly_impale' || attackStyle === 'corkscrew_pierce' || attackStyle === 'horizontal_iaijutsu'
       ? 1.14
-      : attackStyle === 'polearm_sweep' || attackStyle === 'reaper_hook'
+      : attackStyle === 'polearm_sweep' || attackStyle === 'reaper_hook' || attackStyle === 'wave_cast'
       ? 1.12
       : attackStyle === 'spin_whirl' || attackStyle === 'air_spin' || attackStyle === 'acrobatic_flip'
-      ? 1.07
+      ? 1.08
+      : attackStyle === 'upper_leap' || attackStyle === 'rising_backhand' || attackStyle === 'backstep_fang' || attackStyle === 'blink_ambush'
+      ? 1.05
       : 1.0;
   const scale = (reachFactor + Math.min(2.2, sword.reachBonus * 0.08)) * styleReachMult;
 
@@ -84,7 +86,10 @@ export function renderSword3DInWorld(
     : facing * 0.46 + Math.sin(worldTime * 2.1 + phase) * 0.14;
   let pitch = attacking ? 0.22 : 0.2 + Math.cos(worldTime * 1.7 + phase) * 0.05;
 
-  if (attacking && attackStyle === 'combo_finisher') {
+  if (attacking && attackStyle === 'wave_cast') {
+    yaw = facing * (0.16 + Math.sin(swingProg * Math.PI) * 0.34);
+    pitch = 0.12 + Math.cos(swingProg * Math.PI) * 0.08;
+  } else if (attacking && attackStyle === 'combo_finisher') {
     yaw = facing * (0.28 + Math.sin(swingProg * Math.PI * 3) * 0.36);
     pitch = 0.32;
   } else if (attacking && attackStyle === 'belly_impale') {
@@ -106,6 +111,15 @@ export function renderSword3DInWorld(
   } else if (attacking && (attackStyle === 'heavy_cleave' || attackStyle === 'earthshaker_slam' || attackStyle === 'sky_drop_verdict')) {
     yaw = facing * (0.56 - Math.sin(swingProg * Math.PI) * 0.18);
     pitch = 0.28;
+  } else if (attacking && (attackStyle === 'upper_leap' || attackStyle === 'rising_backhand')) {
+    yaw = facing * (0.48 - swingProg * 0.42);
+    pitch = -0.18 + swingProg * 0.35;
+  } else if (attacking && attackStyle === 'polearm_sweep') {
+    yaw = facing * (0.62 - swingProg * 0.55);
+    pitch = 0.14;
+  } else if (attacking && attackStyle === 'backstep_fang') {
+    yaw = facing * (swingProg < 0.4 ? -0.32 : 0.26);
+    pitch = 0.12;
   } else if (attacking && (attackStyle === 'cross_x_rend' || attackStyle === 'reaper_hook' || attackStyle === 'blink_ambush')) {
     yaw = facing * (-0.35 + swingProg * 0.9);
     pitch = 0.24;
@@ -310,42 +324,111 @@ export function renderSword3DInWorld(
 
   drawOrbitRings(true);
 
-  // Active blade edge energy spine & tip lance flare along local -Y blade axis
-  if (
-    attacking &&
-    attackStyle &&
-    attackStyle !== 'wave_cast'
-  ) {
+  // Subtle idle blade-edge energy glint for Uncommon+ swords so every held blade feels forged & alive
+  if (!attacking && sword.rarity !== 'common') {
+    const baseP = project({ x: 0, y: -0.26, z: 0.03 });
+    const tipP = project({ x: 0, y: -1.42, z: 0.03 });
+    const gleamT = (worldTime * 0.85 + sword.designVariant * 0.17) % 1;
+    const gx = baseP.sx + (tipP.sx - baseP.sx) * gleamT;
+    const gy = baseP.sy + (tipP.sy - baseP.sy) * gleamT;
+    ctx.save();
+    ctx.globalCompositeOperation = isDemon ? 'source-over' : 'lighter';
+    ctx.globalAlpha = isDivine || isImmortal || isDemon ? 0.55 : 0.38;
+    const sg = ctx.createLinearGradient(baseP.sx, baseP.sy, tipP.sx, tipP.sy);
+    sg.addColorStop(0, `${glowColor}00`);
+    sg.addColorStop(Math.max(0.05, gleamT - 0.18), `${glowColor}00`);
+    sg.addColorStop(gleamT, isDemon ? accColor : sword.primaryColor);
+    sg.addColorStop(Math.min(0.95, gleamT + 0.18), `${glowColor}00`);
+    sg.addColorStop(1, `${glowColor}00`);
+    ctx.strokeStyle = sg;
+    ctx.lineWidth = isDivine || isDemon ? 1.8 : 1.3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(baseP.sx, baseP.sy);
+    ctx.lineTo(tipP.sx, tipP.sy);
+    ctx.stroke();
+
+    // Small traveling fuller glint diamond
+    ctx.fillStyle = isDemon ? accColor : glowColor;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - 2.1);
+    ctx.lineTo(gx + 1.5, gy);
+    ctx.lineTo(gx, gy + 2.1);
+    ctx.lineTo(gx - 1.5, gy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Active blade edge energy spine, tip lance flare & G-Skill muzzle conduit along local -Y blade axis
+  if (attacking && attackStyle) {
     const baseP = project({ x: 0, y: -0.22, z: 0 });
     const midP = project({ x: 0, y: -0.88, z: 0 });
     const tipP = project({ x: 0, y: -1.5, z: 0 });
     const pulse = Math.sin(Math.min(1, Math.max(0.05, swingProg)) * Math.PI);
+    const isWaveCast = attackStyle === 'wave_cast';
     const isThrustTip =
       attackStyle === 'combo_finisher' ||
       attackStyle === 'belly_impale' ||
       attackStyle === 'corkscrew_pierce' ||
       attackStyle === 'fencing_flurry' ||
       attackStyle === 'horizontal_iaijutsu' ||
-      attackStyle === 'aerial_skewer';
+      attackStyle === 'aerial_skewer' ||
+      attackStyle === 'backstep_fang';
 
     ctx.save();
     ctx.globalCompositeOperation = isDemon ? 'source-over' : 'lighter';
-    ctx.globalAlpha = 0.88 * pulse;
+    ctx.globalAlpha = Math.min(1, (isWaveCast ? 0.96 : 0.88) * Math.max(0.28, pulse));
 
     // Glowing molten/astral edge sheath running along blade spine
     const spineGrad = ctx.createLinearGradient(baseP.sx, baseP.sy, tipP.sx, tipP.sy);
-    spineGrad.addColorStop(0, `${glowColor}00`);
-    spineGrad.addColorStop(0.45, `${glowColor}bb`);
+    spineGrad.addColorStop(0, `${glowColor}10`);
+    spineGrad.addColorStop(0.45, `${glowColor}cc`);
     spineGrad.addColorStop(1, isDemon ? accColor : sword.primaryColor);
     ctx.strokeStyle = spineGrad;
-    ctx.lineWidth = attackStyle === 'combo_finisher' ? 3.2 : attackStyle === 'heavy_cleave' || attackStyle === 'earthshaker_slam' ? 2.5 : 1.9;
+    ctx.lineWidth =
+      attackStyle === 'combo_finisher'
+        ? 3.4
+        : isWaveCast || attackStyle === 'heavy_cleave' || attackStyle === 'earthshaker_slam'
+        ? 2.7
+        : 2.0;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(baseP.sx, baseP.sy);
     ctx.quadraticCurveTo(midP.sx + facing * 1.4, midP.sy, tipP.sx, tipP.sy);
     ctx.stroke();
 
-    if (isThrustTip) {
+    if (isWaveCast) {
+      // G-Skill Muzzle Wave Charge Cone + Launch Seal at sword tip
+      const flareLen = (isDemon || isDivine || isImmortal ? 18 : 13.5) * (0.7 + pulse * 0.5);
+      const waveG = ctx.createLinearGradient(tipP.sx, tipP.sy + 4, tipP.sx, tipP.sy - flareLen);
+      waveG.addColorStop(0, `${glowColor}dd`);
+      waveG.addColorStop(0.55, isDemon ? accColor : sword.primaryColor);
+      waveG.addColorStop(1, `${accColor}00`);
+      ctx.fillStyle = waveG;
+      ctx.beginPath();
+      ctx.moveTo(tipP.sx - 6.2, tipP.sy + 2);
+      ctx.quadraticCurveTo(tipP.sx, tipP.sy - flareLen * 0.65, tipP.sx, tipP.sy - flareLen);
+      ctx.quadraticCurveTo(tipP.sx, tipP.sy - flareLen * 0.65, tipP.sx + 6.2, tipP.sy + 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Launch rune seal around tip (diamond for Demon, tilted ellipse for non-Demon)
+      ctx.strokeStyle = isDemon ? '#f97316' : accColor;
+      ctx.lineWidth = 1.45;
+      const sealR = 5.4 + pulse * 3.8;
+      ctx.beginPath();
+      if (isDemon) {
+        ctx.moveTo(tipP.sx, tipP.sy - sealR * 0.65);
+        ctx.lineTo(tipP.sx + sealR, tipP.sy);
+        ctx.lineTo(tipP.sx, tipP.sy + sealR * 0.65);
+        ctx.lineTo(tipP.sx - sealR, tipP.sy);
+        ctx.closePath();
+      } else {
+        ctx.ellipse(tipP.sx, tipP.sy - 1.5, sealR, sealR * 0.42, 0, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+    } else if (isThrustTip) {
       const tipLen = attackStyle === 'combo_finisher' ? 22 : attackStyle === 'horizontal_iaijutsu' ? 17 : 13.5;
       const impG = ctx.createLinearGradient(tipP.sx, tipP.sy * 0.35, tipP.sx, tipP.sy - tipLen);
       impG.addColorStop(0, `${glowColor}00`);
@@ -367,13 +450,21 @@ export function renderSword3DInWorld(
       ctx.lineTo(tipP.sx, tipP.sy - tipLen * 0.45);
       ctx.lineTo(tipP.sx + 5.2, tipP.sy + 2.5);
       ctx.stroke();
-    } else if (attackStyle !== 'slash_sweep') {
+    } else if (attackStyle === 'reaper_hook' || attackStyle === 'polearm_sweep') {
+      // Swept sickle / halberd crescent flare off blade tip
+      ctx.strokeStyle = isDemon ? '#e11d48' : accColor;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(tipP.sx - facing * 4, tipP.sy + 2, 7.2, -1.35, 0.55);
+      ctx.stroke();
+    } else {
+      const tipH = attackStyle === 'slash_sweep' ? 5.8 : 9.2;
       ctx.fillStyle = isDemon ? '#e11d48' : glowColor;
       ctx.beginPath();
-      ctx.moveTo(tipP.sx - 3.0, tipP.sy + 3.5);
-      ctx.lineTo(tipP.sx, tipP.sy - 8.5);
-      ctx.lineTo(tipP.sx + 3.0, tipP.sy + 3.5);
-      ctx.lineTo(tipP.sx, tipP.sy + 6.5);
+      ctx.moveTo(tipP.sx - 2.8, tipP.sy + 3.2);
+      ctx.lineTo(tipP.sx, tipP.sy - tipH);
+      ctx.lineTo(tipP.sx + 2.8, tipP.sy + 3.2);
+      ctx.lineTo(tipP.sx, tipP.sy + 5.8);
       ctx.closePath();
       ctx.fill();
     }

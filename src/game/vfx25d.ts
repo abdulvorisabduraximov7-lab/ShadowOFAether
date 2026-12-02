@@ -920,6 +920,73 @@ export function renderMagicFx25D(
       render3DCrystalParticle(ctx, len, 0, 2.0 * (1 - prog * 0.35), worldTime, i + 2, i === 0 ? sec : prim, noWhite);
       ctx.restore();
     }
+  } else if (fx.kind === 'wave_launch') {
+    // Crisp 2.5D Directional Wave Cast Launch Shockwave + Focus Rune Seal + Burst Shards
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    ctx.globalAlpha = Math.max(0.14, 1 - prog * 0.78);
+    const prim = fx.tint ?? (noWhite ? '#e11d48' : '#38bdf8');
+    const sec = fx.accentTint ?? (noWhite ? '#fb923c' : '#fde047');
+    const burstR = r * (0.52 + prog * 0.85);
+
+    // 1. Dark contrast outer crescent rim + primary forward shock-crescent
+    ctx.strokeStyle = noWhite ? '#05010a' : 'rgba(6, 10, 24, 0.65)';
+    ctx.lineWidth = Math.max(2.0, 6.2 * (1 - prog * 0.45));
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(-4 + prog * 6, 0, burstR, -1.06, 1.06);
+    ctx.stroke();
+
+    ctx.strokeStyle = prim;
+    ctx.lineWidth = Math.max(1.4, 3.6 * (1 - prog * 0.45));
+    ctx.stroke();
+
+    ctx.strokeStyle = sec;
+    ctx.lineWidth = Math.max(0.9, 1.8 * (1 - prog * 0.45));
+    ctx.beginPath();
+    ctx.arc(-1 + prog * 8, 0, burstR * 0.82, -0.85, 0.85);
+    ctx.stroke();
+
+    // 2. Expanding Launch Focus Seal (angular diamond/hex when noWhite, tilted ellipse otherwise)
+    ctx.save();
+    ctx.translate(prog * 3, 0);
+    ctx.strokeStyle = sec;
+    ctx.lineWidth = Math.max(0.8, 1.8 * (1 - prog * 0.5));
+    const sealR = burstR * 0.68;
+    ctx.beginPath();
+    if (noWhite) {
+      ctx.moveTo(0, -sealR);
+      ctx.lineTo(sealR * 0.62, 0);
+      ctx.lineTo(0, sealR);
+      ctx.lineTo(-sealR * 0.62, 0);
+      ctx.closePath();
+    } else {
+      ctx.ellipse(0, 0, sealR * 0.44, sealR, 0, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Forward directional sonic chevron + radiating crystal shards
+    ctx.strokeStyle = sec;
+    ctx.lineWidth = Math.max(0.9, 2.0 * (1 - prog * 0.48));
+    ctx.beginPath();
+    ctx.moveTo(prog * 8 - 4, -burstR * 0.55);
+    ctx.lineTo(prog * 14 + 5, 0);
+    ctx.lineTo(prog * 8 - 4, burstR * 0.55);
+    ctx.stroke();
+
+    for (let i = 0; i < 5; i++) {
+      const a = -0.8 + i * 0.4;
+      render3DCrystalParticle(
+        ctx,
+        prog * 6 + Math.cos(a) * burstR,
+        Math.sin(a) * burstR,
+        2.3 * (1 - prog * 0.4),
+        worldTime,
+        i + prog * 3,
+        i % 2 === 0 ? sec : prim,
+        noWhite
+      );
+    }
   } else if (fx.kind === 'shield_appear' || fx.kind === 'shield_break') {
     const isBreak = fx.kind === 'shield_break';
     const rad = isBreak ? r * (0.7 + prog * 0.8) : r * Math.min(1, 0.25 + prog * 0.9);

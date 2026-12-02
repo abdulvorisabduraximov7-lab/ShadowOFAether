@@ -2,7 +2,7 @@
   "entities": {
     "UserProgress": {
       "title": "UserProgress",
-      "description": "Persistent player progression for Shadow of Aether including diamonds, owned/equipped swords, cleared worlds, and collected relics.",
+      "description": "Persistent player progression for Shadow of Aether including diamonds, swords, worlds, relics, Sanctuary rooms/armors/decorations, Achievements, and non-demoting Rank.",
       "type": "object",
       "properties": {
         "uid": {
@@ -11,10 +11,19 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "description": "Firebase Auth UID of the player."
         },
+        "playerNumericId": {
+          "type": "integer",
+          "description": "Sequential unique 13-digit formatted player ID (1 => 000 000 000 0001 reserved for Owner, 2+ sequential for each new player)."
+        },
         "displayName": {
           "type": "string",
           "maxLength": 80,
-          "description": "Player display name shown in header."
+          "description": "Player Google display name."
+        },
+        "nickname": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Custom player nickname (max 20 characters) shown in Profile and Leaderboard."
         },
         "email": {
           "type": "string",
@@ -24,11 +33,15 @@
         },
         "diamonds": {
           "type": "integer",
-          "description": "Total diamond currency owned by the player."
+          "description": "Current diamond currency balance owned by the player."
+        },
+        "lifetimeDiamonds": {
+          "type": "integer",
+          "description": "Cumulative diamonds earned across the account lifetime (used for non-demoting ranks & achievements)."
         },
         "ownedSwords": {
           "type": "array",
-          "description": "Unique sword IDs unlocked via Gacha or Owner gifts (max 120)."
+          "description": "Unique sword IDs unlocked via Gacha, Achievements, or Owner gifts (max 120)."
         },
         "equippedSwordId": {
           "type": "string",
@@ -59,6 +72,57 @@
           "type": "array",
           "description": "Unique boss kinds defeated by the player across Phase 1 & Phase 2 (max 32)."
         },
+        "highestRankId": {
+          "type": "string",
+          "enum": ["starter", "novice", "common", "advanced", "hero", "legendary", "divine", "demon", "owner"],
+          "description": "Highest permanently unlocked Player Rank (never demotes; Owner requires Creator email or explicit Owner grant)."
+        },
+        "grantedOwnerRank": {
+          "type": "boolean",
+          "description": "True only when the verified Creator explicitly grants the Owner rank to this player."
+        },
+        "demonVitalityUnlocked": {
+          "type": "boolean",
+          "description": "True when a Demon-rank player has paid 2,000 diamonds to permanently raise Max HP and Max MP by +100."
+        },
+        "rankScore": {
+          "type": "integer",
+          "description": "Calculated global rank score reflecting player mastery."
+        },
+        "equippedArmorId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Legacy compatibility field for Sanctuary defense bonus."
+        },
+        "ownedArmors": {
+          "type": "array",
+          "description": "Legacy compatibility field (max 20)."
+        },
+        "sanctuaryRooms": {
+          "type": "object",
+          "description": "Upgrade levels (0-5) for the 6 Player Sanctuary wings."
+        },
+        "sanctuaryDecorations": {
+          "type": "array",
+          "description": "Unlocked Sanctuary decoration IDs (max 32)."
+        },
+        "unlockedAchievements": {
+          "type": "array",
+          "description": "Achievement IDs whose criteria have been completed (max 96)."
+        },
+        "claimedAchievements": {
+          "type": "array",
+          "description": "Achievement IDs whose rewards have been claimed (max 96)."
+        },
+        "equippedTitle": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Selected title unlocked from Achievements or Owner status."
+        },
+        "bestComboStreak": {
+          "type": "integer",
+          "description": "Highest continuous hit streak achieved in combat."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -80,6 +144,76 @@
         "relicsFound",
         "highScore",
         "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Zero-PII public global leaderboard entry displaying player ID, nickname, rank emblem, rank score, and title.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Player Firebase Auth UID."
+        },
+        "playerNumericId": {
+          "type": "integer",
+          "description": "Sequential formatted Player ID (1 => 000 000 000 0001)."
+        },
+        "nickname": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Public player nickname (1-20 characters)."
+        },
+        "rankId": {
+          "type": "string",
+          "enum": ["starter", "novice", "common", "advanced", "hero", "legendary", "divine", "demon", "owner"],
+          "description": "Player Rank ID (Owner strictly locked to Creator email)."
+        },
+        "rankScore": {
+          "type": "integer",
+          "description": "Player global rank score."
+        },
+        "equippedTitle": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional unlocked title key or label."
+        },
+        "highestSwordRarity": {
+          "type": "string",
+          "enum": ["none", "common", "uncommon", "rare", "epic", "legendary", "mythic", "immortal", "divine", "demon"],
+          "description": "Highest sword rarity owned."
+        },
+        "sanctuaryLevel": {
+          "type": "integer",
+          "description": "Combined Sanctuary room upgrade level."
+        },
+        "achievementsCount": {
+          "type": "integer",
+          "description": "Count of unlocked achievements (max 96)."
+        },
+        "isOwnerBadge": {
+          "type": "boolean",
+          "description": "True only for the verified Creator account."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "nickname",
+        "rankId",
+        "rankScore",
+        "equippedTitle",
+        "highestSwordRarity",
+        "sanctuaryLevel",
+        "achievementsCount",
+        "isOwnerBadge",
         "updatedAt"
       ]
     },
@@ -171,14 +305,85 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PlayerCounter": {
+      "title": "PlayerCounter",
+      "description": "Atomic sequential player ID counter starting at 2 for regular players (1 is permanently reserved for the Owner).",
+      "type": "object",
+      "properties": {
+        "nextId": {
+          "type": "integer",
+          "description": "Next sequential player numeric ID to assign."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest ID allocation."
+        }
+      },
+      "required": ["nextId", "updatedAt"]
+    },
+    "NicknameClaim": {
+      "title": "NicknameClaim",
+      "description": "Atomic unique reservation binding a canonical lowercase nickname key to a single player UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID holding this nickname."
+        },
+        "nickKey": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^nk_[a-zA-Z0-9_\\-]+$",
+          "description": "Canonical base64url key of the lowercase nickname."
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Display nickname string reserved by the player."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the nickname was first claimed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest capitalization update."
+        }
+      },
+      "required": ["uid", "nickKey", "nickname", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
+    "/meta/{docId}": {
+      "schema": {
+        "$ref": "#/entities/PlayerCounter"
+      },
+      "description": "System metadata counter for sequential Player IDs (playerCounter)."
+    },
+    "/nicknames/{nickKey}": {
+      "schema": {
+        "$ref": "#/entities/NicknameClaim"
+      },
+      "description": "First-come, first-served unique nickname lock registry preventing duplicate nicknames across players."
+    },
     "/users/{userId}": {
       "schema": {
         "$ref": "#/entities/UserProgress"
       },
-      "description": "Per-user game save storing diamonds, 76-sword armory unlocks, Phase 1 & Phase 2 cleared realms, relics, and Phase 2 Hell unlock status."
+      "description": "Per-user private game save storing diamonds, swords, Sanctuary rooms/decorations, Achievements, Rank, Player ID, and nickname."
+    },
+    "/leaderboard/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Public zero-PII global ranking board displaying nicknames, Player IDs, ranks, and rank scores."
     },
     "/owner_gifts/{giftId}": {
       "schema": {

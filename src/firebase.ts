@@ -19,14 +19,18 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocFromServer,
   getDocs,
   getFirestore,
   initializeFirestore,
+  limit,
   onSnapshot,
+  orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   setLogLevel,
@@ -36,6 +40,18 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import {
+  RANK_ORDER,
+  buildUniqueFallbackNickname,
+  normalizeNicknameKey,
+  sanitizeNickname,
+  type PlayerRankId,
+} from './game/ranks';
+import {
+  DEFAULT_SANCTUARY_ROOMS,
+  sanitizeSanctuaryRooms,
+  type SanctuaryRoomLevels,
+} from './game/sanctuary';
 
 const app = initializeApp(firebaseConfig);
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
@@ -136,6 +152,27 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export class NicknameTakenError extends Error {
+  readonly code = 'NICKNAME_TAKEN';
+  readonly nickname: string;
+
+  constructor(nickname: string) {
+    super(`Nickname "${nickname}" is already taken.`);
+    this.name = 'NicknameTakenError';
+    this.nickname = nickname;
+  }
+}
+
+export function isNicknameTakenError(err: unknown): boolean {
+  return (
+    err instanceof NicknameTakenError ||
+    (err !== null &&
+      typeof err === 'object' &&
+      'code' in err &&
+      (err as { code?: unknown }).code === 'NICKNAME_TAKEN')
+  );
+}
+
 async function testConnection() {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
@@ -150,11 +187,23 @@ async function testConnection() {
 }
 void testConnection();
 
+export function formatPlayerId(id: number | undefined | null): string {
+  if (typeof id !== 'number' || !Number.isFinite(id) || id < 1) {
+    return '000 000 000 ----';
+  }
+  const clamped = Math.max(1, Math.min(999999999, Math.floor(id)));
+  const padded = String(clamped).padStart(13, '0');
+  return `${padded.slice(0, 3)} ${padded.slice(3, 6)} ${padded.slice(6, 9)} ${padded.slice(9, 13)}`;
+}
+
 export interface UserProgressData {
   uid: string;
+  playerNumericId?: number;
   displayName: string;
+  nickname: string;
   email: string;
   diamonds: number;
+  lifetimeDiamonds: number;
   ownedSwords: string[];
   equippedSwordId: string;
   levelsCleared: number[];
@@ -163,6 +212,32 @@ export interface UserProgressData {
   phase2Unlocked?: boolean;
   slainEnemies?: string[];
   defeatedBosses?: string[];
+  highestRankId?: PlayerRankId;
+  grantedOwnerRank?: boolean;
+  demonVitalityUnlocked?: boolean;
+  rankScore?: number;
+  equippedArmorId?: string;
+  ownedArmors?: string[];
+  sanctuaryRooms?: SanctuaryRoomLevels;
+  sanctuaryDecorations?: string[];
+  unlockedAchievements?: string[];
+  claimedAchievements?: string[];
+  equippedTitle?: string;
+  bestComboStreak?: number;
+}
+
+export interface LeaderboardEntry {
+  uid: string;
+  playerNumericId?: number;
+  nickname: string;
+  rankId: PlayerRankId;
+  rankScore: number;
+  equippedTitle: string;
+  highestSwordRarity: string;
+  sanctuaryLevel: number;
+  achievementsCount: number;
+  isOwnerBadge: boolean;
+  updatedAtMs: number;
 }
 
 export interface OwnerGiftRecord {
@@ -217,15 +292,56 @@ export function sanitizeProgress(
     typeof raw.email === 'string' && raw.email.trim()
       ? raw.email.trim().toLowerCase()
       : (fallbackEmail || '').trim().toLowerCase();
+  const isAccOwner = rawEmail === OWNER_EMAIL;
 
-  return {
+  const diamonds = Math.max(0, Math.min(9999999, Math.floor(Number(raw.diamonds) || 0)));
+  const lifetimeDiamonds = Math.max(
+    diamonds,
+    Math.min(99999999, Math.floor(Number(raw.lifetimeDiamonds) || 0))
+  );
+
+  const ownedArmorsRaw = uniqueStrings(raw.ownedArmors, 20, 64);
+  const ownedArmors = ownedArmorsRaw.includes('aether_cloak')
+    ? ownedArmorsRaw
+    : ['aether_cloak', ...ownedArmorsRaw].slice(0, 20);
+  const rawArmor = typeof raw.equippedArmorId === 'string' ? raw.equippedArmorId.slice(0, 64) : '';
+  const equippedArmorId = rawArmor && ownedArmors.includes(rawArmor) ? rawArmor : 'aether_cloak';
+
+  const grantedOwnerRank = Boolean(raw.grantedOwnerRank);
+  const hasOwnerPriv = isAccOwner || grantedOwnerRank;
+  const rawRank = typeof raw.highestRankId === 'string' ? raw.highestRankId : 'starter';
+  const validRank: PlayerRankId = hasOwnerPriv
+    ? 'owner'
+    : RANK_ORDER.includes(rawRank as PlayerRankId) && rawRank !== 'owner'
+    ? (rawRank as PlayerRankId)
+    : 'starter';
+
+  const cleanDisplayName = (typeof raw.displayName === 'string' && raw.displayName.trim()
+    ? raw.displayName.trim()
+    : fallbackName || 'Aether Knight'
+  ).slice(0, 80);
+
+  const nickname = sanitizeNickname(
+    typeof raw.nickname === 'string' ? raw.nickname : '',
+    cleanDisplayName
+  );
+
+  const rawNumericId =
+    typeof raw.playerNumericId === 'number' &&
+    Number.isInteger(raw.playerNumericId) &&
+    raw.playerNumericId >= (isAccOwner ? 1 : 2) &&
+    raw.playerNumericId <= 999999999
+      ? raw.playerNumericId
+      : undefined;
+  const playerNumericId = isAccOwner ? 1 : rawNumericId;
+
+  const result: UserProgressData = {
     uid: uid.slice(0, 128),
-    displayName: (typeof raw.displayName === 'string' && raw.displayName.trim()
-      ? raw.displayName.trim()
-      : fallbackName || 'Aether Knight'
-    ).slice(0, 80),
+    displayName: cleanDisplayName,
+    nickname,
     email: rawEmail.slice(0, 160),
-    diamonds: Math.max(0, Math.min(9999999, Math.floor(Number(raw.diamonds) || 0))),
+    diamonds,
+    lifetimeDiamonds,
     ownedSwords,
     equippedSwordId,
     levelsCleared: uniqueInts(raw.levelsCleared, 32),
@@ -234,7 +350,26 @@ export function sanitizeProgress(
     phase2Unlocked: Boolean(raw.phase2Unlocked),
     slainEnemies: uniqueStrings(raw.slainEnemies, 80, 48),
     defeatedBosses: uniqueStrings(raw.defeatedBosses, 32, 48),
+    highestRankId: validRank,
+    grantedOwnerRank,
+    demonVitalityUnlocked: Boolean(raw.demonVitalityUnlocked) && (validRank === 'demon' || validRank === 'owner'),
+    rankScore: Math.max(
+      0,
+      Math.min(99999999, Math.floor(Number(raw.rankScore) || 0))
+    ),
+    equippedArmorId,
+    ownedArmors,
+    sanctuaryRooms: sanitizeSanctuaryRooms(raw.sanctuaryRooms ?? DEFAULT_SANCTUARY_ROOMS),
+    sanctuaryDecorations: uniqueStrings(raw.sanctuaryDecorations, 32, 64),
+    unlockedAchievements: uniqueStrings(raw.unlockedAchievements, 96, 64),
+    claimedAchievements: uniqueStrings(raw.claimedAchievements, 96, 64),
+    equippedTitle: typeof raw.equippedTitle === 'string' ? raw.equippedTitle.slice(0, 64) : '',
+    bestComboStreak: Math.max(0, Math.min(9999, Math.floor(Number(raw.bestComboStreak) || 0))),
   };
+  if (typeof playerNumericId === 'number') {
+    result.playerNumericId = playerNumericId;
+  }
+  return result;
 }
 
 export function subscribeAuth(cb: (user: User | null) => void): () => void {
@@ -397,6 +532,158 @@ function isTransientOfflineError(error: unknown): boolean {
   );
 }
 
+const saveQueueByUid = new Map<string, Promise<void>>();
+
+async function allocateSequentialPlayerId(user: User): Promise<number | undefined> {
+  if (isOwnerAccount(user)) return 1;
+  if (!user.emailVerified) return undefined;
+  const counterRef = doc(db, 'meta', 'playerCounter');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const assigned = await runTransaction(db, async (tx) => {
+        const counterSnap = await tx.get(counterRef);
+        if (!counterSnap.exists()) {
+          tx.set(counterRef, {
+            nextId: 3,
+            updatedAt: serverTimestamp(),
+          });
+          return 2;
+        }
+        const rawNext = Number(counterSnap.data()?.nextId);
+        if (!Number.isInteger(rawNext) || rawNext < 2) {
+          tx.update(counterRef, {
+            nextId: 3,
+            updatedAt: serverTimestamp(),
+          });
+          return 2;
+        }
+        const safeNext = Math.min(999999998, rawNext);
+        tx.update(counterRef, {
+          nextId: safeNext + 1,
+          updatedAt: serverTimestamp(),
+        });
+        return safeNext;
+      });
+      return assigned;
+    } catch (err) {
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 280 * (attempt + 1)));
+        continue;
+      }
+      if (!isTransientOfflineError(err)) {
+        console.warn('Sequential Player ID allocation deferred:', err);
+      }
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+async function readDocServerFirst(ref: ReturnType<typeof doc>) {
+  try {
+    return await getDocFromServer(ref);
+  } catch (serverReadErr) {
+    if (isTransientOfflineError(serverReadErr)) {
+      return await getDoc(ref);
+    }
+    throw serverReadErr;
+  }
+}
+
+async function findAvailableNicknameCandidate(
+  baseNick: string,
+  uid: string,
+  numericIdHint?: number,
+  fallbackName = 'Aether Knight'
+): Promise<{ nickname: string; nickKey: string }> {
+  const candidates: string[] = [];
+  const pushUnique = (nick: string) => {
+    const clean = sanitizeNickname(nick, fallbackName);
+    if (!candidates.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      candidates.push(clean);
+    }
+  };
+
+  pushUnique(baseNick);
+  if (typeof numericIdHint === 'number' && numericIdHint >= 2) {
+    pushUnique(buildUniqueFallbackNickname(baseNick, numericIdHint));
+  }
+  for (let i = 2; i <= 15; i++) {
+    pushUnique(buildUniqueFallbackNickname(baseNick, i));
+  }
+  pushUnique(buildUniqueFallbackNickname(baseNick, uid.slice(-4).toUpperCase()));
+  pushUnique(buildUniqueFallbackNickname('Knight', String(Date.now()).slice(-5)));
+
+  for (const cand of candidates) {
+    const nickKey = normalizeNicknameKey(cand, fallbackName);
+    const snap = await readDocServerFirst(doc(db, 'nicknames', nickKey));
+    if (!snap.exists() || (snap.data() as { uid?: unknown })?.uid === uid) {
+      return { nickname: cand, nickKey };
+    }
+  }
+
+  const finalFallback = buildUniqueFallbackNickname('Player', Math.random().toString(36).slice(2, 6).toUpperCase());
+  return {
+    nickname: finalFallback,
+    nickKey: normalizeNicknameKey(finalFallback, fallbackName),
+  };
+}
+
+function buildUserUpdatePayload(
+  clean: UserProgressData,
+  existingDoc: Record<string, unknown>,
+  ownerAcc: boolean,
+  isFromCache: boolean
+): Record<string, unknown> {
+  const updatePayload: Record<string, unknown> = {
+    displayName: clean.displayName,
+    nickname: clean.nickname,
+    email: clean.email,
+    diamonds: clean.diamonds,
+    lifetimeDiamonds: clean.lifetimeDiamonds,
+    ownedSwords: clean.ownedSwords,
+    equippedSwordId: clean.equippedSwordId,
+    levelsCleared: clean.levelsCleared,
+    relicsFound: clean.relicsFound,
+    highScore: clean.highScore,
+    phase2Unlocked: Boolean(clean.phase2Unlocked),
+    slainEnemies: clean.slainEnemies ?? [],
+    defeatedBosses: clean.defeatedBosses ?? [],
+    highestRankId: clean.highestRankId ?? 'starter',
+    demonVitalityUnlocked: Boolean(clean.demonVitalityUnlocked),
+    rankScore: clean.rankScore ?? 0,
+    equippedArmorId: clean.equippedArmorId ?? 'aether_cloak',
+    ownedArmors: clean.ownedArmors ?? ['aether_cloak'],
+    sanctuaryRooms: clean.sanctuaryRooms ?? { ...DEFAULT_SANCTUARY_ROOMS },
+    sanctuaryDecorations: clean.sanctuaryDecorations ?? [],
+    unlockedAchievements: clean.unlockedAchievements ?? [],
+    claimedAchievements: clean.claimedAchievements ?? [],
+    equippedTitle: clean.equippedTitle ?? '',
+    bestComboStreak: clean.bestComboStreak ?? 0,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (typeof clean.playerNumericId === 'number' && existingDoc.playerNumericId !== clean.playerNumericId) {
+    updatePayload.playerNumericId = clean.playerNumericId;
+  }
+  if (ownerAcc && existingDoc.grantedOwnerRank !== true) {
+    updatePayload.grantedOwnerRank = true;
+  } else if (!ownerAcc && 'grantedOwnerRank' in existingDoc && typeof existingDoc.grantedOwnerRank !== 'boolean') {
+    updatePayload.grantedOwnerRank = deleteField();
+  }
+  const hasValidCreatedAt =
+    Boolean(existingDoc.createdAt) &&
+    typeof (existingDoc.createdAt as { toMillis?: unknown }).toMillis === 'function';
+  if (existingDoc.uid !== clean.uid) {
+    updatePayload.uid = clean.uid;
+  }
+  if (!hasValidCreatedAt) {
+    updatePayload.createdAt = serverTimestamp();
+  }
+
+  return updatePayload;
+}
+
 export async function loadOrInitUserProgress(user: User): Promise<{
   progress: UserProgressData;
   exists: boolean;
@@ -405,32 +692,140 @@ export async function loadOrInitUserProgress(user: User): Promise<{
   const ref = doc(db, 'users', user.uid);
   const fallbackName = user.displayName || 'Aether Knight';
   const fallbackEmail = (user.email || '').trim().toLowerCase();
+  const ownerAcc = isOwnerAccount(user);
 
   let lastError: unknown = null;
+  let lastOp: OperationType = OperationType.GET;
+
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      const snap = await getDoc(ref);
+      lastOp = OperationType.GET;
+      const snap = await readDocServerFirst(ref);
+
       if (snap.exists()) {
-        const data = snap.data() as Partial<UserProgressData>;
-        const clean = sanitizeProgress(data, user.uid, fallbackName, fallbackEmail);
-        // Sync email if missing on legacy user doc so Owner Panel can find the player
-        if (!data.email && fallbackEmail) {
-          await updateDoc(ref, {
-            email: fallbackEmail.slice(0, 160),
-            updatedAt: serverTimestamp(),
+        const rawDoc = snap.data() as Record<string, unknown>;
+        const data = rawDoc as Partial<UserProgressData>;
+        const serverGrantedOwner = ownerAcc || rawDoc.grantedOwnerRank === true;
+        const clean = sanitizeProgress(
+          {
+            ...data,
+            grantedOwnerRank: serverGrantedOwner,
+          },
+          user.uid,
+          fallbackName,
+          fallbackEmail
+        );
+
+        let needsPatch = false;
+        if (!data.email && fallbackEmail) needsPatch = true;
+        if (typeof rawDoc.nickname !== 'string' || !rawDoc.nickname.trim()) needsPatch = true;
+        const hasValidCreatedAt =
+          Boolean(rawDoc.createdAt) &&
+          typeof (rawDoc.createdAt as { toMillis?: unknown }).toMillis === 'function';
+        if (rawDoc.uid !== user.uid) needsPatch = true;
+        if (!hasValidCreatedAt) needsPatch = true;
+        if (ownerAcc && rawDoc.grantedOwnerRank !== true) {
+          needsPatch = true;
+        } else if (!ownerAcc && 'grantedOwnerRank' in rawDoc && typeof rawDoc.grantedOwnerRank !== 'boolean') {
+          needsPatch = true;
+        }
+
+        const existingNumericId =
+          typeof rawDoc.playerNumericId === 'number' &&
+          Number.isInteger(rawDoc.playerNumericId) &&
+          rawDoc.playerNumericId >= (ownerAcc ? 1 : 2)
+            ? rawDoc.playerNumericId
+            : undefined;
+        let resolvedNumericId = ownerAcc ? 1 : existingNumericId;
+        if (typeof resolvedNumericId !== 'number') {
+          resolvedNumericId = await allocateSequentialPlayerId(user);
+        }
+        if (typeof resolvedNumericId === 'number') {
+          clean.playerNumericId = resolvedNumericId;
+          if (rawDoc.playerNumericId !== resolvedNumericId) {
+            needsPatch = true;
+          }
+        }
+
+        // Verify / claim unique nickname reservation for this existing account
+        const currentNickKey = normalizeNicknameKey(clean.nickname, fallbackName);
+        const currentNickSnap = await readDocServerFirst(doc(db, 'nicknames', currentNickKey));
+        const nickAlreadyOwned =
+          currentNickSnap.exists() &&
+          (currentNickSnap.data() as { uid?: unknown })?.uid === user.uid;
+
+        if (nickAlreadyOwned) {
+          if (needsPatch) {
+            lastOp = OperationType.UPDATE;
+            const updatePayload = buildUserUpdatePayload(
+              clean,
+              rawDoc,
+              ownerAcc,
+              snap.metadata.fromCache
+            );
+            await updateDoc(ref, updatePayload);
+          }
+        } else {
+          const candidate = !currentNickSnap.exists()
+            ? { nickname: clean.nickname, nickKey: currentNickKey }
+            : await findAvailableNicknameCandidate(clean.nickname, user.uid, resolvedNumericId, fallbackName);
+          clean.nickname = candidate.nickname;
+
+          lastOp = OperationType.UPDATE;
+          await runTransaction(db, async (tx) => {
+            const freshUserSnap = await tx.get(ref);
+            const targetNickRef = doc(db, 'nicknames', candidate.nickKey);
+            const targetNickSnap = await tx.get(targetNickRef);
+            if (targetNickSnap.exists() && (targetNickSnap.data() as { uid?: unknown })?.uid !== user.uid) {
+              throw new NicknameTakenError(candidate.nickname);
+            }
+            const freshRaw = (freshUserSnap.exists() ? freshUserSnap.data() : rawDoc) as Record<string, unknown>;
+            const updatePayload = buildUserUpdatePayload(
+              clean,
+              freshRaw,
+              ownerAcc,
+              snap.metadata.fromCache
+            );
+            tx.update(ref, updatePayload);
+            if (targetNickSnap.exists()) {
+              tx.update(targetNickRef, {
+                nickname: clean.nickname,
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              tx.set(targetNickRef, {
+                uid: user.uid,
+                nickKey: candidate.nickKey,
+                nickname: clean.nickname,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
           });
         }
+
         return {
           progress: clean,
           exists: true,
         };
       }
+
+      const assignedId = await allocateSequentialPlayerId(user);
+      const candidate = await findAvailableNicknameCandidate(
+        sanitizeNickname('', fallbackName),
+        user.uid,
+        assignedId,
+        fallbackName
+      );
       const initial = sanitizeProgress(
         {
           uid: user.uid,
+          ...(typeof assignedId === 'number' ? { playerNumericId: assignedId } : {}),
           displayName: fallbackName,
+          nickname: candidate.nickname,
           email: fallbackEmail,
           diamonds: 0,
+          lifetimeDiamonds: 0,
           ownedSwords: [],
           equippedSwordId: '',
           levelsCleared: [],
@@ -439,78 +834,503 @@ export async function loadOrInitUserProgress(user: User): Promise<{
           phase2Unlocked: false,
           slainEnemies: [],
           defeatedBosses: [],
+          highestRankId: ownerAcc ? 'owner' : 'starter',
+          grantedOwnerRank: ownerAcc,
+          demonVitalityUnlocked: ownerAcc,
+          rankScore: ownerAcc ? 50000 : 0,
+          equippedArmorId: 'aether_cloak',
+          ownedArmors: ['aether_cloak'],
+          sanctuaryRooms: { ...DEFAULT_SANCTUARY_ROOMS },
+          sanctuaryDecorations: [],
+          unlockedAchievements: [],
+          claimedAchievements: [],
+          equippedTitle: ownerAcc ? 'owner_creator' : '',
+          bestComboStreak: 0,
         },
         user.uid,
         fallbackName,
         fallbackEmail
       );
-      await setDoc(ref, {
-        ...initial,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      lastOp = OperationType.CREATE;
+      await runTransaction(db, async (tx) => {
+        const freshUserSnap = await tx.get(ref);
+        if (freshUserSnap.exists()) {
+          throw new Error('USER_DOC_CREATED_CONCURRENTLY');
+        }
+        const nickRef = doc(db, 'nicknames', candidate.nickKey);
+        const nickSnap = await tx.get(nickRef);
+        if (nickSnap.exists() && (nickSnap.data() as { uid?: unknown })?.uid !== user.uid) {
+          throw new NicknameTakenError(candidate.nickname);
+        }
+        tx.set(ref, {
+          ...initial,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        if (nickSnap.exists()) {
+          tx.update(nickRef, {
+            nickname: initial.nickname,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.set(nickRef, {
+            uid: user.uid,
+            nickKey: candidate.nickKey,
+            nickname: initial.nickname,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
       });
       return { progress: initial, exists: true };
     } catch (error) {
       lastError = error;
-      if (attempt < 3 && isTransientOfflineError(error)) {
-        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+      if (
+        attempt < 3 &&
+        (isTransientOfflineError(error) ||
+          isNicknameTakenError(error) ||
+          (error instanceof Error && error.message === 'USER_DOC_CREATED_CONCURRENTLY'))
+      ) {
+        await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
         continue;
       }
       break;
     }
   }
-  handleFirestoreError(lastError, OperationType.GET, path);
+  handleFirestoreError(lastError, lastOp, path);
 }
 
 export async function saveUserProgress(
   user: User,
   data: Partial<UserProgressData>
 ): Promise<void> {
-  const path = `users/${user.uid}`;
-  const ref = doc(db, 'users', user.uid);
-  const clean = sanitizeProgress(
-    data,
-    user.uid,
-    user.displayName || 'Aether Knight',
-    user.email || ''
-  );
-  let lastError: unknown = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const snap = await getDoc(ref);
-      if (!snap.exists()) {
-        await setDoc(ref, {
-          ...clean,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await updateDoc(ref, {
-          displayName: clean.displayName,
-          email: clean.email,
-          diamonds: clean.diamonds,
-          ownedSwords: clean.ownedSwords,
-          equippedSwordId: clean.equippedSwordId,
-          levelsCleared: clean.levelsCleared,
-          relicsFound: clean.relicsFound,
-          highScore: clean.highScore,
-          phase2Unlocked: Boolean(clean.phase2Unlocked),
-          slainEnemies: clean.slainEnemies ?? [],
-          defeatedBosses: clean.defeatedBosses ?? [],
-          updatedAt: serverTimestamp(),
-        });
+  const previous = saveQueueByUid.get(user.uid) ?? Promise.resolve();
+  const nextWrite = previous.catch(() => undefined).then(async () => {
+    const path = `users/${user.uid}`;
+    const ref = doc(db, 'users', user.uid);
+    const ownerAcc = isOwnerAccount(user);
+    let lastError: unknown = null;
+    let lastOp: OperationType = OperationType.WRITE;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        lastOp = OperationType.GET;
+        const snap = await readDocServerFirst(ref);
+        if (!snap.exists()) {
+          const assignedId = await allocateSequentialPlayerId(user);
+          const candidate = await findAvailableNicknameCandidate(
+            sanitizeNickname(data.nickname || '', user.displayName || 'Aether Knight'),
+            user.uid,
+            assignedId,
+            user.displayName || 'Aether Knight'
+          );
+          const clean = sanitizeProgress(
+            {
+              ...data,
+              nickname: candidate.nickname,
+              ...(typeof assignedId === 'number' ? { playerNumericId: assignedId } : {}),
+              grantedOwnerRank: ownerAcc,
+            },
+            user.uid,
+            user.displayName || 'Aether Knight',
+            user.email || ''
+          );
+          lastOp = OperationType.CREATE;
+          await runTransaction(db, async (tx) => {
+            const nickRef = doc(db, 'nicknames', candidate.nickKey);
+            const nickSnap = await tx.get(nickRef);
+            if (nickSnap.exists() && (nickSnap.data() as { uid?: unknown })?.uid !== user.uid) {
+              throw new NicknameTakenError(candidate.nickname);
+            }
+            tx.set(ref, {
+              ...clean,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            if (!nickSnap.exists()) {
+              tx.set(nickRef, {
+                uid: user.uid,
+                nickKey: candidate.nickKey,
+                nickname: clean.nickname,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          });
+        } else {
+          const existingDoc = snap.data() as Record<string, unknown>;
+          const serverGrantedOwner = ownerAcc || existingDoc.grantedOwnerRank === true;
+          const existingNumericId =
+            typeof existingDoc.playerNumericId === 'number' &&
+            Number.isInteger(existingDoc.playerNumericId) &&
+            existingDoc.playerNumericId >= (ownerAcc ? 1 : 2)
+              ? existingDoc.playerNumericId
+              : undefined;
+          const resolvedNumericId =
+            ownerAcc
+              ? 1
+              : existingNumericId ??
+                (typeof data.playerNumericId === 'number' &&
+                Number.isInteger(data.playerNumericId) &&
+                data.playerNumericId >= 2
+                  ? data.playerNumericId
+                  : await allocateSequentialPlayerId(user));
+          const serverNickname =
+            typeof existingDoc.nickname === 'string' && existingDoc.nickname.trim()
+              ? sanitizeNickname(existingDoc.nickname, user.displayName || 'Aether Knight')
+              : data.nickname;
+          const clean = sanitizeProgress(
+            {
+              ...data,
+              ...(serverNickname ? { nickname: serverNickname } : {}),
+              ...(typeof resolvedNumericId === 'number' ? { playerNumericId: resolvedNumericId } : {}),
+              grantedOwnerRank: serverGrantedOwner,
+            },
+            user.uid,
+            user.displayName || 'Aether Knight',
+            user.email || ''
+          );
+
+          const updatePayload = buildUserUpdatePayload(
+            clean,
+            existingDoc,
+            ownerAcc,
+            snap.metadata.fromCache
+          );
+          lastOp = OperationType.UPDATE;
+          await updateDoc(ref, updatePayload);
+        }
+        return;
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2 && (isTransientOfflineError(error) || isNicknameTakenError(error))) {
+          await new Promise((r) => setTimeout(r, 850 * (attempt + 1)));
+          continue;
+        }
+        break;
       }
-      return;
-    } catch (error) {
-      lastError = error;
-      if (attempt < 2 && isTransientOfflineError(error)) {
-        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
-        continue;
-      }
-      break;
     }
+    handleFirestoreError(lastError, lastOp, path);
+  });
+
+  saveQueueByUid.set(user.uid, nextWrite);
+  return nextWrite;
+}
+
+function isExistingUserDocValidForPatch(
+  existingDoc: Record<string, unknown>,
+  uid: string
+): boolean {
+  const hasTimestamp =
+    Boolean(existingDoc.createdAt) &&
+    typeof (existingDoc.createdAt as { toMillis?: unknown }).toMillis === 'function';
+  return (
+    existingDoc.uid === uid &&
+    typeof existingDoc.displayName === 'string' &&
+    typeof existingDoc.diamonds === 'number' &&
+    Number.isInteger(existingDoc.diamonds) &&
+    Array.isArray(existingDoc.ownedSwords) &&
+    typeof existingDoc.equippedSwordId === 'string' &&
+    Array.isArray(existingDoc.levelsCleared) &&
+    Array.isArray(existingDoc.relicsFound) &&
+    typeof existingDoc.highScore === 'number' &&
+    Number.isInteger(existingDoc.highScore) &&
+    hasTimestamp
+  );
+}
+
+export async function saveUserNickname(
+  user: User,
+  rawNickname: string,
+  fallbackData?: Partial<UserProgressData>
+): Promise<string> {
+  if (!user.emailVerified) {
+    throw new Error('Verified account required to claim a nickname.');
   }
-  handleFirestoreError(lastError, OperationType.WRITE, path);
+  const cleanNick = sanitizeNickname(rawNickname, user.displayName || 'Aether Knight');
+  const newNickKey = normalizeNicknameKey(cleanNick, user.displayName || 'Aether Knight');
+  const previous = saveQueueByUid.get(user.uid) ?? Promise.resolve();
+
+  const nextWrite = previous.catch(() => undefined).then(async () => {
+    const path = `users/${user.uid}`;
+    const userRef = doc(db, 'users', user.uid);
+    const newNickRef = doc(db, 'nicknames', newNickKey);
+    const ownerAcc = isOwnerAccount(user);
+    let lastError: unknown = null;
+    let lastOp: OperationType = OperationType.WRITE;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        // Pre-allocate player ID outside nickname transaction if doc might not exist yet
+        const preSnap = await readDocServerFirst(userRef);
+        let preAssignedId: number | undefined = ownerAcc ? 1 : fallbackData?.playerNumericId;
+        if (!preSnap.exists() && typeof preAssignedId !== 'number') {
+          preAssignedId = await allocateSequentialPlayerId(user);
+        }
+
+        const commitNicknameTx = async (forceFullUserPayload: boolean) => {
+          await runTransaction(db, async (tx) => {
+            lastOp = OperationType.GET;
+            const userSnap = await tx.get(userRef);
+            const newNickSnap = await tx.get(newNickRef);
+
+            if (newNickSnap.exists() && (newNickSnap.data() as { uid?: unknown })?.uid !== user.uid) {
+              throw new NicknameTakenError(cleanNick);
+            }
+
+            const existingRawNick =
+              userSnap.exists() && typeof userSnap.data()?.nickname === 'string'
+                ? String(userSnap.data()?.nickname)
+                : '';
+            const oldNickKey =
+              existingRawNick.trim()
+                ? normalizeNicknameKey(existingRawNick, user.displayName || 'Aether Knight')
+                : '';
+            const shouldReleaseOld = Boolean(oldNickKey && oldNickKey !== newNickKey);
+            const oldNickRef = shouldReleaseOld ? doc(db, 'nicknames', oldNickKey) : null;
+            const oldNickSnap = oldNickRef ? await tx.get(oldNickRef) : null;
+
+            if (!userSnap.exists()) {
+              const clean = sanitizeProgress(
+                {
+                  ...(fallbackData ?? {}),
+                  ...(typeof preAssignedId === 'number' ? { playerNumericId: preAssignedId } : {}),
+                  uid: user.uid,
+                  nickname: cleanNick,
+                  grantedOwnerRank: ownerAcc,
+                },
+                user.uid,
+                user.displayName || 'Aether Knight',
+                user.email || ''
+              );
+              lastOp = OperationType.CREATE;
+              tx.set(userRef, {
+                ...clean,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              const existingDoc = userSnap.data() as Record<string, unknown>;
+              lastOp = OperationType.UPDATE;
+              if (!forceFullUserPayload && isExistingUserDocValidForPatch(existingDoc, user.uid)) {
+                tx.update(userRef, {
+                  nickname: cleanNick,
+                  updatedAt: serverTimestamp(),
+                });
+              } else {
+                const serverGrantedOwner = ownerAcc || existingDoc.grantedOwnerRank === true;
+                const existingNumericId =
+                  typeof existingDoc.playerNumericId === 'number' &&
+                  Number.isInteger(existingDoc.playerNumericId) &&
+                  existingDoc.playerNumericId >= (ownerAcc ? 1 : 2)
+                    ? existingDoc.playerNumericId
+                    : undefined;
+                const clean = sanitizeProgress(
+                  {
+                    ...(fallbackData ?? {}),
+                    ...(existingDoc as Partial<UserProgressData>),
+                    nickname: cleanNick,
+                    ...(typeof existingNumericId === 'number' ? { playerNumericId: existingNumericId } : {}),
+                    grantedOwnerRank: serverGrantedOwner,
+                  },
+                  user.uid,
+                  user.displayName || 'Aether Knight',
+                  user.email || ''
+                );
+                const updatePayload = buildUserUpdatePayload(
+                  clean,
+                  existingDoc,
+                  ownerAcc,
+                  userSnap.metadata.fromCache
+                );
+                tx.update(userRef, updatePayload);
+              }
+            }
+
+            if (newNickSnap.exists()) {
+              tx.update(newNickRef, {
+                nickname: cleanNick,
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              tx.set(newNickRef, {
+                uid: user.uid,
+                nickKey: newNickKey,
+                nickname: cleanNick,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+
+            if (
+              oldNickRef &&
+              oldNickSnap &&
+              oldNickSnap.exists() &&
+              (oldNickSnap.data() as { uid?: unknown })?.uid === user.uid
+            ) {
+              tx.delete(oldNickRef);
+            }
+          });
+        };
+
+        try {
+          await commitNicknameTx(false);
+        } catch (firstTxErr) {
+          if (isNicknameTakenError(firstTxErr) || isTransientOfflineError(firstTxErr)) {
+            throw firstTxErr;
+          }
+          await commitNicknameTx(true);
+        }
+        return;
+      } catch (error) {
+        if (isNicknameTakenError(error)) {
+          throw error;
+        }
+        lastError = error;
+        if (attempt < 2 && isTransientOfflineError(error)) {
+          await new Promise((r) => setTimeout(r, 850 * (attempt + 1)));
+          continue;
+        }
+        break;
+      }
+    }
+
+    handleFirestoreError(lastError, lastOp, path);
+  });
+
+  saveQueueByUid.set(user.uid, nextWrite);
+  await nextWrite;
+  return cleanNick;
+}
+
+export async function syncLeaderboardEntry(
+  user: User,
+  entry: Omit<LeaderboardEntry, 'uid' | 'updatedAtMs'>
+): Promise<void> {
+  if (!user.emailVerified) return;
+  const path = `leaderboard/${user.uid}`;
+  const ref = doc(db, 'leaderboard', user.uid);
+  const ownerAcc = isOwnerAccount(user);
+  const hasOwnerRank = ownerAcc || Boolean(entry.isOwnerBadge) || entry.rankId === 'owner';
+  const safeRankId: PlayerRankId = hasOwnerRank
+    ? 'owner'
+    : RANK_ORDER.includes(entry.rankId) && entry.rankId !== 'owner'
+    ? entry.rankId
+    : 'starter';
+
+  const safePlayerNumericId = ownerAcc
+    ? 1
+    : typeof entry.playerNumericId === 'number' &&
+      Number.isInteger(entry.playerNumericId) &&
+      entry.playerNumericId >= 2 &&
+      entry.playerNumericId <= 999999999
+    ? entry.playerNumericId
+    : undefined;
+
+  const payload: Record<string, unknown> = {
+    uid: user.uid.slice(0, 128),
+    nickname: sanitizeNickname(entry.nickname, user.displayName || 'Aether Knight'),
+    rankId: safeRankId,
+    rankScore: Math.max(0, Math.min(99999999, Math.floor(entry.rankScore || 0))),
+    equippedTitle: String(entry.equippedTitle || '').slice(0, 64),
+    highestSwordRarity: String(entry.highestSwordRarity || 'none').slice(0, 24),
+    sanctuaryLevel: Math.max(0, Math.min(50, Math.floor(entry.sanctuaryLevel || 0))),
+    achievementsCount: Math.max(0, Math.min(96, Math.floor(entry.achievementsCount || 0))),
+    isOwnerBadge: hasOwnerRank,
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof safePlayerNumericId === 'number') {
+    payload.playerNumericId = safePlayerNumericId;
+  }
+
+  try {
+    await setDoc(ref, payload, { merge: true });
+  } catch (error) {
+    if (isTransientOfflineError(error)) return;
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function setPlayerOwnerRankGrant(
+  ownerUser: User,
+  target: UserProgressData,
+  granted: boolean
+): Promise<void> {
+  if (!isOwnerAccount(ownerUser)) {
+    throw new Error('Only the verified Creator can grant Owner Rank.');
+  }
+  const path = `users/${target.uid}`;
+  const userRef = doc(db, 'users', target.uid);
+  const lbRef = doc(db, 'leaderboard', target.uid);
+  const fallbackRank: PlayerRankId = 'demon';
+
+  try {
+    await updateDoc(userRef, {
+      grantedOwnerRank: granted,
+      highestRankId: granted ? 'owner' : fallbackRank,
+      updatedAt: serverTimestamp(),
+    });
+    const lbSnap = await getDoc(lbRef);
+    if (lbSnap.exists()) {
+      await updateDoc(lbRef, {
+        rankId: granted ? 'owner' : fallbackRank,
+        rankScore: granted ? Math.max(50000, Math.floor(target.rankScore || 50000)) : Math.min(99999999, Math.max(0, Math.floor(target.rankScore || 0))),
+        isOwnerBadge: granted,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function fetchLeaderboard(maxRows = 150): Promise<LeaderboardEntry[]> {
+  const path = 'leaderboard';
+  try {
+    const q = query(
+      collection(db, 'leaderboard'),
+      orderBy('rankScore', 'desc'),
+      limit(Math.max(10, Math.min(200, maxRows)))
+    );
+    const snap = await getDocs(q);
+    const rows: LeaderboardEntry[] = [];
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      const rawRank = typeof d.rankId === 'string' ? d.rankId : 'starter';
+      const isOwnerEntry = Boolean(d.isOwnerBadge) && rawRank === 'owner';
+      const numericId =
+        typeof d.playerNumericId === 'number' &&
+        Number.isInteger(d.playerNumericId) &&
+        d.playerNumericId >= 1
+          ? d.playerNumericId
+          : undefined;
+      rows.push({
+        uid: String(d.uid || docSnap.id),
+        ...(typeof numericId === 'number' ? { playerNumericId: numericId } : {}),
+        nickname: sanitizeNickname(String(d.nickname || ''), 'Aether Knight'),
+        rankId: RANK_ORDER.includes(rawRank as PlayerRankId)
+          ? (rawRank as PlayerRankId)
+          : 'starter',
+        rankScore: Math.max(0, Math.floor(Number(d.rankScore) || 0)),
+        equippedTitle: String(d.equippedTitle || ''),
+        highestSwordRarity: String(d.highestSwordRarity || 'none'),
+        sanctuaryLevel: Math.max(0, Math.floor(Number(d.sanctuaryLevel) || 0)),
+        achievementsCount: Math.max(0, Math.floor(Number(d.achievementsCount) || 0)),
+        isOwnerBadge: isOwnerEntry,
+        updatedAtMs:
+          d.updatedAt && typeof d.updatedAt.toMillis === 'function'
+            ? d.updatedAt.toMillis()
+            : Date.now(),
+      });
+    });
+    return rows.sort((a, b) => {
+      if (a.isOwnerBadge !== b.isOwnerBadge) return a.isOwnerBadge ? -1 : 1;
+      return b.rankScore - a.rankScore;
+    });
+  } catch (error) {
+    if (isTransientOfflineError(error)) return [];
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
 }
 
 export async function listRegisteredUsersForOwner(): Promise<UserProgressData[]> {
@@ -529,7 +1349,12 @@ export async function listRegisteredUsersForOwner(): Promise<UserProgressData[]>
         )
       );
     });
-    return list.sort((a, b) => a.displayName.localeCompare(b.displayName));
+    return list.sort((a, b) => {
+      const idA = a.playerNumericId ?? Number.MAX_SAFE_INTEGER;
+      const idB = b.playerNumericId ?? Number.MAX_SAFE_INTEGER;
+      if (idA !== idB) return idA - idB;
+      return a.displayName.localeCompare(b.displayName);
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -655,6 +1480,7 @@ export async function acceptOwnerGift(
   gift: OwnerGiftRecord,
   currentProgress: {
     displayName: string;
+    nickname?: string;
     diamonds: number;
     ownedSwords: string[];
     equippedSwordId: string;

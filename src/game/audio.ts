@@ -60,6 +60,13 @@ export type SoundEffect =
   | 'swordEquip'
   | 'gachaSpin'
   | 'gachaReveal'
+  | 'sanctuaryUpgrade'
+  | 'sanctuaryStep'
+  | 'sanctuaryDummyHit'
+  | 'sanctuaryBlessing'
+  | 'sanctuaryDash'
+  | 'achievementUnlock'
+  | 'rankUp'
   | 'ui'
   | 'uiHover'
   | 'uiClose';
@@ -1433,6 +1440,59 @@ class ChiptuneAudio {
         [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((n, idx) => {
           this.playTone(n, 0.38, 'triangle', 0.068, undefined, idx * 0.055, 0.38);
           this.playTone(n * 2, 0.32, 'sine', 0.032, undefined, idx * 0.055 + 0.05, 0.42);
+        });
+        break;
+      case 'sanctuaryUpgrade':
+        // Resonant forge anvil hammer + celestial crystal chime
+        this.playNoise(0.16, 4200, 'bandpass', 0.065, 980, 0, 0.28);
+        this.playTone(110, 0.36, 'sine', 0.11, 55);
+        [392.0, 523.25, 659.25, 783.99, 1046.5].forEach((n, idx) => {
+          this.playTone(n, 0.32, 'triangle', 0.058, undefined, 0.04 + idx * 0.048, 0.36);
+          this.playTone(n * 1.5, 0.26, 'sine', 0.028, undefined, 0.06 + idx * 0.048, 0.4);
+        });
+        break;
+      case 'sanctuaryStep':
+        // Soft carved-stone footstep tap with subtle sanctuary echo
+        this.playNoise(0.028, 760, 'bandpass', 0.016, 320, 0, 0.14);
+        this.playTone(112, 0.032, 'triangle', 0.015, 72, 0, 0.12);
+        break;
+      case 'sanctuaryDummyHit':
+        // Crystalline resonance strike + shimmering cathedral harmonic
+        this.playNoise(0.095, 3400, 'bandpass', 0.06, 980, 0, 0.28);
+        this.playTone(138, 0.12, 'sine', 0.085, 58);
+        this.playTone(659.25, 0.18, 'triangle', 0.055, 987.77, 0.01, 0.34);
+        this.playTone(1318.51, 0.26, 'sine', 0.04, 1567.98, 0.03, 0.42);
+        break;
+      case 'sanctuaryBlessing':
+        // Luminous Aether wellspring harp arpeggio shimmer
+        this.playNoise(0.22, 2600, 'bandpass', 0.038, 5200, 0, 0.38);
+        [440.0, 554.37, 659.25, 880.0, 1108.73, 1318.51, 1760.0].forEach((n, idx) => {
+          this.playTone(n, 0.38, 'sine', 0.046, undefined, idx * 0.045, 0.44);
+          this.playTone(n * 0.5, 0.34, 'triangle', 0.024, undefined, idx * 0.045 + 0.02, 0.34);
+        });
+        break;
+      case 'sanctuaryDash':
+        // Swift astral wind glide through crystal halls
+        this.playNoise(0.16, 3400, 'bandpass', 0.065, 640, 0, 0.3);
+        this.playTone(587.33, 0.12, 'triangle', 0.045, 293.66, 0, 0.26);
+        this.playTone(880.0, 0.14, 'sine', 0.03, 1318.51, 0.02, 0.32);
+        break;
+      case 'achievementUnlock':
+        // Golden triumphant herald chime
+        this.playTone(146.83, 0.42, 'sine', 0.09, 73.42);
+        this.playNoise(0.22, 4600, 'highpass', 0.04, 1400, 0.02, 0.3);
+        [587.33, 739.99, 880.0, 1174.66, 1760.0].forEach((n, idx) => {
+          this.playTone(n, 0.44, 'triangle', 0.064, undefined, idx * 0.055, 0.42);
+          this.playTone(n * 1.5, 0.38, 'sine', 0.032, undefined, idx * 0.055 + 0.035, 0.44);
+        });
+        break;
+      case 'rankUp':
+        // Grand obsidian crown ascension fanfare
+        this.playTone(98.0, 0.72, 'sine', 0.125, 49.0);
+        this.playNoise(0.36, 3800, 'bandpass', 0.055, 860, 0.02, 0.36);
+        [392.0, 493.88, 587.33, 783.99, 987.77, 1174.66, 1567.98].forEach((n, idx) => {
+          this.playTone(n, 0.52, 'triangle', 0.072, undefined, idx * 0.06, 0.44);
+          this.playTone(n * 2, 0.44, 'sine', 0.036, undefined, idx * 0.06 + 0.04, 0.46);
         });
         break;
       case 'ui':
