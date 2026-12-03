@@ -457,49 +457,183 @@ export function renderHero25DBackPass(
   scarfNodes: { x: number; y: number }[],
   glowColor: string,
   accentColor = '#a5f3fc',
-  noWhite = false
+  noWhite = false,
+  race?: 'angel' | 'demon' | 'hybrid' | 'shadow' | null
 ): void {
   // 1. Dual 2.5D Grounded Shadow (contact puddle + oblique direction cast shadow)
-  renderGroundShadow25D(ctx, footX, footY + 0.5, 7.6, 2.0, 0.52);
-  renderGroundShadow25D(ctx, footX + 2.4, footY - 0.4, 5.8, 1.5, 0.26);
+  renderGroundShadow25D(ctx, footX, footY + 0.5, 7.8, 2.1, 0.54);
+  renderGroundShadow25D(ctx, footX + 2.4, footY - 0.4, 6.0, 1.6, 0.28);
 
-  // 2. Flowing 2.5D Sculpted Obsidian Aether / Hellfire Mantle behind Kael
-  const wind = Math.sin(worldTime * 7.5) * 1.4 - vx * 0.032;
+  // 1B. Grounded Race Ritual Seal under Boots (matching reference gothic circles)
+  if (race) {
+    ctx.save();
+    const rot = worldTime * 1.4;
+    const pulse = 1 + Math.sin(worldTime * 4.5) * 0.06;
+    const rx = 12.2 * pulse;
+    const ry = 3.5 * pulse;
+    if (race === 'angel') {
+      ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+      ctx.strokeStyle = '#fde047';
+      ctx.globalAlpha = 0.7;
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.ellipse(footX, footY + 0.3, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#fffbeb';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.ellipse(footX, footY + 0.3, rx * 0.72, ry * 0.72, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        const a = rot + (i * Math.PI) / 2;
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(footX + Math.cos(a) * rx - 0.6, footY + 0.3 + Math.sin(a) * ry - 0.6, 1.2, 1.2);
+      }
+    } else if (race === 'demon') {
+      ctx.strokeStyle = '#e11d48';
+      ctx.globalAlpha = 0.75;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = rot * 0.8 + (i * Math.PI) / 4;
+        const rad = i % 2 === 0 ? 1.05 : 0.74;
+        const px = footX + Math.cos(a) * rx * rad;
+        const py = footY + 0.3 + Math.sin(a) * ry * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.ellipse(footX, footY + 0.3, rx * 0.64, ry * 0.64, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (race === 'hybrid') {
+      ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+      ctx.globalAlpha = 0.76;
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = '#fde047';
+      ctx.beginPath();
+      ctx.ellipse(footX, footY + 0.3, rx, ry, 0, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.stroke();
+      ctx.strokeStyle = '#a855f7';
+      ctx.beginPath();
+      ctx.ellipse(footX, footY + 0.3, rx, ry, 0, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.stroke();
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.ellipse(footX, footY + 0.3, rx * 0.68, ry * 0.68, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (race === 'shadow') {
+      ctx.fillStyle = 'rgba(7, 3, 18, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(footX, footY + 0.3, rx * 1.06, ry * 1.06, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#8b5cf6';
+      ctx.globalAlpha = 0.78;
+      ctx.lineWidth = 1.15;
+      ctx.setLineDash([4, 2.5]);
+      ctx.beginPath();
+      ctx.ellipse(footX, footY + 0.3, rx, ry, 0, rot, rot + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  // 2. Flowing 2.5D Sculpted Race / Aether / Hellfire Mantle behind Kael
+  const wind = Math.sin(worldTime * 7.5) * 1.45 - vx * 0.032;
   const lift = Math.max(-5, Math.min(4, vy * 0.015));
   const shoulderX = footX - facing * 2.2;
   const shoulderY = footY - 12.8;
-  const hemX = shoulderX - facing * 7.8 + wind;
-  const hemY = footY - 2.6 + lift;
+  const hemX = shoulderX - facing * 8.2 + wind;
+  const hemY = footY - 2.4 + lift;
+
+  const cloakTop =
+    race === 'angel'
+      ? '#fffbeb'
+      : race === 'demon'
+      ? '#450a0a'
+      : race === 'hybrid'
+      ? '#581c87'
+      : race === 'shadow'
+      ? '#1e1038'
+      : noWhite
+      ? '#2e0818'
+      : '#1e293b';
+  const cloakMid =
+    race === 'angel'
+      ? '#e2e8f0'
+      : race === 'demon'
+      ? '#1a0409'
+      : race === 'hybrid'
+      ? '#3b0764'
+      : race === 'shadow'
+      ? '#090414'
+      : noWhite
+      ? '#190512'
+      : '#0f172a';
+  const cloakBot =
+    race === 'angel'
+      ? '#f59e0b'
+      : race === 'demon'
+      ? '#be123c'
+      : race === 'hybrid'
+      ? '#d97706'
+      : race === 'shadow'
+      ? '#7c3aed'
+      : noWhite
+      ? '#581c2e'
+      : '#164e63';
+  const cloakEdge =
+    race === 'angel'
+      ? '#fde047'
+      : race === 'demon'
+      ? '#f43f5e'
+      : race === 'hybrid'
+      ? '#e879f9'
+      : race === 'shadow'
+      ? '#a855f7'
+      : glowColor;
 
   ctx.save();
   // Dark depth underside of cloak
-  ctx.fillStyle = noWhite ? '#120309' : '#070b18';
+  ctx.fillStyle = race === 'angel' ? '#94a3b8' : noWhite || race === 'demon' ? '#120309' : race === 'shadow' ? '#04020a' : '#070b18';
   ctx.beginPath();
   ctx.moveTo(shoulderX, shoulderY);
-  ctx.quadraticCurveTo(shoulderX - facing * 5.2 + wind * 0.4, shoulderY + 4, hemX + facing * 1.1, hemY + 0.8);
+  ctx.quadraticCurveTo(shoulderX - facing * 5.4 + wind * 0.4, shoulderY + 4, hemX + facing * 1.1, hemY + 0.9);
   ctx.lineTo(footX - facing * 1.5, footY - 3.5);
   ctx.closePath();
   ctx.fill();
 
-  // Lit cloak front bevel with glowing trim edge matched to phase/sword
+  // Lit cloak front bevel with Race-sculpted tattered or tailored hem
   const cloakGrad = ctx.createLinearGradient(shoulderX, shoulderY, hemX, hemY);
-  cloakGrad.addColorStop(0, noWhite ? '#2e0818' : '#1e293b');
-  cloakGrad.addColorStop(0.55, noWhite ? '#190512' : '#0f172a');
-  cloakGrad.addColorStop(1, noWhite ? '#581c2e' : '#164e63');
+  cloakGrad.addColorStop(0, cloakTop);
+  cloakGrad.addColorStop(0.55, cloakMid);
+  cloakGrad.addColorStop(1, cloakBot);
   ctx.fillStyle = cloakGrad;
   ctx.beginPath();
   ctx.moveTo(shoulderX + facing * 0.6, shoulderY);
-  ctx.quadraticCurveTo(shoulderX - facing * 4.5 + wind * 0.5, shoulderY + 3.2, hemX, hemY);
+  ctx.quadraticCurveTo(shoulderX - facing * 4.8 + wind * 0.5, shoulderY + 3.2, hemX, hemY);
+  if (race === 'shadow' || race === 'demon') {
+    // Tattered jagged assassin / demon mantle spikes
+    const midHemX = (hemX + (footX - facing * 1.2)) * 0.5;
+    const midHemY = (hemY + (footY - 4.0)) * 0.5;
+    ctx.lineTo(midHemX - facing * 2.2, midHemY + 1.6);
+    ctx.lineTo(midHemX + facing * 0.6, midHemY - 0.6);
+  }
   ctx.lineTo(footX - facing * 1.2, footY - 4.2);
   ctx.closePath();
   ctx.fill();
 
-  ctx.strokeStyle = glowColor;
-  ctx.globalAlpha = 0.62;
-  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = cloakEdge;
+  ctx.globalAlpha = 0.78;
+  ctx.lineWidth = 0.95;
   ctx.beginPath();
   ctx.moveTo(shoulderX, shoulderY + 0.5);
-  ctx.quadraticCurveTo(shoulderX - facing * 4.6 + wind * 0.5, shoulderY + 3.2, hemX, hemY);
+  ctx.quadraticCurveTo(shoulderX - facing * 4.8 + wind * 0.5, shoulderY + 3.2, hemX, hemY);
   ctx.stroke();
   ctx.restore();
 
@@ -508,33 +642,63 @@ export function renderHero25DBackPass(
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Dark shadow depth back-ribbon
+    const scarfBack =
+      race === 'angel'
+        ? '#b45309'
+        : race === 'demon'
+        ? '#4c0519'
+        : race === 'hybrid'
+        ? '#4c1d95'
+        : race === 'shadow'
+        ? '#1e1038'
+        : noWhite
+        ? '#2e0514'
+        : '#083344';
+    const scarfTip =
+      race === 'angel'
+        ? '#fef08a'
+        : race === 'demon'
+        ? '#fb923c'
+        : race === 'hybrid'
+        ? '#fde047'
+        : race === 'shadow'
+        ? '#c084fc'
+        : noWhite
+        ? accentColor
+        : '#a5f3fc';
+    const scarfRoot =
+      race === 'angel'
+        ? '#f59e0b'
+        : race === 'demon'
+        ? '#e11d48'
+        : race === 'hybrid'
+        ? '#9333ea'
+        : race === 'shadow'
+        ? '#6d28d9'
+        : noWhite
+        ? '#9f1239'
+        : '#0891b2';
     for (let i = 0; i < scarfNodes.length - 1; i++) {
       const a = scarfNodes[i];
       const b = scarfNodes[i + 1];
       const t = i / (scarfNodes.length - 1);
-      ctx.strokeStyle = noWhite ? '#2e0514' : '#083344';
+      ctx.strokeStyle = scarfBack;
       ctx.lineWidth = Math.max(1.2, 3.0 - t * 1.5);
       ctx.beginPath();
       ctx.moveTo(a.x + 0.7, a.y + 0.8);
       ctx.lineTo(b.x + 0.7, b.y + 0.8);
       ctx.stroke();
     }
-    // Front luminous ribbon matched to equipped sword / phase
     for (let i = 0; i < scarfNodes.length - 1; i++) {
       const a = scarfNodes[i];
       const b = scarfNodes[i + 1];
       const t = i / (scarfNodes.length - 1);
       ctx.strokeStyle =
         i === scarfNodes.length - 2
-          ? noWhite
-            ? accentColor
-            : '#a5f3fc'
+          ? scarfTip
           : i === 0
-          ? noWhite
-            ? '#9f1239'
-            : '#0891b2'
-          : glowColor;
+          ? scarfRoot
+          : cloakEdge;
       ctx.lineWidth = Math.max(0.9, 2.3 - t * 1.15);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
@@ -553,26 +717,48 @@ export function renderHero25DFrontRim(
   squashX: number,
   squashY: number,
   rimColor = '#a5f3fc',
-  noWhite = false
+  noWhite = false,
+  race?: 'angel' | 'demon' | 'hybrid' | 'shadow' | null
 ): void {
-  // Subtle 2.5D specular visor glint + shoulder pauldron light rim
+  // Subtle 2.5D specular visor glint + shoulder pauldron light rim matched to Race
   ctx.save();
   ctx.translate(footX, footY);
   ctx.scale(squashX, squashY);
 
-  // Specular pauldron & brow rim-highlight
-  ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
-  ctx.globalAlpha = noWhite ? 0.34 : 0.42;
-  ctx.fillStyle = rimColor;
+  const pauldronRim =
+    race === 'angel'
+      ? '#fde047'
+      : race === 'demon'
+      ? '#fb923c'
+      : race === 'hybrid'
+      ? '#e879f9'
+      : race === 'shadow'
+      ? '#a855f7'
+      : rimColor;
+
+  ctx.globalCompositeOperation = noWhite || race === 'shadow' ? 'source-over' : 'lighter';
+  ctx.globalAlpha = noWhite ? 0.36 : 0.44;
+  ctx.fillStyle = pauldronRim;
   ctx.beginPath();
   ctx.ellipse(facing * 1.2, -14.8, 3.2, 1.0, facing * 0.15, 0, Math.PI * 2);
   ctx.fill();
 
-  // Glowing 2.5D visor crystal eye flare
-  ctx.globalAlpha = 0.8;
-  ctx.fillStyle = noWhite ? '#fbbf24' : '#e0f2fe';
+  // Glowing 2.5D eye flare (Shadow uses violet spectral gleam inside faceless cowl)
+  ctx.globalAlpha = 0.86;
+  ctx.fillStyle =
+    race === 'angel'
+      ? '#fffbeb'
+      : race === 'demon'
+      ? '#fb923c'
+      : race === 'hybrid'
+      ? '#f0abfc'
+      : race === 'shadow'
+      ? '#c084fc'
+      : noWhite
+      ? '#fbbf24'
+      : '#e0f2fe';
   ctx.beginPath();
-  ctx.arc(facing * 2.5, -13.1, 0.85, 0, Math.PI * 2);
+  ctx.arc(facing * 2.5, -13.1, race === 'shadow' ? 0.72 : 0.85, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
@@ -586,10 +772,92 @@ export function renderShieldDome25D(
   time: number,
   primaryColor: string,
   accentColor: string,
-  noWhite = false
+  noWhite = false,
+  shieldVariant: 'aether' | 'divine' | 'fusion' = 'aether'
 ): void {
   ctx.save();
   ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+
+  if (shieldVariant === 'divine') {
+    const grad = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius);
+    grad.addColorStop(0, 'rgba(254, 249, 195, 0.1)');
+    grad.addColorStop(0.68, 'rgba(251, 191, 36, 0.25)');
+    grad.addColorStop(1, 'rgba(253, 224, 71, 0.62)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.75;
+    ctx.stroke();
+
+    // Baroque Angelic Cross-Star & Winged Filigree inside Divine Shield
+    ctx.strokeStyle = '#fffbeb';
+    ctx.lineWidth = 0.95;
+    ctx.globalAlpha = 0.88;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = time * 1.4 + (i * Math.PI) / 3;
+      const px = cx + Math.cos(a) * radius * 0.9;
+      const py = cy + Math.sin(a) * radius * 0.9;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    for (const s of [-1, 1]) {
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(cx + s * radius * 0.92, cy + 2);
+      ctx.quadraticCurveTo(cx + s * radius * 1.35, cy - 8, cx + s * radius * 1.1, cy - radius * 0.72);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (shieldVariant === 'fusion') {
+    const grad = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius);
+    grad.addColorStop(0, 'rgba(232, 121, 249, 0.1)');
+    grad.addColorStop(0.65, 'rgba(168, 85, 247, 0.26)');
+    grad.addColorStop(1, 'rgba(253, 224, 71, 0.54)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Split Yin-Yang perimeter arcs + Orbiting polarity orbs
+    ctx.lineWidth = 1.85;
+    ctx.strokeStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, time * 1.9, time * 1.9 + Math.PI);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#a855f7';
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, time * 1.9 + Math.PI, time * 1.9 + Math.PI * 2);
+    ctx.stroke();
+
+    for (let i = 0; i < 2; i++) {
+      const a = time * 2.8 + i * Math.PI;
+      ctx.fillStyle = i === 0 ? '#fef08a' : '#c084fc';
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = '#f0abfc';
+    ctx.lineWidth = 0.9;
+    ctx.globalAlpha = 0.76;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, radius, radius * 0.34, time * 0.85, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
 
   if (noWhite) {
     // Angular octagonal barrier fortress in Hell / Demon phase (ZERO closed circular halo rings!)

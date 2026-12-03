@@ -27,6 +27,7 @@ import {
   renderHeroKael25DFrontGauntlet,
 } from '../game/hero25d';
 import type { LanguageCode, TranslationBundle } from '../game/i18n';
+import type { PlayerRaceId } from '../game/races';
 import type { PlayerRankId } from '../game/ranks';
 import {
   BOSS_TROPHIES,
@@ -53,6 +54,7 @@ interface SanctuaryModalProps {
   diamonds: number;
   isOwner: boolean;
   currentRankId: PlayerRankId;
+  selectedRace?: PlayerRaceId | null;
   demonVitalityUnlocked: boolean;
   ownedSwords: string[];
   equippedSwordId: string;
@@ -201,6 +203,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
   diamonds,
   isOwner,
   currentRankId,
+  selectedRace = null,
   demonVitalityUnlocked,
   ownedSwords,
   equippedSwordId,
@@ -408,6 +411,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
     ownedSwords,
     equippedSwordId,
     isOwner,
+    selectedRace,
     selectedWing,
     selectedCollectionId,
     demonVitalityUnlocked,
@@ -421,6 +425,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
     ownedSwords,
     equippedSwordId,
     isOwner,
+    selectedRace,
     selectedWing,
     selectedCollectionId,
     demonVitalityUnlocked,
@@ -2434,6 +2439,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
             accentColor: eqSword.accentColor,
             hurtTimer: 0,
             isDemonWeapon: eqSword.rarity === 'demon',
+            race: latestDataRef.current.selectedRace,
           });
 
           if (sim.attacking) {
@@ -2463,7 +2469,14 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
             sim.slashProg
           );
 
-          renderHeroKael25DFrontGauntlet(ctx, grip, sim.facing, 0, tSec);
+          renderHeroKael25DFrontGauntlet(
+            ctx,
+            grip,
+            sim.facing,
+            0,
+            tSec,
+            latestDataRef.current.selectedRace
+          );
           ctx.restore();
         },
       });

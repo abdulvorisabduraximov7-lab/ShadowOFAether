@@ -35,6 +35,13 @@ import {
   type SwordFinisherPose,
 } from './swordChoreography';
 import { prewarmLevelSprites25D } from './spriteExtrude25d';
+import {
+  computeRacePassiveProfile,
+  getRaceDef,
+  type PlayerRaceId,
+  type RaceSkillKey,
+  type RaceStatBonuses,
+} from './races';
 import type { SanctuaryBonuses } from './sanctuary';
 import { getSwordById, type SwordDef } from './swords';
 import {
@@ -225,6 +232,14 @@ export class ShadowOfAetherEngine {
   private phase2Unlocked = false;
   private phase2Eligible = false;
   private menuPhase: 1 | 2 = 1;
+  private selectedRace: PlayerRaceId | null = null;
+  private prevQDown = false;
+  private prevFDown = false;
+  private prevEDown = false;
+  private prevRDown = false;
+  private racePassiveRegenAccum = 0;
+  private raceDomainTickTimer = 0;
+  private angelsGraceRayTimer = 0;
   private sanctuaryBonuses: SanctuaryBonuses = {
     bonusHp: 0,
     bonusMp: 0,
@@ -467,13 +482,55 @@ export class ShadowOfAetherEngine {
     this.menuPhase = phase;
   }
 
+  private getRaceProfile(): RaceStatBonuses {
+    const p = this.player;
+    const hpRatio = p && p.maxHp > 0 ? p.hp / p.maxHp : 1;
+    return computeRacePassiveProfile(this.selectedRace, hpRatio, {
+      angelsGraceActive: (p?.angelsGraceTimer ?? 0) > 0,
+      demonicFormActive: (p?.demonicFormTimer ?? 0) > 0,
+      balanceAuraActive: (p?.balanceAuraTimer ?? 0) > 0,
+      shadowDomainActive: (p?.shadowDomainTimer ?? 0) > 0,
+    });
+  }
+
+  public setRace(race: PlayerRaceId | null): void {
+    this.selectedRace = race;
+    if (this.player) {
+      this.player.race = race;
+      const profile = this.getRaceProfile();
+      const prevMaxHp = this.player.maxHp;
+      const prevMaxMp = this.player.maxMp;
+      const baseHp = 100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusHp));
+      const baseMp = 100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusMp));
+      const nextMaxHp = Math.max(100, Math.round(baseHp * profile.maxHpMult));
+      const nextMaxMp = Math.max(100, Math.round(baseMp * profile.maxMpMult));
+      const hpDiff = nextMaxHp - prevMaxHp;
+      const mpDiff = nextMaxMp - prevMaxMp;
+      this.player.maxHp = nextMaxHp;
+      this.player.maxMp = nextMaxMp;
+      if (this.gameState !== 'GAME_OVER') {
+        this.player.hp = Math.min(nextMaxHp, Math.max(1, this.player.hp + Math.max(0, hpDiff)));
+        this.player.mp = Math.min(nextMaxMp, Math.max(0, this.player.mp + Math.max(0, mpDiff)));
+      }
+      this.emitHud();
+    }
+  }
+
+  public triggerRaceSkill(key: RaceSkillKey): void {
+    if (this.gameState !== 'PLAYING' || !this.selectedRace) return;
+    this.performRaceSkill(key);
+  }
+
   public setSanctuaryBonuses(bonuses: SanctuaryBonuses): void {
     const prevMaxHp = this.player?.maxHp ?? 100;
     const prevMaxMp = this.player?.maxMp ?? 100;
     this.sanctuaryBonuses = { ...bonuses };
     if (this.player) {
-      const nextMaxHp = 100 + Math.max(0, Math.round(bonuses.bonusHp));
-      const nextMaxMp = 100 + Math.max(0, Math.round(bonuses.bonusMp));
+      const profile = this.getRaceProfile();
+      const baseHp = 100 + Math.max(0, Math.round(bonuses.bonusHp));
+      const baseMp = 100 + Math.max(0, Math.round(bonuses.bonusMp));
+      const nextMaxHp = Math.max(100, Math.round(baseHp * profile.maxHpMult));
+      const nextMaxMp = Math.max(100, Math.round(baseMp * profile.maxMpMult));
       const hpDiff = nextMaxHp - prevMaxHp;
       const mpDiff = nextMaxMp - prevMaxMp;
       this.player.maxHp = nextMaxHp;
@@ -613,6 +670,20 @@ export class ShadowOfAetherEngine {
       elapsedSeconds: Math.floor(this.elapsedSeconds),
       diamondsInLevel: this.diamondsInLevel,
       equippedSwordId: this.equippedSwordId,
+      race: this.selectedRace,
+      skillQCooldown: Math.max(0, Number(this.player.skillQCooldown.toFixed(2))),
+      skillQMaxCooldown: this.player.skillQMaxCooldown,
+      skillFCooldown: Math.max(0, Number(this.player.skillFCooldown.toFixed(2))),
+      skillFMaxCooldown: this.player.skillFMaxCooldown,
+      skillECooldown: Math.max(0, Number(this.player.skillECooldown.toFixed(2))),
+      skillEMaxCooldown: this.player.skillEMaxCooldown,
+      skillRCooldown: Math.max(0, Number(this.player.skillRCooldown.toFixed(2))),
+      skillRMaxCooldown: this.player.skillRMaxCooldown,
+      angelsGraceSeconds: Math.max(0, Number(this.player.angelsGraceTimer.toFixed(1))),
+      demonicFormSeconds: Math.max(0, Number(this.player.demonicFormTimer.toFixed(1))),
+      balanceAuraSeconds: Math.max(0, Number(this.player.balanceAuraTimer.toFixed(1))),
+      shadowDomainSeconds: Math.max(0, Number(this.player.shadowDomainTimer.toFixed(1))),
+      raceShieldKind: this.player.shieldTimer > 0 && this.player.shieldCharges > 0 ? this.player.raceShieldKind : null,
     };
   }
 
@@ -836,6 +907,16 @@ export class ShadowOfAetherEngine {
       });
     }
 
+    const initRaceProfile = computeRacePassiveProfile(this.selectedRace, 1);
+    const initMaxHp = Math.max(
+      100,
+      Math.round((100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusHp))) * initRaceProfile.maxHpMult)
+    );
+    const initMaxMp = Math.max(
+      100,
+      Math.round((100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusMp))) * initRaceProfile.maxMpMult)
+    );
+
     this.player = {
       x: spawnX,
       y: spawnY,
@@ -873,15 +954,34 @@ export class ShadowOfAetherEngine {
       skillKCooldown: 0,
       leechTimer: 0,
       animTime: 0,
-      hp: 100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusHp)),
-      maxHp: 100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusHp)),
-      mp: 100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusMp)),
-      maxMp: 100 + Math.max(0, Math.round(this.sanctuaryBonuses.bonusMp)),
+      hp: initMaxHp,
+      maxHp: initMaxHp,
+      mp: initMaxMp,
+      maxMp: initMaxMp,
       mpRegenRate: 9.5,
       checkpointX: spawnX,
       checkpointY: spawnY,
       afterimages: [],
+      race: this.selectedRace,
+      skillQCooldown: 0,
+      skillQMaxCooldown: 2.8,
+      skillFCooldown: 0,
+      skillFMaxCooldown: 8.0,
+      skillECooldown: 0,
+      skillEMaxCooldown: 8.0,
+      skillRCooldown: 0,
+      skillRMaxCooldown: 22.0,
+      angelsGraceTimer: 0,
+      demonicFormTimer: 0,
+      balanceAuraTimer: 0,
+      shadowDomainTimer: 0,
+      shadowDomainX: spawnX,
+      shadowDomainY: spawnY,
+      raceShieldKind: null,
     };
+    this.racePassiveRegenAccum = 0;
+    this.raceDomainTickTimer = 0;
+    this.angelsGraceRayTimer = 0;
 
     this.scarfNodes = Array.from({ length: 5 }, (_, i) => ({
       x: spawnX - i * 2.5,
@@ -1520,8 +1620,20 @@ export class ShadowOfAetherEngine {
     if (p.swordCastTimer > 0) p.swordCastTimer -= dt;
     if (p.skillGCooldown > 0) p.skillGCooldown -= dt;
     if (p.skillKCooldown > 0) p.skillKCooldown -= dt;
+    if (p.skillQCooldown > 0) p.skillQCooldown = Math.max(0, p.skillQCooldown - dt);
+    if (p.skillFCooldown > 0) p.skillFCooldown = Math.max(0, p.skillFCooldown - dt);
+    if (p.skillECooldown > 0) p.skillECooldown = Math.max(0, p.skillECooldown - dt);
+    if (p.skillRCooldown > 0) p.skillRCooldown = Math.max(0, p.skillRCooldown - dt);
+    if (p.angelsGraceTimer > 0) p.angelsGraceTimer = Math.max(0, p.angelsGraceTimer - dt);
+    if (p.demonicFormTimer > 0) p.demonicFormTimer = Math.max(0, p.demonicFormTimer - dt);
+    if (p.balanceAuraTimer > 0) p.balanceAuraTimer = Math.max(0, p.balanceAuraTimer - dt);
+    if (p.shadowDomainTimer > 0) p.shadowDomainTimer = Math.max(0, p.shadowDomainTimer - dt);
     if (this.isOwnerMode) {
       p.skillKCooldown = 0;
+      p.skillQCooldown = 0;
+      p.skillFCooldown = 0;
+      p.skillECooldown = 0;
+      p.skillRCooldown = 0;
     }
     if (p.comboWindowTimer > 0) {
       p.comboWindowTimer -= dt;
@@ -1551,6 +1663,7 @@ export class ShadowOfAetherEngine {
       p.shieldTimer -= dt;
       if (p.shieldTimer <= 0 && p.shieldCharges > 0) {
         p.shieldCharges = 0;
+        p.raceShieldKind = null;
         this.spawnMagicFx({
           kind: 'shield_break',
           x: p.x + p.w / 2,
@@ -1563,10 +1676,14 @@ export class ShadowOfAetherEngine {
           followPlayer: true,
         });
       }
+    } else if (p.shieldCharges <= 0 && p.raceShieldKind) {
+      p.raceShieldKind = null;
     }
     if (p.powerUpTimer > 0) {
       p.powerUpTimer -= dt;
     }
+
+    const raceProfile = this.getRaceProfile();
 
     const regenMultiplier = p.powerUpTimer > 0 ? 4.2 : 1;
     if (this.isOwnerMode) {
@@ -1574,6 +1691,185 @@ export class ShadowOfAetherEngine {
       p.mp = p.maxMp;
     } else {
       p.mp = Math.min(p.maxMp, p.mp + p.mpRegenRate * regenMultiplier * dt);
+      if (raceProfile.hpRegenPerSec > 0 && p.hp < p.maxHp && p.hp > 0) {
+        this.racePassiveRegenAccum += raceProfile.hpRegenPerSec * dt;
+        if (this.racePassiveRegenAccum >= 1) {
+          const healPts = Math.floor(this.racePassiveRegenAccum);
+          this.racePassiveRegenAccum -= healPts;
+          p.hp = Math.min(p.maxHp, p.hp + healPts);
+          if (healPts >= 2 || p.angelsGraceTimer > 0 || Math.random() < 0.35) {
+            this.addFloatingText(p.x + p.w / 2 - 4, p.y - 10, `+${healPts}`, '#4ade80', 'heal');
+          }
+        }
+      }
+    }
+
+    // Active Race Ultimate Fields & Ambient Gothic Race Particles
+    const pCx = p.x + p.w / 2;
+    const pCy = p.y + p.h / 2;
+    if (this.selectedRace && this.particles.length < 185) {
+      if (this.selectedRace === 'angel' && Math.random() < (p.angelsGraceTimer > 0 ? 0.65 : 0.16)) {
+        this.particles.push({
+          x: pCx + (Math.random() - 0.5) * 20,
+          y: p.y + Math.random() * p.h,
+          vx: (Math.random() - 0.5) * 14,
+          vy: -20 - Math.random() * 20,
+          size: p.angelsGraceTimer > 0 ? 2.2 : 1.7,
+          color: Math.random() < 0.55 ? '#fde047' : '#fef9c3',
+          life: 0.34,
+          maxLife: 0.34,
+          gravity: -6,
+          glow: true,
+        });
+      } else if (this.selectedRace === 'demon') {
+        const demonRate = p.demonicFormTimer > 0 ? 0.72 : 0.16 + (1 - Math.max(0, p.hp) / Math.max(1, p.maxHp)) * 0.25;
+        if (Math.random() < demonRate) {
+          this.particles.push({
+            x: pCx + (Math.random() - 0.5) * 18,
+            y: p.y + p.h - 2,
+            vx: (Math.random() - 0.5) * 24,
+            vy: -30 - Math.random() * 30,
+            size: p.demonicFormTimer > 0 ? 2.4 : 1.9,
+            color: Math.random() < 0.58 ? '#f43f5e' : '#f97316',
+            life: 0.3,
+            maxLife: 0.3,
+            gravity: -14,
+            glow: false,
+          });
+        }
+      } else if (this.selectedRace === 'hybrid' && Math.random() < (p.balanceAuraTimer > 0 ? 0.45 : 0.16)) {
+        const isLight = Math.random() < 0.5;
+        this.particles.push({
+          x: pCx + (isLight ? -1 : 1) * (4 + Math.random() * 7),
+          y: p.y + Math.random() * p.h,
+          vx: (Math.random() - 0.5) * 16,
+          vy: -18 - Math.random() * 18,
+          size: 1.9,
+          color: isLight ? '#fde047' : '#c084fc',
+          life: 0.32,
+          maxLife: 0.32,
+          gravity: -5,
+          glow: true,
+        });
+      } else if (this.selectedRace === 'shadow' && Math.random() < (p.shadowDomainTimer > 0 ? 0.42 : 0.18)) {
+        this.particles.push({
+          x: pCx + (Math.random() - 0.5) * 20,
+          y: p.y + p.h * (0.2 + Math.random() * 0.8),
+          vx: (Math.random() - 0.5) * 16,
+          vy: -12 - Math.random() * 16,
+          size: 1.9,
+          color: Math.random() < 0.7 ? '#8b5cf6' : '#67e8f9',
+          life: 0.34,
+          maxLife: 0.34,
+          gravity: -4,
+          glow: false,
+        });
+      }
+    }
+    if (p.angelsGraceTimer > 0) {
+      this.angelsGraceRayTimer -= dt;
+      if (this.angelsGraceRayTimer <= 0) {
+        this.angelsGraceRayTimer = 0.72;
+        const eqSw = this.getEquippedSword();
+        const rayDmg = 26 + Math.round((eqSw?.damageBonus ?? 0) * 0.42);
+        let hitAny = false;
+        for (const e of this.enemies) {
+          if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+          const ecx = e.x + e.w / 2;
+          const ecy = e.y + e.h / 2;
+          if (Math.hypot(ecx - pCx, ecy - pCy) <= 138) {
+            this.spawnMagicFx({
+              kind: 'angel_holy_strike',
+              x: ecx,
+              y: ecy - 10,
+              w: 44,
+              h: 64,
+              facing: ecx >= pCx ? 1 : -1,
+              duration: 0.32,
+              frameCount: 5,
+            });
+            this.damageEnemy(e, rayDmg, ecx >= pCx ? 1 : -1, true);
+            hitAny = true;
+            break;
+          }
+        }
+        if (!hitAny && this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+          const bx = this.boss.x + this.boss.w / 2;
+          const by = this.boss.y + this.boss.h / 2;
+          if (Math.hypot(bx - pCx, by - pCy) <= 155) {
+            this.spawnMagicFx({
+              kind: 'angel_holy_strike',
+              x: bx,
+              y: by - 12,
+              w: 52,
+              h: 70,
+              facing: bx >= pCx ? 1 : -1,
+              duration: 0.34,
+              frameCount: 5,
+            });
+            this.damageBoss(rayDmg, true);
+          }
+        }
+      }
+    }
+
+    if (p.shadowDomainTimer > 0) {
+      this.raceDomainTickTimer -= dt;
+      if (this.raceDomainTickTimer <= 0) {
+        this.raceDomainTickTimer = 0.45;
+        const eqSw = this.getEquippedSword();
+        const domainDmg = 18 + Math.round((eqSw?.damageBonus ?? 0) * 0.34);
+        for (const e of this.enemies) {
+          if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+          const ecx = e.x + e.w / 2;
+          const ecy = e.y + e.h / 2;
+          if (Math.hypot(ecx - p.shadowDomainX, ecy - p.shadowDomainY) <= 190) {
+            e.slowTimer = Math.max(e.slowTimer ?? 0, 0.8);
+            e.voidMarkedTimer = Math.max(e.voidMarkedTimer ?? 0, 0.9);
+            this.spawnMagicFx({
+              kind: 'shadow_strike_slash',
+              x: ecx,
+              y: ecy,
+              w: 36,
+              h: 32,
+              facing: Math.random() < 0.5 ? 1 : -1,
+              duration: 0.22,
+              frameCount: 4,
+            });
+            this.damageEnemy(e, domainDmg, ecx >= p.shadowDomainX ? 1 : -1, false);
+          }
+        }
+        if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+          const bx = this.boss.x + this.boss.w / 2;
+          const by = this.boss.y + this.boss.h / 2;
+          if (Math.hypot(bx - p.shadowDomainX, by - p.shadowDomainY) <= 205) {
+            this.boss.voidMarkedTimer = Math.max(this.boss.voidMarkedTimer ?? 0, 0.9);
+            this.spawnMagicFx({
+              kind: 'shadow_strike_slash',
+              x: bx,
+              y: by,
+              w: 44,
+              h: 38,
+              facing: bx >= p.shadowDomainX ? 1 : -1,
+              duration: 0.24,
+              frameCount: 4,
+            });
+            this.damageBoss(domainDmg, false);
+          }
+        }
+      }
+    }
+
+    // Shadow Dark Aura checks on Boss as well
+    if (this.boss && !this.boss.defeated) {
+      const bx = this.boss.x + this.boss.w / 2;
+      const by = this.boss.y + this.boss.h / 2;
+      if ((this.boss.voidMarkedTimer ?? 0) > 0) {
+        this.boss.voidMarkedTimer = Math.max(0, (this.boss.voidMarkedTimer ?? 0) - dt);
+      }
+      this.boss.darkAuraExposed =
+        raceProfile.darkAuraRadius > 0 &&
+        Math.hypot(bx - pCx, by - pCy) <= raceProfile.darkAuraRadius + 24;
     }
 
     for (let i = p.afterimages.length - 1; i >= 0; i--) {
@@ -1608,6 +1904,31 @@ export class ShadowOfAetherEngine {
       this.performHeroSkillK();
     }
     this.prevKDown = kDown;
+
+    // Race Skills Q / F / E / R (R = Race Ultimate)
+    const qDown = this.isDown('KeyQ');
+    if (qDown && !this.prevQDown) {
+      this.performRaceSkill('Q');
+    }
+    this.prevQDown = qDown;
+
+    const fDown = this.isDown('KeyF');
+    if (fDown && !this.prevFDown) {
+      this.performRaceSkill('F');
+    }
+    this.prevFDown = fDown;
+
+    const eDown = this.isDown('KeyE');
+    if (eDown && !this.prevEDown) {
+      this.performRaceSkill('E');
+    }
+    this.prevEDown = eDown;
+
+    const rDown = this.isDown('KeyR');
+    if (rDown && !this.prevRDown) {
+      this.performRaceSkill('R');
+    }
+    this.prevRDown = rDown;
 
     // Swift Dodge Dash (Left / Right Shift)
     const shiftDown = this.isDown('ShiftLeft', 'ShiftRight');
@@ -1697,7 +2018,9 @@ export class ShadowOfAetherEngine {
           });
         }
       } else {
-        const isSlashMomentum = p.swordSlashTimer > 0 && Math.abs(p.vx) > MAX_RUN_SPEED;
+        const effMaxRun = MAX_RUN_SPEED * raceProfile.speedMult;
+        const effMoveAccel = MOVE_ACCEL * raceProfile.speedMult;
+        const isSlashMomentum = p.swordSlashTimer > 0 && Math.abs(p.vx) > effMaxRun;
         if (isSlashMomentum) {
           // Preserve H-skill surge / iaijutsu / lunge speed instead of clamping down on frame 1!
           p.vx *= Math.pow(0.08, dt);
@@ -1718,9 +2041,9 @@ export class ShadowOfAetherEngine {
             });
           }
         } else if (moveDir !== 0) {
-          p.vx += moveDir * MOVE_ACCEL * dt;
-          if (Math.abs(p.vx) > MAX_RUN_SPEED) {
-            p.vx = moveDir * MAX_RUN_SPEED;
+          p.vx += moveDir * effMoveAccel * dt;
+          if (Math.abs(p.vx) > effMaxRun) {
+            p.vx = moveDir * effMaxRun;
           }
         } else {
           const decel = MOVE_DECEL * dt;
@@ -3542,13 +3865,14 @@ export class ShadowOfAetherEngine {
     const p = this.player;
     if (p.dashCooldown > 0 || p.dashTimer > 0 || p.shadowStepTimer > 0) return;
 
+    const raceProfile = this.getRaceProfile();
     const dir = (moveDir !== 0 ? moveDir : p.facing) as 1 | -1;
     p.facing = dir;
     p.dashDir = dir;
-    p.dashTimer = DASH_DURATION + 0.015;
-    p.dashCooldown = this.isOwnerMode ? 0.18 : DASH_COOLDOWN;
+    p.dashTimer = DASH_DURATION + (raceProfile.shadowStepBonus ? 0.065 : 0.015);
+    p.dashCooldown = this.isOwnerMode ? 0.16 : DASH_COOLDOWN * raceProfile.dashCooldownMult;
     p.vy = 0;
-    p.invulnTimer = Math.max(p.invulnTimer, 0.22);
+    p.invulnTimer = Math.max(p.invulnTimer, raceProfile.shadowStepBonus ? 0.34 : 0.22);
     this.airPlungeActive = false;
     this.squashX = 1.28;
     this.squashY = 0.78;
@@ -3560,25 +3884,708 @@ export class ShadowOfAetherEngine {
     const isHellWorld = (this.level.phase ?? 1) === 2 || eqSword?.rarity === 'demon';
 
     this.spawnMagicFx({
-      kind: 'dash_sonic',
+      kind: raceProfile.shadowStepBonus ? 'shadow_step_warp' : 'dash_sonic',
       x: cx,
       y: cy,
-      w: 34,
-      h: 24,
+      w: 36,
+      h: 26,
       facing: dir,
-      duration: 0.18,
+      duration: 0.2,
       frameCount: 4,
-      tint: isHellWorld ? '#fb7185' : eqSword?.glowColor ?? '#38bdf8',
+      tint: raceProfile.shadowStepBonus ? '#8b5cf6' : isHellWorld ? '#fb7185' : eqSword?.glowColor ?? '#38bdf8',
     });
 
     this.spawnBurst(
       cx - dir * 5,
       cy,
-      isHellWorld ? '#fb923c' : '#67e8f9',
+      raceProfile.shadowStepBonus ? '#8b5cf6' : isHellWorld ? '#fb923c' : '#67e8f9',
       10,
       115,
       !isHellWorld
     );
+  }
+
+  private performRaceSkill(key: RaceSkillKey): void {
+    if (!this.selectedRace) return;
+    const p = this.player;
+    const cdProp =
+      key === 'Q'
+        ? 'skillQCooldown'
+        : key === 'F'
+        ? 'skillFCooldown'
+        : key === 'E'
+        ? 'skillECooldown'
+        : 'skillRCooldown';
+    const maxCdProp =
+      key === 'Q'
+        ? 'skillQMaxCooldown'
+        : key === 'F'
+        ? 'skillFMaxCooldown'
+        : key === 'E'
+        ? 'skillEMaxCooldown'
+        : 'skillRMaxCooldown';
+
+    if (!this.isOwnerMode && p[cdProp] > 0) return;
+
+    const raceDef = getRaceDef(this.selectedRace, 'en');
+    const skill = raceDef.skills[key];
+    const cost = this.isOwnerMode ? 0 : skill.mpCost;
+    if (!this.isOwnerMode && p.mp < cost) {
+      this.addFloatingText(p.x, p.y - 10, 'Low Aether', '#f87171');
+      return;
+    }
+
+    if (!this.isOwnerMode) {
+      p.mp = Math.max(0, p.mp - cost);
+    } else {
+      p.mp = p.maxMp;
+    }
+
+    p[maxCdProp] = skill.cooldown;
+    p[cdProp] = this.isOwnerMode ? 0 : skill.cooldown;
+
+    const eqSword = this.getEquippedSword();
+    const swordPower = eqSword?.damageBonus ?? 0;
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    const dir = p.facing;
+    const ultPrefix = key === 'R' ? 'ULT: ' : '';
+    this.addFloatingText(cx - 22, p.y - 14, `${ultPrefix}${skill.name.toUpperCase()}!`, skill.color, 'power');
+
+    // ---------------- ANGEL SKILLS ----------------
+    if (this.selectedRace === 'angel') {
+      if (key === 'Q') {
+        // Holy Strike: radiant forward celestial wave + spear piercing beam
+        p.swordCastTimer = 0.22;
+        p.castAnimTimer = 0.24;
+        audio.playSfx('raceHolyStrike');
+        const dmg = 34 + Math.round(swordPower * 0.45);
+        this.spawnMagicFx({
+          kind: 'angel_holy_strike',
+          x: cx + dir * 24,
+          y: cy - 2,
+          w: 62,
+          h: 46,
+          facing: dir,
+          duration: 0.34,
+          frameCount: 5,
+        });
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          fromPlayer: true,
+          kind: 'crescent_wave',
+          x: cx + dir * 6 - 10,
+          y: cy - 12,
+          w: 20,
+          h: 24,
+          vx: dir * 285,
+          vy: 0,
+          damage: dmg,
+          life: 0.95,
+          pierce: 4,
+          tint: '#fde047',
+          accentTint: '#fffbeb',
+          dead: false,
+        });
+        this.spawnBurst(cx + dir * 12, cy, '#fde047', 14, 120, true);
+        this.triggerShake(0.1, 2.2);
+      } else if (key === 'F') {
+        // Divine Shield: 2-charge sacred golden barrier + purifying knockback shockwave
+        p.castAnimTimer = 0.28;
+        p.shieldTimer = 8.0;
+        p.shieldCharges = 2;
+        p.raceShieldKind = 'divine';
+        p.invulnTimer = Math.max(p.invulnTimer, 0.55);
+        audio.playSfx('raceShield');
+        this.spawnMagicFx({
+          kind: 'angel_divine_shield',
+          x: cx,
+          y: cy,
+          w: 56,
+          h: 56,
+          facing: dir,
+          duration: 0.44,
+          frameCount: 5,
+          followPlayer: true,
+        });
+        const blastDmg = 24 + Math.round(swordPower * 0.3);
+        this.damageNearbyEnemies(cx, cy, 86, blastDmg, -1, '#fde047', { push: 18 });
+        if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+          if (Math.hypot(this.boss.x + this.boss.w / 2 - cx, this.boss.y + this.boss.h / 2 - cy) <= 98) {
+            this.damageBoss(blastDmg, true);
+          }
+        }
+        this.spawnBurst(cx, cy, '#fde047', 18, 125, true);
+      } else if (key === 'E') {
+        // Holy Heal: restores 45% Max HP immediately + clears negative leech + golden burst
+        p.castAnimTimer = 0.28;
+        p.leechTimer = 0;
+        const healAmt = Math.max(25, Math.round(p.maxHp * 0.45));
+        p.hp = Math.min(p.maxHp, p.hp + healAmt);
+        p.invulnTimer = Math.max(p.invulnTimer, 0.4);
+        audio.playSfx('raceHolyHeal');
+        this.spawnMagicFx({
+          kind: 'angel_holy_heal',
+          x: cx,
+          y: cy,
+          w: 58,
+          h: 64,
+          facing: dir,
+          duration: 0.52,
+          frameCount: 5,
+          followPlayer: true,
+        });
+        this.addFloatingText(cx - 8, p.y - 20, `+${healAmt} HP`, '#4ade80', 'heal');
+        this.spawnBurst(cx, cy, '#4ade80', 14, 95, true);
+        this.spawnBurst(cx, cy, '#fef08a', 12, 110, true);
+      } else {
+        // R (ULTIMATE): Angel's Grace — Seraph Ascension + sweeping celestial judgment
+        p.castAnimTimer = 0.48;
+        p.angelsGraceTimer = 7.0;
+        this.angelsGraceRayTimer = 0.15;
+        p.invulnTimer = Math.max(p.invulnTimer, 0.9);
+        p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.25));
+        audio.playSfx('raceAngelUlt');
+        this.triggerShake(0.28, 4.2);
+        this.spawnMagicFx({
+          kind: 'angel_grace_ult',
+          x: cx,
+          y: cy,
+          w: 112,
+          h: 112,
+          facing: dir,
+          duration: 0.72,
+          frameCount: 6,
+          followPlayer: true,
+        });
+        const ultDmg = 56 + Math.round(swordPower * 0.65);
+        for (const e of this.enemies) {
+          if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+          const ecx = e.x + e.w / 2;
+          const ecy = e.y + e.h / 2;
+          if (Math.hypot(ecx - cx, ecy - cy) <= 135) {
+            this.damageEnemy(e, ultDmg, ecx >= cx ? 1 : -1, true, 'bisect');
+          }
+        }
+        if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+          if (Math.hypot(this.boss.x + this.boss.w / 2 - cx, this.boss.y + this.boss.h / 2 - cy) <= 155) {
+            this.damageBoss(ultDmg, true);
+          }
+        }
+        this.spawnBurst(cx, cy, '#fde047', 26, 160, true);
+      }
+      this.emitHud();
+      return;
+    }
+
+    // ---------------- DEMON SKILLS ----------------
+    if (this.selectedRace === 'demon') {
+      if (key === 'Q') {
+        // Demon Slash: heavy crimson claw-cleave wave + Hellfire burn
+        p.swordSlashTimer = 0.24;
+        p.attackAnimMax = 0.24;
+        p.vx = dir * 165;
+        audio.playSfx('raceDemonSlash');
+        const dmg = 38 + Math.round(swordPower * 0.5);
+        this.spawnMagicFx({
+          kind: 'demon_slash_wave',
+          x: cx + dir * 24,
+          y: cy,
+          w: 64,
+          h: 48,
+          facing: dir,
+          duration: 0.3,
+          frameCount: 4,
+        });
+        for (const e of this.enemies) {
+          if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+          const ecx = e.x + e.w / 2;
+          const ecy = e.y + e.h / 2;
+          if (Math.abs(ecx - (cx + dir * 26)) <= 44 && Math.abs(ecy - cy) <= 28) {
+            e.burnTimer = Math.max(e.burnTimer ?? 0, 3.2);
+            e.burnDps = Math.max(e.burnDps ?? 0, 14);
+            this.damageEnemy(e, dmg, dir, true, 'bisect');
+          }
+        }
+        if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+          if (this.rectsOverlap(cx + (dir === 1 ? 0 : -62), cy - 26, 62, 52, this.boss.x, this.boss.y, this.boss.w, this.boss.h)) {
+            this.damageBoss(dmg, true);
+          }
+        }
+        this.triggerShake(0.14, 2.8);
+      } else if (key === 'F') {
+        // Hellfire: erupts twin crimson magma pillars around Kael burning & staggering foes
+        p.castAnimTimer = 0.3;
+        audio.playSfx('raceHellfire');
+        this.triggerShake(0.24, 3.8);
+        const dmg = 46 + Math.round(swordPower * 0.55);
+        for (const offset of [-34, 34]) {
+          this.spawnMagicFx({
+            kind: 'demon_hellfire_erupt',
+            x: cx + offset,
+            y: p.y + p.h - 2,
+            w: 58,
+            h: 82,
+            facing: offset >= 0 ? 1 : -1,
+            duration: 0.46,
+            frameCount: 5,
+          });
+        }
+        for (const e of this.enemies) {
+          if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+          const ecx = e.x + e.w / 2;
+          const ecy = e.y + e.h / 2;
+          if (Math.abs(ecx - cx) <= 78 && Math.abs(ecy - cy) <= 58) {
+            e.burnTimer = Math.max(e.burnTimer ?? 0, 4.2);
+            e.burnDps = Math.max(e.burnDps ?? 0, 18);
+            e.staggerTimer = Math.max(e.staggerTimer ?? 0, 0.55);
+            this.damageEnemy(e, dmg, ecx >= cx ? 1 : -1, true);
+          }
+        }
+        if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+          if (Math.hypot(this.boss.x + this.boss.w / 2 - cx, this.boss.y + this.boss.h / 2 - cy) <= 95) {
+            this.damageBoss(dmg, true);
+          }
+        }
+        this.spawnBurst(cx, cy, '#f97316', 20, 140, false);
+      } else if (key === 'E') {
+        // Shadow Dash: invulnerable crimson phantom blitz slashing enemies along path
+        p.dashDir = dir;
+        p.shadowStepTimer = 0.24;
+        this.prevShadowStepActive = true;
+        p.invulnTimer = Math.max(p.invulnTimer, 0.42);
+        p.vy = 0;
+        this.squashX = 1.28;
+        this.squashY = 0.78;
+        audio.playSfx('shadowStep');
+        audio.playSfx('raceDemonSlash');
+        this.spawnMagicFx({
+          kind: 'demon_shadow_dash_fx',
+          x: cx,
+          y: cy,
+          w: 66,
+          h: 34,
+          facing: dir,
+          duration: 0.3,
+          frameCount: 4,
+        });
+        this.spawnBurst(cx, cy, '#e11d48', 14, 130, false);
+      } else {
+        // R (ULTIMATE): Demonic Form — Abyssal Metamorphosis + massive inferno shockwave + twin crescent fangs
+        p.castAnimTimer = 0.5;
+        p.demonicFormTimer = 7.5;
+        p.invulnTimer = Math.max(p.invulnTimer, 0.9);
+        audio.playSfx('raceDemonUlt');
+        this.triggerShake(0.35, 5.2);
+        this.spawnMagicFx({
+          kind: 'demon_form_ult',
+          x: cx,
+          y: cy,
+          w: 118,
+          h: 118,
+          facing: dir,
+          duration: 0.68,
+          frameCount: 6,
+          followPlayer: true,
+        });
+        const ultDmg = 64 + Math.round(swordPower * 0.7);
+        for (const e of this.enemies) {
+          if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+          const ecx = e.x + e.w / 2;
+          const ecy = e.y + e.h / 2;
+          if (Math.hypot(ecx - cx, ecy - cy) <= 135) {
+            e.burnTimer = Math.max(e.burnTimer ?? 0, 5.0);
+            e.burnDps = Math.max(e.burnDps ?? 0, 22);
+            this.damageEnemy(e, ultDmg, ecx >= cx ? 1 : -1, true, 'impale');
+          }
+        }
+        if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+          if (Math.hypot(this.boss.x + this.boss.w / 2 - cx, this.boss.y + this.boss.h / 2 - cy) <= 155) {
+            this.damageBoss(ultDmg, true);
+          }
+        }
+        for (const sDir of [-1, 1] as const) {
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            fromPlayer: true,
+            kind: 'crescent_wave',
+            x: cx - 12,
+            y: cy - 16,
+            w: 24,
+            h: 32,
+            vx: sDir * 290,
+            vy: 0,
+            damage: Math.round(ultDmg * 0.72),
+            life: 0.95,
+            pierce: 5,
+            tint: '#e11d48',
+            accentTint: '#f97316',
+            swordAbility: 'demon_crimson_rend',
+            dead: false,
+          });
+        }
+      }
+      this.emitHud();
+      return;
+    }
+
+    // ---------------- HYBRID SKILLS ----------------
+    if (this.selectedRace === 'hybrid') {
+      if (key === 'Q') {
+        // Dual Strike: intersecting gold Light & violet Shadow waves
+        p.swordCastTimer = 0.22;
+        p.castAnimTimer = 0.24;
+        audio.playSfx('raceDualStrike');
+        const dmg = 34 + Math.round(swordPower * 0.45);
+        this.spawnMagicFx({
+          kind: 'hybrid_dual_strike',
+          x: cx + dir * 24,
+          y: cy,
+          w: 62,
+          h: 48,
+          facing: dir,
+          duration: 0.34,
+          frameCount: 5,
+        });
+        for (const [idx, vyOff] of ([-26, 26] as const).entries()) {
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            fromPlayer: true,
+            kind: 'crescent_wave',
+            x: cx + dir * 6 - 9,
+            y: cy - 10,
+            w: 18,
+            h: 20,
+            vx: dir * 270,
+            vy: vyOff,
+            damage: Math.round(dmg * 0.68),
+            life: 0.85,
+            pierce: 3,
+            tint: idx === 0 ? '#fde047' : '#c084fc',
+            accentTint: idx === 0 ? '#fffbeb' : '#e879f9',
+            dead: false,
+          });
+        }
+        this.triggerShake(0.12, 2.4);
+      } else if (key === 'F') {
+        // Fusion Shield: 2-charge Yin-Yang shield + counter blast
+        p.castAnimTimer = 0.28;
+        p.shieldTimer = 8.0;
+        p.shieldCharges = 2;
+        p.raceShieldKind = 'fusion';
+        p.invulnTimer = Math.max(p.invulnTimer, 0.5);
+        audio.playSfx('raceShield');
+        this.spawnMagicFx({
+          kind: 'hybrid_fusion_shield',
+          x: cx,
+          y: cy,
+          w: 58,
+          h: 58,
+          facing: dir,
+          duration: 0.46,
+          frameCount: 5,
+          followPlayer: true,
+        });
+        this.damageNearbyEnemies(cx, cy, 80, 26 + Math.round(swordPower * 0.32), -1, '#e879f9', { push: 14 });
+        this.spawnBurst(cx, cy, '#fde047', 12, 115, true);
+        this.spawnBurst(cx, cy, '#a855f7', 12, 115, true);
+      } else if (key === 'E') {
+        // Balance Aura: restores 25% HP & 30 MP + 6s Overdrive ATK/DEF/SPD buff
+        p.castAnimTimer = 0.3;
+        p.balanceAuraTimer = 6.5;
+        const healAmt = Math.max(18, Math.round(p.maxHp * 0.25));
+        p.hp = Math.min(p.maxHp, p.hp + healAmt);
+        p.mp = Math.min(p.maxMp, p.mp + 30);
+        audio.playSfx('raceHolyHeal');
+        this.spawnMagicFx({
+          kind: 'hybrid_balance_aura',
+          x: cx,
+          y: cy,
+          w: 62,
+          h: 62,
+          facing: dir,
+          duration: 0.5,
+          frameCount: 5,
+          followPlayer: true,
+        });
+        this.addFloatingText(cx - 8, p.y - 20, `+${healAmt} HP · OVERDRIVE`, '#e879f9', 'heal');
+        this.spawnBurst(cx, cy, '#38bdf8', 12, 100, true);
+        this.spawnBurst(cx, cy, '#e879f9', 12, 100, true);
+      } else {
+        // R (ULTIMATE): Fusion Blast — colossal Yin-Yang orbital laser + 6.5s Balance Overdrive
+        p.castAnimTimer = 0.52;
+        p.balanceAuraTimer = 6.5;
+        p.invulnTimer = Math.max(p.invulnTimer, 0.9);
+        audio.playSfx('raceFusionUlt');
+        this.triggerShake(0.34, 5.0);
+        this.spawnMagicFx({
+          kind: 'hybrid_fusion_blast_ult',
+          x: cx + dir * 92,
+          y: cy,
+          w: 185,
+          h: 82,
+          facing: dir,
+          duration: 0.65,
+          frameCount: 6,
+        });
+        const ultDmg = 66 + Math.round(swordPower * 0.72);
+        const minX = dir === 1 ? cx - 22 : cx - 188;
+        const maxX = dir === 1 ? cx + 188 : cx + 22;
+        for (const e of this.enemies) {
+          if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+          const ecx = e.x + e.w / 2;
+          const ecy = e.y + e.h / 2;
+          if (ecx >= minX && ecx <= maxX && Math.abs(ecy - cy) <= 44) {
+            this.damageEnemy(e, ultDmg, dir, true, 'bisect');
+          }
+        }
+        if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+          const b = this.boss;
+          if (this.rectsOverlap(minX, cy - 42, maxX - minX, 84, b.x, b.y, b.w, b.h)) {
+            this.damageBoss(ultDmg, true);
+          }
+        }
+        this.spawnBurst(cx + dir * 70, cy, '#fde047', 16, 150, true);
+        this.spawnBurst(cx + dir * 70, cy, '#c084fc', 16, 150, true);
+      }
+      this.emitHud();
+      return;
+    }
+
+    // ---------------- SHADOW SKILLS ----------------
+    if (key === 'Q') {
+      // Shadow Strike: guard-piercing phantom lunge crescent slash
+      p.swordSlashTimer = 0.22;
+      p.attackAnimMax = 0.22;
+      p.vx = dir * 210;
+      audio.playSfx('raceShadowStrike');
+      const dmg = 36 + Math.round(swordPower * 0.48);
+      this.spawnMagicFx({
+        kind: 'shadow_strike_slash',
+        x: cx + dir * 26,
+        y: cy,
+        w: 62,
+        h: 46,
+        facing: dir,
+        duration: 0.3,
+        frameCount: 4,
+      });
+      for (const e of this.enemies) {
+        if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+        const ecx = e.x + e.w / 2;
+        const ecy = e.y + e.h / 2;
+        if (Math.abs(ecx - (cx + dir * 28)) <= 48 && Math.abs(ecy - cy) <= 28) {
+          e.voidMarkedTimer = Math.max(e.voidMarkedTimer ?? 0, 3.0);
+          this.damageEnemy(e, dmg, dir, true, 'impale');
+        }
+      }
+      if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+        if (this.rectsOverlap(cx + (dir === 1 ? 0 : -68), cy - 26, 68, 52, this.boss.x, this.boss.y, this.boss.w, this.boss.h)) {
+          this.boss.voidMarkedTimer = Math.max(this.boss.voidMarkedTimer ?? 0, 3.0);
+          this.damageBoss(dmg, true);
+        }
+      }
+      this.triggerShake(0.12, 2.5);
+    } else if (key === 'F') {
+      // Void Touch: abyssal void chains ensnare foes in range, slow + Void Mark (+35% vuln)
+      p.castAnimTimer = 0.28;
+      audio.playSfx('raceVoidTouch');
+      this.triggerShake(0.16, 2.8);
+      const dmg = 32 + Math.round(swordPower * 0.4);
+      let anyHit = false;
+      for (const e of this.enemies) {
+        if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+        const ecx = e.x + e.w / 2;
+        const ecy = e.y + e.h / 2;
+        if (Math.hypot(ecx - cx, ecy - cy) <= 135) {
+          anyHit = true;
+          e.voidMarkedTimer = 5.5;
+          e.slowTimer = Math.max(e.slowTimer ?? 0, 3.2);
+          e.staggerTimer = Math.max(e.staggerTimer ?? 0, 0.45);
+          this.spawnCombatBeam({
+            kind: 'drain_tether',
+            x1: cx,
+            y1: cy,
+            x2: ecx,
+            y2: ecy,
+            color: '#7c3aed',
+            accent: '#e879f9',
+            width: 3.5,
+            life: 0.34,
+          });
+          this.spawnMagicFx({
+            kind: 'shadow_void_touch',
+            x: ecx,
+            y: ecy,
+            w: 44,
+            h: 44,
+            facing: ecx >= cx ? 1 : -1,
+            duration: 0.42,
+            frameCount: 5,
+          });
+          this.damageEnemy(e, dmg, ecx >= cx ? 1 : -1, true);
+        }
+      }
+      if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+        const bx = this.boss.x + this.boss.w / 2;
+        const by = this.boss.y + this.boss.h / 2;
+        if (Math.hypot(bx - cx, by - cy) <= 155) {
+          anyHit = true;
+          this.boss.voidMarkedTimer = 5.5;
+          this.spawnCombatBeam({
+            kind: 'drain_tether',
+            x1: cx,
+            y1: cy,
+            x2: bx,
+            y2: by,
+            color: '#7c3aed',
+            accent: '#67e8f9',
+            width: 4,
+            life: 0.36,
+          });
+          this.spawnMagicFx({
+            kind: 'shadow_void_touch',
+            x: bx,
+            y: by,
+            w: 56,
+            h: 56,
+            facing: bx >= cx ? 1 : -1,
+            duration: 0.44,
+            frameCount: 5,
+          });
+          this.damageBoss(dmg, true);
+        }
+      }
+      if (!anyHit) {
+        this.spawnMagicFx({
+          kind: 'shadow_void_touch',
+          x: cx + dir * 32,
+          y: cy,
+          w: 54,
+          h: 54,
+          facing: dir,
+          duration: 0.42,
+          frameCount: 5,
+        });
+      }
+    } else if (key === 'E') {
+      // Shadow Step: instant blink teleport behind nearest threat (or safe forward warp) + void blast
+      audio.playSfx('shadowStep');
+      this.spawnMagicFx({
+        kind: 'shadow_step_warp',
+        x: cx,
+        y: cy,
+        w: 42,
+        h: 42,
+        facing: dir,
+        duration: 0.28,
+        frameCount: 4,
+      });
+      p.afterimages.push({ x: p.x, y: p.y, facing: p.facing, alpha: 0.95, tint: '#8b5cf6' });
+
+      let targetX: number | null = null;
+      let targetY: number | null = null;
+      let targetFacing: 1 | -1 = dir;
+      let bestDist = 175;
+      for (const e of this.enemies) {
+        if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+        const d = Math.hypot(e.x + e.w / 2 - cx, e.y + e.h / 2 - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          const behindX = e.x + e.w / 2 + (e.x + e.w / 2 >= cx ? 20 : -20 - p.w);
+          targetX = behindX;
+          targetY = e.y + e.h - p.h;
+          targetFacing = (e.x + e.w / 2 >= behindX ? 1 : -1) as 1 | -1;
+        }
+      }
+      if (targetX === null && this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+        const dBoss = Math.hypot(this.boss.x + this.boss.w / 2 - cx, this.boss.y + this.boss.h / 2 - cy);
+        if (dBoss < 195) {
+          const behindX = this.boss.x + this.boss.w / 2 + (this.boss.x + this.boss.w / 2 >= cx ? 28 : -28 - p.w);
+          targetX = behindX;
+          targetY = this.boss.y + this.boss.h - p.h;
+          targetFacing = (this.boss.x + this.boss.w / 2 >= behindX ? 1 : -1) as 1 | -1;
+        }
+      }
+      if (targetX === null || targetY === null) {
+        targetX = p.x + dir * 74;
+        targetY = p.y;
+      }
+
+      // Clamp to non-solid tile along step
+      const clampedX = Math.max(TILE + 2, Math.min((this.mapW - 1) * TILE - p.w - 2, targetX));
+      const txTest = Math.floor((clampedX + p.w / 2) / TILE);
+      const tyTest = Math.floor((targetY + p.h / 2) / TILE);
+      if (!this.isSolidTile(txTest, tyTest)) {
+        p.x = clampedX;
+        p.y = Math.max(TILE, Math.min((this.mapH - 2) * TILE - p.h, targetY));
+      } else {
+        for (let step = 4; step >= 1; step--) {
+          const tryX = Math.max(TILE + 2, Math.min((this.mapW - 1) * TILE - p.w - 2, p.x + dir * (step * 16)));
+          if (!this.isSolidTile(Math.floor((tryX + p.w / 2) / TILE), Math.floor((p.y + p.h / 2) / TILE))) {
+            p.x = tryX;
+            break;
+          }
+        }
+      }
+
+      p.facing = targetFacing;
+      p.invulnTimer = Math.max(p.invulnTimer, 0.45);
+      p.vy = Math.min(p.vy, -30);
+      const newCx = p.x + p.w / 2;
+      const newCy = p.y + p.h / 2;
+      this.spawnMagicFx({
+        kind: 'shadow_step_warp',
+        x: newCx,
+        y: newCy,
+        w: 48,
+        h: 48,
+        facing: p.facing,
+        duration: 0.3,
+        frameCount: 4,
+      });
+      this.damageNearbyEnemies(newCx, newCy, 54, 28 + Math.round(swordPower * 0.35), -1, '#c084fc');
+      this.spawnBurst(newCx, newCy, '#8b5cf6', 16, 125, true);
+    } else {
+      // R (ULTIMATE): Shadow Domain — expands a huge Eclipse Void field slashing & exposing all threats
+      p.castAnimTimer = 0.5;
+      p.shadowDomainTimer = 7.0;
+      p.shadowDomainX = cx;
+      p.shadowDomainY = cy;
+      this.raceDomainTickTimer = 0.1;
+      p.invulnTimer = Math.max(p.invulnTimer, 0.9);
+      audio.playSfx('raceShadowDomainUlt');
+      this.triggerShake(0.32, 4.8);
+      this.spawnMagicFx({
+        kind: 'shadow_domain_ult',
+        x: cx,
+        y: cy,
+        w: 150,
+        h: 150,
+        facing: dir,
+        duration: 0.72,
+        frameCount: 6,
+      });
+      const ultDmg = 54 + Math.round(swordPower * 0.62);
+      for (const e of this.enemies) {
+        if (e.dead || (e.deathTimer ?? 0) > 0) continue;
+        const ecx = e.x + e.w / 2;
+        const ecy = e.y + e.h / 2;
+        if (Math.hypot(ecx - cx, ecy - cy) <= 175) {
+          e.voidMarkedTimer = Math.max(e.voidMarkedTimer ?? 0, 5.0);
+          e.slowTimer = Math.max(e.slowTimer ?? 0, 3.5);
+          this.damageEnemy(e, ultDmg, ecx >= cx ? 1 : -1, true, 'impale');
+        }
+      }
+      if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
+        if (Math.hypot(this.boss.x + this.boss.w / 2 - cx, this.boss.y + this.boss.h / 2 - cy) <= 190) {
+          this.boss.voidMarkedTimer = Math.max(this.boss.voidMarkedTimer ?? 0, 5.0);
+          this.damageBoss(ultDmg, true);
+        }
+      }
+      this.spawnBurst(cx, cy, '#7c3aed', 28, 165, true);
+    }
+    this.emitHud();
   }
 
   // -------------------------------------------------------------------------
@@ -4284,8 +5291,22 @@ export class ShadowOfAetherEngine {
       if (e.idlePauseTimer > 0) e.idlePauseTimer -= dt;
       if ((e.blockTimer ?? 0) > 0) e.blockTimer = (e.blockTimer ?? 0) - dt;
       if ((e.slowTimer ?? 0) > 0) e.slowTimer = Math.max(0, (e.slowTimer ?? 0) - dt);
+      if ((e.voidMarkedTimer ?? 0) > 0) e.voidMarkedTimer = Math.max(0, (e.voidMarkedTimer ?? 0) - dt);
       if ((e.jumpCooldown ?? 0) > 0) e.jumpCooldown = Math.max(0, (e.jumpCooldown ?? 0) - dt);
       if ((e.dodgeCooldown ?? 0) > 0) e.dodgeCooldown = Math.max(0, (e.dodgeCooldown ?? 0) - dt);
+
+      const raceProf = this.getRaceProfile();
+      const eMidX = e.x + e.w / 2;
+      const eMidY = e.y + e.h / 2;
+      const pMidX = p.x + p.w / 2;
+      const pMidY = p.y + p.h / 2;
+      e.darkAuraExposed =
+        raceProf.darkAuraRadius > 0 &&
+        Math.hypot(eMidX - pMidX, eMidY - pMidY) <= raceProf.darkAuraRadius;
+      if (p.shadowDomainTimer > 0 && Math.hypot(eMidX - p.shadowDomainX, eMidY - p.shadowDomainY) <= 190) {
+        e.slowTimer = Math.max(e.slowTimer ?? 0, 0.35);
+        e.darkAuraExposed = true;
+      }
 
       // Poison / Solar / Inferno burn DoT from equipped swords
       if ((e.burnTimer ?? 0) > 0 || (e.poisonTimer ?? 0) > 0) {
@@ -5455,10 +6476,11 @@ export class ShadowOfAetherEngine {
 
     const sword = this.getEquippedSword();
     const boostedAmount = this.applySanctuaryOffense(amount);
+    const raceProfile = this.getRaceProfile();
     const hasAbility = !!sword && sword.abilityKind !== 'none';
     const streakCritBonus = Math.min(0.18, Math.floor(this.combatStreak / 3) * 0.06);
     const sanctuaryCritBonus = Math.max(0, this.sanctuaryBonuses.bonusCritPct) / 100;
-    const isCrit = Math.random() < ((sword?.critChance ?? 0.08) + streakCritBonus + sanctuaryCritBonus + (sword?.abilityKind === 'eclipse_crit' && (e.slowTimer ?? 0) > 0 ? 0.25 : 0));
+    const isCrit = Math.random() < ((sword?.critChance ?? 0.08) + streakCritBonus + sanctuaryCritBonus + raceProfile.critBonus + (sword?.abilityKind === 'eclipse_crit' && (e.slowTimer ?? 0) > 0 ? 0.25 : 0));
     const critMult = isCrit ? (sword?.critMultiplier ?? 1.45) : 1;
     const isStaggered = (e.staggerTimer ?? 0) > 0;
     const staggerMult = isStaggered ? 1.35 : 1;
@@ -5466,6 +6488,11 @@ export class ShadowOfAetherEngine {
       sword && sword.abilityKind === 'royal_execute' && e.hp <= e.maxHp * 0.5
         ? 1.38
         : 1;
+    const raceShieldOffMult = e.shieldHp > 0 ? raceProfile.bossShieldOffenseMult : 1;
+    const raceDarkAuraMult = e.darkAuraExposed ? raceProfile.darkAuraDefShredMult : 1;
+    const raceVoidMarkMult = (e.voidMarkedTimer ?? 0) > 0 ? 1.35 : 1;
+    const raceOffenseTotalMult =
+      raceProfile.baseOffenseMult * raceShieldOffMult * raceDarkAuraMult * raceVoidMarkMult;
     const isPhase2World = (this.level.phase ?? 1) === 2;
     // Phase 2 Hell demons: 2x immune (0.5x damage) to ALL swords up through Mythic!
     const phase2MythicImmune =
@@ -5483,7 +6510,10 @@ export class ShadowOfAetherEngine {
       this.level.id >= 5 &&
       (!sword || sword.rarity === 'common' || sword.rarity === 'uncommon' || sword.rarity === 'rare');
     const resistTag = phase2MythicImmune ? ' (2x IMMUNE)' : lowTierResist ? ' (RESIST)' : '';
-    const rawDmgBase = Math.max(1, Math.round(boostedAmount * critMult * executeMult * staggerMult));
+    const rawDmgBase = Math.max(
+      1,
+      Math.round(boostedAmount * raceOffenseTotalMult * critMult * executeMult * staggerMult)
+    );
     const rawDmg = phase2MythicImmune
       ? Math.max(1, Math.round(rawDmgBase * 0.5))
       : lowTierResist
@@ -5572,6 +6602,23 @@ export class ShadowOfAetherEngine {
       dmgColor,
       'damage'
     );
+
+    // Race Life Steal (Demon / Demonic Form / Shadow Domain)
+    if (raceProfile.lifeStealRatio > 0 && this.player.hp < this.player.maxHp) {
+      const lifeStealHeal = Math.max(1, Math.round(finalDmg * raceProfile.lifeStealRatio));
+      const beforeHp = this.player.hp;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + lifeStealHeal);
+      const gained = Math.round(this.player.hp - beforeHp);
+      if (gained >= 1) {
+        this.addFloatingText(
+          this.player.x + this.player.w / 2 - 4,
+          this.player.y - 16,
+          `+${gained} HP`,
+          '#f43f5e',
+          'heal'
+        );
+      }
+    }
 
     // Strictly apply special abilities ONLY for Rare+ swords (Common/Uncommon have abilityKind === 'none')
     if (sword && hasAbility) {
@@ -8324,10 +9371,11 @@ export class ShadowOfAetherEngine {
 
     const sword = this.getEquippedSword();
     const boostedAmount = this.applySanctuaryOffense(amount);
+    const raceProfile = this.getRaceProfile();
     const hasAbility = !!sword && sword.abilityKind !== 'none';
     const streakCritBonus = Math.min(0.18, Math.floor(this.combatStreak / 3) * 0.06);
     const sanctuaryCritBonus = Math.max(0, this.sanctuaryBonuses.bonusCritPct) / 100;
-    const isCrit = Math.random() < ((sword?.critChance ?? 0.08) + streakCritBonus + sanctuaryCritBonus);
+    const isCrit = Math.random() < ((sword?.critChance ?? 0.08) + streakCritBonus + sanctuaryCritBonus + raceProfile.critBonus);
     const critMult = isCrit ? (sword?.critMultiplier ?? 1.45) : 1;
     const isBossStaggered = (b.staggerTimer ?? 0) > 0;
     const staggerMult = isBossStaggered ? 1.3 : 1;
@@ -8341,6 +9389,10 @@ export class ShadowOfAetherEngine {
         : sword && hasAbility && (sword.element === 'void' || sword.element === 'poison')
         ? 1.07
         : 1;
+    const raceDarkAuraMult = b.darkAuraExposed ? raceProfile.darkAuraDefShredMult : 1;
+    const raceVoidMarkMult = (b.voidMarkedTimer ?? 0) > 0 ? 1.35 : 1;
+    const raceOffenseTotalMult =
+      raceProfile.baseOffenseMult * raceProfile.bossShieldOffenseMult * raceDarkAuraMult * raceVoidMarkMult;
 
     // Phase 2 Hell Bosses: 2x immune (0.5x dmg) to ALL swords up through Mythic; Divine/Demon bypass & deal heavy strikes
     const isPhase2World = (this.level.phase ?? 1) === 2;
@@ -8389,7 +9441,10 @@ export class ShadowOfAetherEngine {
       }
     }
 
-    const baseDmg = Math.max(1, Math.round(boostedAmount * critMult * elemMult * executeMult * staggerMult));
+    const baseDmg = Math.max(
+      1,
+      Math.round(boostedAmount * raceOffenseTotalMult * critMult * elemMult * executeMult * staggerMult)
+    );
     const maxSingleHitCap = isPhase2World
       ? Math.max(90, Math.round(b.maxHp * (isSecretEmperor ? 0.042 : 0.085)))
       : isHighBoss
@@ -8518,6 +9573,21 @@ export class ShadowOfAetherEngine {
       tierArmorMult < 0.5 ? '#cbd5e1' : isCrit || isBossStaggered ? '#fde047' : sword?.primaryColor === '#ffffff' && isPhase2World ? '#fb923c' : sword?.primaryColor ?? (isPhase2World ? '#fb923c' : '#ffffff'),
       'damage'
     );
+    if (raceProfile.lifeStealRatio > 0 && this.player.hp < this.player.maxHp) {
+      const lifeStealHeal = Math.max(1, Math.round(finalDmg * raceProfile.lifeStealRatio));
+      const beforeHp = this.player.hp;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + lifeStealHeal);
+      const gained = Math.round(this.player.hp - beforeHp);
+      if (gained >= 1) {
+        this.addFloatingText(
+          this.player.x + this.player.w / 2 - 4,
+          this.player.y - 16,
+          `+${gained} HP`,
+          '#f43f5e',
+          'heal'
+        );
+      }
+    }
     if (sword && hasAbility) {
       if (sword.healOnHit > 0 && this.player.hp < this.player.maxHp) {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + sword.healOnHit);
@@ -9091,17 +10161,38 @@ export class ShadowOfAetherEngine {
     if (p.invulnTimer > 0 || p.shadowStepTimer > 0) return;
 
     if (p.shieldTimer > 0 && p.shieldCharges > 0) {
+      const blockedWithKind = p.raceShieldKind;
       p.shieldCharges--;
-      p.shieldTimer = 0;
+      if (p.shieldCharges <= 0) {
+        p.shieldTimer = 0;
+        p.raceShieldKind = null;
+      }
       p.invulnTimer = 0.85;
       p.jumpsLeft = Math.max(p.jumpsLeft, 1);
       audio.playSfx('shieldPulse');
+      if (blockedWithKind === 'fusion') {
+        const px = p.x + p.w / 2;
+        const py = p.y + p.h / 2;
+        this.damageNearbyEnemies(px, py, 74, 34, -1, '#e879f9', { push: 16 });
+        this.spawnCombatBeam({
+          kind: 'nova_ring',
+          x1: px,
+          y1: py,
+          x2: px,
+          y2: py,
+          color: '#e879f9',
+          accent: '#fde047',
+          width: 48,
+          life: 0.3,
+        });
+        this.spawnBurst(px, py, '#e879f9', 16, 130, true);
+      }
       this.spawnMagicFx({
-        kind: 'shield_break',
+        kind: blockedWithKind === 'divine' ? 'angel_divine_shield' : 'shield_break',
         x: p.x + p.w / 2,
         y: p.y + p.h / 2,
-        w: 26,
-        h: 26,
+        w: 28,
+        h: 28,
         facing: p.facing,
         duration: 0.24,
         frameCount: 3,
@@ -9119,12 +10210,20 @@ export class ShadowOfAetherEngine {
         followPlayer: true,
       });
       this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#fbbf24', 18, 125, true);
-      this.addFloatingText(p.x, p.y - 8, 'BLOCKED!', '#fbbf24');
+      this.addFloatingText(
+        p.x,
+        p.y - 8,
+        blockedWithKind === 'fusion' ? 'COUNTER BLOCK!' : p.shieldCharges > 0 ? 'DIVINE GUARD!' : 'BLOCKED!',
+        blockedWithKind === 'fusion' ? '#e879f9' : '#fbbf24'
+      );
       this.emitHud();
       return;
     }
 
-    const defenseFactor = 1 - Math.min(75, Math.max(0, this.sanctuaryBonuses.defensePct)) / 100;
+    const raceProfile = this.getRaceProfile();
+    const defenseFactor =
+      (1 - Math.min(75, Math.max(0, this.sanctuaryBonuses.defensePct)) / 100) *
+      raceProfile.damageTakenMult;
     const mitigatedAmount = Math.max(1, Math.round(amount * defenseFactor));
     p.hp -= mitigatedAmount;
     p.invulnTimer = 1.05;
@@ -9904,6 +11003,59 @@ export class ShadowOfAetherEngine {
     this.renderCollectiblesHD(ctx);
     this.renderEnemiesHD(ctx);
     this.renderBossHD(ctx);
+    if (this.player.shadowDomainTimer > 0) {
+      const dx = this.player.shadowDomainX;
+      const dy = this.player.shadowDomainY;
+      const radius = 190;
+      const domAlpha = Math.min(1, this.player.shadowDomainTimer * 1.4);
+      ctx.save();
+      ctx.globalAlpha = domAlpha;
+      const domGrad = ctx.createRadialGradient(dx, dy, 12, dx, dy, radius);
+      domGrad.addColorStop(0, 'rgba(3, 1, 10, 0.52)');
+      domGrad.addColorStop(0.68, 'rgba(76, 29, 149, 0.34)');
+      domGrad.addColorStop(0.95, 'rgba(139, 92, 246, 0.16)');
+      domGrad.addColorStop(1, 'rgba(139, 92, 246, 0)');
+      ctx.fillStyle = domGrad;
+      ctx.beginPath();
+      ctx.arc(dx, dy, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Double eclipsed domain perimeter ring
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.78)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(dx, dy, radius - 2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.52)';
+      ctx.setLineDash([7, 5]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(dx, dy, radius - 8, this.worldTime * 0.8, this.worldTime * 0.8 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Rotating central eclipse sigil
+      ctx.fillStyle = '#04010c';
+      ctx.beginPath();
+      ctx.arc(dx, dy, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Void dimensional spokes
+      ctx.strokeStyle = 'rgba(139, 92, 246, 0.42)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 6; i++) {
+        const ang = this.worldTime * 0.9 + (i * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.moveTo(dx + Math.cos(ang) * 20, dy + Math.sin(ang) * 20);
+        ctx.lineTo(dx + Math.cos(ang) * (radius - 6), dy + Math.sin(ang) * (radius - 6));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     this.renderPlayerHD(ctx);
     this.renderProjectilesHD(ctx);
     this.renderMagicFxHD(ctx);
@@ -9972,6 +11124,46 @@ export class ShadowOfAetherEngine {
       playerScreenY,
       combatPulse
     );
+
+    // Shadow Race Passive: Void Sense directional edge radar chevrons for off-screen threats
+    if (this.getRaceProfile().voidSenseActive) {
+      const threats: { x: number; y: number; isBoss: boolean }[] = [];
+      for (const e of this.enemies) {
+        if (!e.dead && e.animState !== 'death') {
+          threats.push({ x: e.x + e.w / 2, y: e.y + e.h / 2, isBoss: false });
+        }
+      }
+      if (this.boss && !this.boss.defeated && !this.boss.dying) {
+        threats.push({ x: this.boss.x + this.boss.w / 2, y: this.boss.y + this.boss.h / 2, isBoss: true });
+      }
+      ctx.save();
+      for (const th of threats) {
+        const sx = (th.x - this.camX) * RENDER_SCALE;
+        const sy = (th.y - this.camY) * RENDER_SCALE;
+        if (sx >= 14 && sx <= targetW - 14 && sy >= 14 && sy <= targetH - 14) continue;
+        const clampedX = Math.max(18, Math.min(targetW - 18, sx));
+        const clampedY = Math.max(24, Math.min(targetH - 24, sy));
+        const ang = Math.atan2(sy - playerScreenY, sx - playerScreenX);
+        const pulse = 0.65 + 0.35 * Math.sin(this.worldTime * 8);
+        ctx.save();
+        ctx.translate(clampedX, clampedY);
+        ctx.rotate(ang);
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = th.isBoss ? '#f43f5e' : '#c084fc';
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(9, 0);
+        ctx.lineTo(-5, -5.5);
+        ctx.lineTo(-2.5, 0);
+        ctx.lineTo(-5, 5.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
   }
 
   private renderMainMenuVista(ctx: CanvasRenderingContext2D): void {
@@ -15044,6 +16236,60 @@ export class ShadowOfAetherEngine {
             : '#67e8f9';
         renderShieldDome25D(ctx, cx, cy, 11.5, this.worldTime, sc, isHellBar ? '#f43f5e' : '#ffffff', isHellBar);
       }
+
+      if (e.animState !== 'death') {
+        if (this.getRaceProfile().voidSenseActive) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(192, 132, 252, 0.8)';
+          ctx.lineWidth = 0.85;
+          const ry = e.y - 11.5;
+          ctx.beginPath();
+          ctx.moveTo(cx, ry - 2.6);
+          ctx.lineTo(cx + 2.6, ry);
+          ctx.lineTo(cx, ry + 2.6);
+          ctx.lineTo(cx - 2.6, ry);
+          ctx.closePath();
+          ctx.stroke();
+          ctx.fillStyle = '#67e8f9';
+          ctx.beginPath();
+          ctx.arc(cx, ry, 0.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        if ((e.voidMarkedTimer ?? 0) > 0) {
+          const pulse = 13.5 + Math.sin(this.worldTime * 10) * 1.4;
+          ctx.save();
+          ctx.strokeStyle = '#c084fc';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(cx, cy, pulse, 0, Math.PI * 2);
+          ctx.stroke();
+          // Void Sense Eye Sigil overhead
+          const ey = e.y - 8;
+          ctx.fillStyle = '#070214';
+          ctx.beginPath();
+          ctx.ellipse(cx, ey, 5.2, 2.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#e879f9';
+          ctx.lineWidth = 1.0;
+          ctx.stroke();
+          ctx.fillStyle = '#67e8f9';
+          ctx.beginPath();
+          ctx.arc(cx, ey, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (e.darkAuraExposed) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(168, 85, 247, 0.72)';
+          ctx.lineWidth = 1.1;
+          ctx.setLineDash([3.5, 2.5]);
+          ctx.beginPath();
+          ctx.ellipse(cx, e.y + e.h, 12, 3.6, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+      }
     }
   }
 
@@ -15306,7 +16552,7 @@ export class ShadowOfAetherEngine {
 
     // 2.5D Volumetric Dash / Shadow Step Afterimage Trail
     for (const img of p.afterimages) {
-      renderHero25DAfterimage(ctx, img.x, img.y, p.w, p.h, img.facing, img.alpha, img.tint, noWhiteHero);
+      renderHero25DAfterimage(ctx, img.x, img.y, p.w, p.h, img.facing, img.alpha, img.tint, noWhiteHero, this.selectedRace);
     }
 
     if (p.invulnTimer > 0 && p.hurtAnimTimer <= 0 && Math.floor(this.worldTime * 22) % 2 === 0) {
@@ -15342,6 +16588,7 @@ export class ShadowOfAetherEngine {
     // Volumetric 2.5D Hero Kael Back-Depth Pass: grounded dual shadow, billowing 2.5D mantle & sculpted scarf
     const footX = p.x + p.w / 2;
     const footY = p.y + p.h;
+    const rageRatio = this.selectedRace === 'demon' && p.maxHp > 0 ? Math.max(0, Math.min(1, 1 - p.hp / p.maxHp)) : 0;
     renderHero25DBackPass(
       ctx,
       footX,
@@ -15353,7 +16600,8 @@ export class ShadowOfAetherEngine {
       this.scarfNodes,
       flareCol,
       accentCol,
-      noWhiteHero
+      noWhiteHero,
+      this.selectedRace
     );
 
     const attacking = p.swordSlashTimer > 0 || p.swordCastTimer > 0 || p.castAnimTimer > 0;
@@ -15394,9 +16642,15 @@ export class ShadowOfAetherEngine {
       parryFlash: this.parryFlashTimer,
       isDemonWeapon: isDemonSword,
       isHellPhase: isHell,
+      race: this.selectedRace,
+      angelsGraceActive: p.angelsGraceTimer > 0,
+      demonicFormActive: p.demonicFormTimer > 0,
+      hybridOverdriveActive: p.balanceAuraTimer > 0,
+      shadowDomainActive: p.shadowDomainTimer > 0,
+      rageRatio,
     });
 
-    renderHero25DFrontRim(ctx, footX, footY, p.facing, this.squashX, this.squashY, accentCol, noWhiteHero);
+    renderHero25DFrontRim(ctx, footX, footY, p.facing, this.squashX, this.squashY, accentCol, noWhiteHero, this.selectedRace);
 
     // 2. Render Equipped Sword in True 3D attached directly into Kael's articulated grip hand!
     if (eqSword) {
@@ -15429,7 +16683,7 @@ export class ShadowOfAetherEngine {
     }
 
     // 3. Front Gauntlet + Forearm overlay locking the 3D sword hilt firmly inside Kael's fist
-    renderHeroKael25DFrontGauntlet(ctx, grip, p.facing, p.hurtAnimTimer, this.worldTime);
+    renderHeroKael25DFrontGauntlet(ctx, grip, p.facing, p.hurtAnimTimer, this.worldTime, this.selectedRace);
 
     // Grounded abyssal fissure diamond seal under Kael's boots for Demon swords, or orbiting miniature crystals for Epic..Divine
     if (eqSword && eqSword.rarity === 'demon') {
@@ -15586,11 +16840,86 @@ export class ShadowOfAetherEngine {
       ctx.restore();
     }
 
+    // Active Race Aura & Ultimate Overlays
+    const raceProfile = this.getRaceProfile();
+    if (raceProfile.darkAuraRadius > 0) {
+      const rx = p.x + p.w / 2;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(139, 92, 246, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.ellipse(rx, p.y + p.h - 1, raceProfile.darkAuraRadius * 0.48, 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    if (p.angelsGraceTimer > 0) {
+      const rx = p.x + p.w / 2;
+      const ry = p.y + p.h / 2;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const colGrad = ctx.createLinearGradient(rx - 18, 0, rx + 18, 0);
+      colGrad.addColorStop(0, 'rgba(251, 191, 36, 0)');
+      colGrad.addColorStop(0.5, 'rgba(253, 224, 71, 0.34)');
+      colGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = colGrad;
+      ctx.fillRect(rx - 18, p.y - 54, 36, p.h + 54);
+      // Orbiting celestial crystals
+      for (let i = 0; i < 4; i++) {
+        const a = this.worldTime * 4.2 + (i * Math.PI) / 2;
+        render3DCrystalParticle(ctx, rx + Math.cos(a) * 16, ry + Math.sin(a) * 7, 2.3, this.worldTime, i, i % 2 === 0 ? '#fde047' : '#ffffff', false);
+      }
+      ctx.restore();
+    }
+    if (p.demonicFormTimer > 0) {
+      const rx = p.x + p.w / 2;
+      const ry = p.y + p.h / 2;
+      const pulseR = 17 + Math.sin(this.worldTime * 15) * 1.8;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(rx, ry, pulseR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(249, 115, 22, 0.6)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(rx, ry, pulseR * 0.78, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (p.balanceAuraTimer > 0) {
+      const rx = p.x + p.w / 2;
+      const ry = p.y + p.h / 2;
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.rotate(this.worldTime * 4.0);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI);
+      ctx.stroke();
+      ctx.strokeStyle = '#a855f7';
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      render3DCrystalParticle(ctx, 16, 0, 2.2, this.worldTime, 0, '#fde047', false);
+      render3DCrystalParticle(ctx, -16, 0, 2.2, this.worldTime, 2, '#c084fc', false);
+      ctx.restore();
+    }
+
     // Shield Pulse 2.5D energy sphere + rotating geodesic 2.5D barrier rings
     if (p.shieldTimer > 0 && p.shieldCharges > 0) {
       const cx = p.x + p.w / 2;
       const cy = p.y + p.h / 2;
-      renderShieldDome25D(ctx, cx, cy, 13.5, this.worldTime, isHell ? '#fb923c' : '#67e8f9', '#fef08a', isHell);
+      const shieldVar =
+        p.raceShieldKind === 'divine' ? 'divine' : p.raceShieldKind === 'fusion' ? 'fusion' : 'aether';
+      const sPrim =
+        shieldVar === 'divine' ? '#fde047' : shieldVar === 'fusion' ? '#e879f9' : isHell ? '#fb923c' : '#67e8f9';
+      const sAcc =
+        shieldVar === 'divine' ? '#fffbeb' : shieldVar === 'fusion' ? '#fde047' : '#fef08a';
+      renderShieldDome25D(ctx, cx, cy, 13.5, this.worldTime, sPrim, sAcc, isHell, shieldVar);
       renderShieldPulseRings25D(ctx, cx, cy, 13.5, this.worldTime);
     }
   }

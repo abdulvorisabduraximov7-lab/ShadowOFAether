@@ -123,6 +123,11 @@
           "type": "integer",
           "description": "Highest continuous hit streak achieved in combat."
         },
+        "race": {
+          "type": "string",
+          "enum": ["angel", "demon", "hybrid", "shadow"],
+          "description": "Selected player race (chosen once free, changeable for 1000 diamonds)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -197,6 +202,11 @@
         "isOwnerBadge": {
           "type": "boolean",
           "description": "True only for the verified Creator account."
+        },
+        "race": {
+          "type": "string",
+          "enum": ["angel", "demon", "hybrid", "shadow"],
+          "description": "Selected player race emblem."
         },
         "updatedAt": {
           "type": "string",

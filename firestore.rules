@@ -50,6 +50,10 @@ service cloud.firestore {
         && (r != 'owner' || hasOwnerRankOnUser(targetUserId));
     }
 
+    function isValidRace(r) {
+      return r is string && r in ['angel', 'demon', 'hybrid', 'shadow'];
+    }
+
     function isValidSanctuaryRooms(rooms) {
       return rooms is map
         && rooms.keys().hasOnly(['hall', 'armory', 'trophy_vault', 'forge', 'observatory', 'abyss_altar'])
@@ -135,6 +139,7 @@ service cloud.firestore {
         ))
         && (!('equippedTitle' in data) || (data.equippedTitle is string && data.equippedTitle.size() <= 64))
         && (!('bestComboStreak' in data) || (data.bestComboStreak is int && data.bestComboStreak >= 0 && data.bestComboStreak <= 9999))
+        && (!('race' in data) || isValidRace(data.race))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -168,6 +173,7 @@ service cloud.firestore {
         && data.achievementsCount <= 96
         && data.isOwnerBadge is bool
         && (!data.isOwnerBadge || hasOwnerRankOnUser(targetUserId))
+        && (!('race' in data) || isValidRace(data.race))
         && data.updatedAt is timestamp;
     }
 
@@ -229,10 +235,14 @@ service cloud.firestore {
 
       allow update: if isVerifiedUser()
         && docId == 'playerCounter'
-        && incoming().diff(existing()).affectedKeys().hasOnly(['nextId', 'updatedAt'])
-        && existing().nextId is int
+        && incoming().keys().hasAll(['nextId', 'updatedAt'])
+        && incoming().keys().hasOnly(['nextId', 'updatedAt'])
         && incoming().nextId is int
-        && incoming().nextId == (existing().nextId < 2 ? 3 : existing().nextId + 1)
+        && (
+          (!('nextId' in existing()) || !(existing().nextId is int) || existing().nextId < 2)
+          ? incoming().nextId == 3
+          : incoming().nextId == existing().nextId + 1
+        )
         && incoming().nextId <= 999999999
         && incoming().updatedAt == request.time;
 
@@ -250,7 +260,6 @@ service cloud.firestore {
         && incoming().uid == request.auth.uid
         && incoming().keys().hasAll(['uid', 'nickKey', 'nickname', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['uid', 'nickKey', 'nickname', 'createdAt', 'updatedAt'])
-        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.nickname == incoming().nickname
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -262,7 +271,6 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt'])
         && incoming().nickKey == existing().nickKey
         && incoming().createdAt == existing().createdAt
-        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.nickname == incoming().nickname
         && incoming().updatedAt == request.time;
 
       allow delete: if isVerifiedUser()
@@ -291,7 +299,7 @@ service cloud.firestore {
           'phase2Unlocked', 'slainEnemies', 'defeatedBosses',
           'highestRankId', 'grantedOwnerRank', 'demonVitalityUnlocked', 'rankScore', 'equippedArmorId', 'ownedArmors',
           'sanctuaryRooms', 'sanctuaryDecorations', 'unlockedAchievements',
-          'claimedAchievements', 'equippedTitle', 'bestComboStreak',
+          'claimedAchievements', 'equippedTitle', 'bestComboStreak', 'race',
           'createdAt', 'updatedAt'
         ])
         && incoming().createdAt == request.time
@@ -310,7 +318,7 @@ service cloud.firestore {
               'phase2Unlocked', 'slainEnemies', 'defeatedBosses',
               'highestRankId', 'grantedOwnerRank', 'demonVitalityUnlocked', 'rankScore', 'equippedArmorId', 'ownedArmors',
               'sanctuaryRooms', 'sanctuaryDecorations', 'unlockedAchievements',
-              'claimedAchievements', 'equippedTitle', 'bestComboStreak',
+              'claimedAchievements', 'equippedTitle', 'bestComboStreak', 'race',
               'createdAt', 'updatedAt'
             ])
             && ((!('uid' in existing()) || !(existing().uid is string) || existing().uid != request.auth.uid) ? incoming().uid == request.auth.uid : incoming().uid == existing().uid)
@@ -361,7 +369,7 @@ service cloud.firestore {
         ])
         && incoming().keys().hasOnly([
           'uid', 'playerNumericId', 'nickname', 'rankId', 'rankScore', 'equippedTitle',
-          'highestSwordRarity', 'sanctuaryLevel', 'achievementsCount', 'isOwnerBadge', 'updatedAt'
+          'highestSwordRarity', 'sanctuaryLevel', 'achievementsCount', 'isOwnerBadge', 'race', 'updatedAt'
         ])
         && incoming().updatedAt == request.time;
 
@@ -373,7 +381,7 @@ service cloud.firestore {
             && isValidLeaderboardEntry(incoming(), userId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'playerNumericId', 'nickname', 'rankId', 'rankScore', 'equippedTitle',
-              'highestSwordRarity', 'sanctuaryLevel', 'achievementsCount', 'isOwnerBadge', 'updatedAt'
+              'highestSwordRarity', 'sanctuaryLevel', 'achievementsCount', 'isOwnerBadge', 'race', 'updatedAt'
             ])
             && incoming().uid == existing().uid
             && incoming().updatedAt == request.time

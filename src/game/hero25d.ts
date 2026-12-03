@@ -1,6 +1,7 @@
 import type { HeroAnimState } from './sprites';
 import type { SwordFinisherPose } from './swordChoreography';
 import type { SwordAttackStyle } from './types';
+import type { PlayerRaceId } from './races';
 
 export interface Hero25DParams {
   footX: number;
@@ -27,6 +28,12 @@ export interface Hero25DParams {
   parryFlash?: number;
   isDemonWeapon?: boolean;
   isHellPhase?: boolean;
+  race?: PlayerRaceId | null;
+  angelsGraceActive?: boolean;
+  demonicFormActive?: boolean;
+  hybridOverdriveActive?: boolean;
+  shadowDomainActive?: boolean;
+  rageRatio?: number;
 }
 
 export interface Hero25DGripResult {
@@ -623,14 +630,26 @@ export function renderHeroKael25DBody(
   const cosS = Math.cos(spinAngle);
   const sinS = Math.sin(spinAngle);
 
+  const race = params.race ?? null;
+  const raceBodyScale =
+    race === 'demon' && params.demonicFormActive
+      ? 1.13
+      : race === 'angel' && params.angelsGraceActive
+      ? 1.07
+      : race === 'hybrid' && params.hybridOverdriveActive
+      ? 1.07
+      : race === 'shadow' && params.shadowDomainActive
+      ? 1.06
+      : 1;
+
   const transformPt = (lx: number, ly: number) => {
-    let px = lx;
-    let py = ly;
+    let px = lx * raceBodyScale;
+    let py = ly * raceBodyScale;
     if (hasSpin) {
-      const dx = px - spinPivotX;
-      const dy = py - spinPivotY;
-      px = spinPivotX + dx * cosS - dy * sinS;
-      py = spinPivotY + dx * sinS + dy * cosS;
+      const dx = px - spinPivotX * raceBodyScale;
+      const dy = py - spinPivotY * raceBodyScale;
+      px = spinPivotX * raceBodyScale + dx * cosS - dy * sinS;
+      py = spinPivotY * raceBodyScale + dx * sinS + dy * cosS;
     }
     const cosL = Math.cos(leanRad);
     const sinL = Math.sin(leanRad);
@@ -648,7 +667,7 @@ export function renderHeroKael25DBody(
 
   ctx.save();
   ctx.translate(footX, footY);
-  ctx.scale(squashX, squashY);
+  ctx.scale(squashX * raceBodyScale, squashY * raceBodyScale);
   ctx.rotate(leanRad);
   if (hasSpin) {
     ctx.translate(spinPivotX, spinPivotY);
@@ -659,14 +678,390 @@ export function renderHeroKael25DBody(
   const noWhiteHero = Boolean(params.isHellPhase || params.isDemonWeapon);
   const parryGold = (params.parryFlash ?? 0) > 0;
   const hurtFlash = hurtTimer > 0 && Math.floor(worldTime * 30) % 2 === 0;
-  const tunicFront = parryGold ? '#78350f' : hurtFlash ? '#fecdd3' : '#28324d';
-  const tunicDepth = parryGold ? '#451a03' : hurtFlash ? '#be123c' : '#111629';
-  const tunicRim = parryGold ? '#fde047' : hurtFlash ? (noWhiteHero ? '#fb923c' : '#ffffff') : '#64748b';
-  const bootFront = hurtFlash ? '#fda4af' : '#9a521d';
-  const bootDepth = '#4a2109';
-  const bootSpec = '#fbbf24';
 
-  // ---- 0. Twin 2.5D Astral / Abyssal Wings behind torso during K-Skill cast_burst ----
+  // Race-tuned HD 2.5D Armor & Boot Palettes
+  let tunicFront = '#28324d';
+  let tunicTopGrad = '#435275';
+  let tunicDepth = '#111629';
+  let tunicRim = '#64748b';
+  let bootFront = '#9a521d';
+  let bootDepth = '#4a2109';
+  let bootSpec = '#fbbf24';
+  let collarMain = '#06b6d4';
+  let collarTop = '#67e8f9';
+  let collarDepth = '#0e7490';
+  let pauldronFront = '#435275';
+  let pauldronTop = '#94a3b8';
+  let pauldronDepth = '#161b2e';
+  let pauldronTrim = '#fbbf24';
+  let greaveFront = '#334155';
+  let greaveDepth = '#161b2e';
+
+  if (race === 'angel') {
+    tunicFront = '#cbd5e1';
+    tunicTopGrad = '#fef9c3';
+    tunicDepth = '#475569';
+    tunicRim = '#fde047';
+    bootFront = '#d97706';
+    bootDepth = '#78350f';
+    bootSpec = '#fef08a';
+    collarMain = '#f59e0b';
+    collarTop = '#fef08a';
+    collarDepth = '#92400e';
+    pauldronFront = '#f8fafc';
+    pauldronTop = '#fde047';
+    pauldronDepth = '#64748b';
+    pauldronTrim = '#f59e0b';
+    greaveFront = '#e2e8f0';
+    greaveDepth = '#64748b';
+  } else if (race === 'demon') {
+    tunicFront = '#270a12';
+    tunicTopGrad = '#7f1d1d';
+    tunicDepth = '#090205';
+    tunicRim = '#f43f5e';
+    bootFront = '#7f1d1d';
+    bootDepth = '#26040a';
+    bootSpec = '#fb923c';
+    collarMain = '#be123c';
+    collarTop = '#fb7185';
+    collarDepth = '#4c0519';
+    pauldronFront = '#450a0a';
+    pauldronTop = '#e11d48';
+    pauldronDepth = '#140307';
+    pauldronTrim = '#fb923c';
+    greaveFront = '#3f0c18';
+    greaveDepth = '#140307';
+  } else if (race === 'hybrid') {
+    tunicFront = '#311b54';
+    tunicTopGrad = '#6d28d9';
+    tunicDepth = '#130826';
+    tunicRim = '#e879f9';
+    bootFront = '#7e22ce';
+    bootDepth = '#2e1065';
+    bootSpec = '#fde047';
+    collarMain = '#a855f7';
+    collarTop = '#fde047';
+    collarDepth = '#4c1d95';
+    pauldronFront = '#581c87';
+    pauldronTop = '#fef08a';
+    pauldronDepth = '#1e1b4b';
+    pauldronTrim = '#fde047';
+    greaveFront = '#3b0764';
+    greaveDepth = '#170a2e';
+  } else if (race === 'shadow') {
+    tunicFront = '#17112b';
+    tunicTopGrad = '#3b246e';
+    tunicDepth = '#070411';
+    tunicRim = '#8b5cf6';
+    bootFront = '#2e1065';
+    bootDepth = '#090414';
+    bootSpec = '#67e8f9';
+    collarMain = '#4c1d95';
+    collarTop = '#c084fc';
+    collarDepth = '#1e103d';
+    pauldronFront = '#1e1038';
+    pauldronTop = '#8b5cf6';
+    pauldronDepth = '#06030d';
+    pauldronTrim = '#67e8f9';
+    greaveFront = '#1e1538';
+    greaveDepth = '#070411';
+  }
+
+  if (parryGold) {
+    tunicFront = '#78350f';
+    tunicDepth = '#451a03';
+    tunicRim = '#fde047';
+  } else if (hurtFlash) {
+    tunicFront = '#fecdd3';
+    tunicTopGrad = '#fecdd3';
+    tunicDepth = '#be123c';
+    tunicRim = noWhiteHero ? '#fb923c' : '#ffffff';
+    bootFront = '#fda4af';
+  }
+
+  // ---- 0A. PERSISTENT HD RACE WINGS, VOID CHAINS & ULTIMATE CORONAS ----
+  if (race) {
+    const flap = Math.sin(worldTime * 4.6 + t * 1.4) * 1.65;
+    const isMoving = Math.abs(vx) > 25 || Math.abs(vy) > 25;
+    const wingSpreadMult =
+      (race === 'angel' && params.angelsGraceActive) ||
+      (race === 'demon' && params.demonicFormActive) ||
+      (race === 'hybrid' && params.hybridOverdriveActive) ||
+      (race === 'shadow' && params.shadowDomainActive)
+        ? 1.44
+        : isMoving
+        ? 1.12
+        : 1.0;
+
+    const drawFeatheredAngelWing = (s: number, ult: boolean, span: number) => {
+      // Radiant outer celestial halo glow behind wing
+      if (ult) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.42;
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.ellipse(s * (4 + span * 0.62), hipLocalY - 8.8 - flap * 0.5, span * 0.55, 6.2, s * -0.32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 6 Layered Individual Feathers (ivory -> sunlit gold)
+      for (let f = 0; f < 6; f++) {
+        const ff = f / 5;
+        const tipX = s * (3.2 + span * (1.06 - ff * 0.48));
+        const tipY = hipLocalY - (14.2 - ff * 11.2) - flap * (1.0 - ff * 0.55);
+        const rootX = s * 1.4;
+        const rootY = hipLocalY - 4.8 + ff * 0.55;
+        const wGrad = ctx.createLinearGradient(rootX, rootY, tipX, tipY);
+        wGrad.addColorStop(0, '#fef3c7');
+        wGrad.addColorStop(0.55, '#ffffff');
+        wGrad.addColorStop(1, ult ? '#fde047' : '#fde68a');
+        ctx.fillStyle = wGrad;
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(rootX, rootY);
+        ctx.quadraticCurveTo(
+          (rootX + tipX) * 0.5 + s * 1.4,
+          tipY - 1.5,
+          tipX,
+          tipY
+        );
+        ctx.quadraticCurveTo(
+          (rootX + tipX) * 0.5,
+          tipY + 2.1,
+          rootX,
+          rootY + 1.2
+        );
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Upper Golden Armored Wing Shoulder Pinion
+      ctx.fillStyle = '#fbbf24';
+      ctx.strokeStyle = '#fffbeb';
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(s * 1.2, hipLocalY - 5.2);
+      ctx.quadraticCurveTo(s * (3.6 + span * 0.38), hipLocalY - 11.4 - flap * 0.5, s * (4.4 + span * 0.56), hipLocalY - 9.8 - flap * 0.45);
+      ctx.lineTo(s * (2.6 + span * 0.28), hipLocalY - 4.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    };
+
+    const drawSerratedDemonWing = (s: number, ult: boolean, span: number, primary: string, edge: string, boneGlow: string) => {
+      // Upper wing bone arm + curved talon claw spike
+      const elbowX = s * (3.6 + span * 0.44);
+      const elbowY = hipLocalY - 15.6 - flap * 0.65;
+      const outerTipX = s * (4.4 + span * 1.08);
+      const outerTipY = hipLocalY - 12.6 - flap * 0.72;
+      const midTipX = s * (3.4 + span * 0.86);
+      const midTipY = hipLocalY - 3.6;
+      const lowTipX = s * (2.4 + span * 0.52);
+      const lowTipY = hipLocalY - 0.5;
+
+      const dGrad = ctx.createLinearGradient(0, elbowY, outerTipX, lowTipY);
+      dGrad.addColorStop(0, '#140308');
+      dGrad.addColorStop(0.5, primary);
+      dGrad.addColorStop(1, edge);
+      ctx.fillStyle = dGrad;
+      ctx.strokeStyle = '#070104';
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.moveTo(s * 1.2, hipLocalY - 4.8);
+      ctx.lineTo(elbowX, elbowY);
+      ctx.lineTo(outerTipX, outerTipY);
+      ctx.quadraticCurveTo(s * (3.0 + span * 0.74), hipLocalY - 7.6, midTipX, midTipY);
+      ctx.quadraticCurveTo(s * (2.2 + span * 0.58), hipLocalY - 4.4, lowTipX, lowTipY);
+      ctx.quadraticCurveTo(s * (1.2 + span * 0.25), hipLocalY - 2.4, s * 1.2, hipLocalY - 2.0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing magma / violet vein ribs + bone talon claw
+      ctx.strokeStyle = boneGlow;
+      ctx.lineWidth = ult ? 1.05 : 0.8;
+      ctx.beginPath();
+      ctx.moveTo(s * 1.4, hipLocalY - 4.8);
+      ctx.lineTo(elbowX, elbowY);
+      ctx.lineTo(outerTipX, outerTipY);
+      ctx.moveTo(elbowX, elbowY + 1.0);
+      ctx.lineTo(midTipX, midTipY);
+      ctx.moveTo(elbowX, elbowY + 1.2);
+      ctx.lineTo(lowTipX, lowTipY);
+      ctx.stroke();
+
+      // Wing apex claw horn
+      ctx.fillStyle = '#0a0206';
+      ctx.strokeStyle = boneGlow;
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(elbowX, elbowY);
+      ctx.lineTo(elbowX + s * 0.8, elbowY - 2.4);
+      ctx.lineTo(elbowX + s * 1.3, elbowY + 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    };
+
+    if (race === 'angel') {
+      const ult = Boolean(params.angelsGraceActive);
+      const span = (13.2 + flap * 0.4) * wingSpreadMult;
+      ctx.save();
+      for (const s of [-1, 1]) {
+        drawFeatheredAngelWing(s, ult, span);
+      }
+      if (ult) {
+        // Extra Upper Seraph Pinion Pair during Angel's Grace Ult
+        ctx.save();
+        ctx.translate(0, -3.5);
+        ctx.scale(0.75, 0.75);
+        for (const s of [-1, 1]) {
+          drawFeatheredAngelWing(s, true, span * 0.92);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    } else if (race === 'demon') {
+      const ult = Boolean(params.demonicFormActive);
+      const rage = Math.max(0, Math.min(1, params.rageRatio ?? 0));
+      const span = (13.0 + flap * 0.35 + rage * 2.5) * wingSpreadMult;
+      ctx.save();
+      for (const s of [-1, 1]) {
+        drawSerratedDemonWing(s, ult || rage > 0.35, span, '#6b0f26', ult ? '#fb923c' : '#be123c', ult || rage > 0.35 ? '#fb923c' : '#f43f5e');
+      }
+      // Heavy Iron Demon Waist Chain + Whipping Spiked Tail
+      const tailSway = Math.sin(worldTime * (ult ? 9 : 4.5)) * (ult ? 2.5 : 1.3);
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = ult ? 1.65 : 1.15;
+      ctx.beginPath();
+      ctx.moveTo(-facing * 1.2, hipLocalY - 0.5);
+      ctx.quadraticCurveTo(-facing * 6.5, hipLocalY + 1.5 + tailSway, -facing * (ult ? 11.0 : 7.8), hipLocalY - 3.6 + tailSway);
+      ctx.stroke();
+      ctx.fillStyle = ult ? '#fb923c' : '#e11d48';
+      ctx.beginPath();
+      const txEnd = -facing * (ult ? 11.0 : 7.8);
+      const tyEnd = hipLocalY - 3.6 + tailSway;
+      ctx.moveTo(txEnd, tyEnd);
+      ctx.lineTo(txEnd - facing * 2.2, tyEnd - 1.5);
+      ctx.lineTo(txEnd - facing * 0.6, tyEnd + 1.7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else if (race === 'hybrid') {
+      // Orientation-clear Asymmetric Split Wings matching reference artwork:
+      // Back side = Luminous White-Gold Angel Wing, Front/Opposite side = Obsidian-Violet Demon Wing!
+      const ult = Boolean(params.hybridOverdriveActive);
+      const span = (12.8 + flap * 0.38) * wingSpreadMult;
+      const angelSide = -facing;
+      const demonSide = facing;
+      ctx.save();
+      if (ult) {
+        // Glowing Rotating Yin-Yang Ring behind Hybrid shoulders
+        ctx.save();
+        ctx.translate(0, hipLocalY - 6.2);
+        ctx.rotate(worldTime * 3.0);
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(0, 0, 10.5, 0, Math.PI);
+        ctx.stroke();
+        ctx.strokeStyle = '#a855f7';
+        ctx.beginPath();
+        ctx.arc(0, 0, 10.5, Math.PI, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawFeatheredAngelWing(angelSide, ult, span);
+      drawSerratedDemonWing(demonSide, ult, span, '#3b0764', ult ? '#e879f9' : '#7e22ce', '#e879f9');
+
+      // Dangling Obsidian Chain on the Demon half
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 0.7;
+      ctx.setLineDash([1.6, 1.1]);
+      ctx.beginPath();
+      ctx.moveTo(demonSide * 2.4, hipLocalY - 0.6);
+      ctx.quadraticCurveTo(demonSide * 4.5, hipLocalY + 2.2, demonSide * 3.8 + Math.sin(worldTime * 5) * 0.8, hipLocalY + 4.4);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    } else if (race === 'shadow') {
+      // Dark Eclipse Sun + Spectral Shoulder Violet Flames + Articulated Void Chains with Kunai Darts!
+      const ult = Boolean(params.shadowDomainActive);
+      const eclipseR = ult ? 14.0 : 9.8;
+      ctx.save();
+
+      // Dark Eclipsed Moon behind shoulders
+      const eGrad = ctx.createRadialGradient(0, hipLocalY - 7.2, 2.0, 0, hipLocalY - 7.2, eclipseR);
+      eGrad.addColorStop(0, 'rgba(3, 1, 9, 0.96)');
+      eGrad.addColorStop(0.58, 'rgba(59, 7, 100, 0.65)');
+      eGrad.addColorStop(0.84, 'rgba(168, 85, 247, 0.88)');
+      eGrad.addColorStop(1, 'rgba(139, 92, 246, 0)');
+      ctx.fillStyle = eGrad;
+      ctx.beginPath();
+      ctx.arc(0, hipLocalY - 7.2, eclipseR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Spectral Violet Shoulder Flames flickering above pauldrons
+      for (const s of [-1, 1]) {
+        for (let fl = 0; fl < 3; fl++) {
+          const flick = Math.sin(worldTime * 11 + s * 2 + fl * 1.9) * 1.1;
+          const fx = s * (3.2 + fl * 1.1);
+          const fy = hipLocalY - 6.4 - fl * 0.7;
+          ctx.fillStyle = fl === 1 ? '#c084fc' : '#7c3aed';
+          ctx.globalAlpha = 0.78;
+          ctx.beginPath();
+          ctx.moveTo(fx - 1.2, fy);
+          ctx.quadraticCurveTo(fx + s * 0.8 + flick * 0.4, fy - 4.4 - fl * 0.9, fx + s * 1.4, fy - 5.8 - flick);
+          ctx.quadraticCurveTo(fx + 1.4, fy - 2.2, fx + 1.0, fy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // Articulated Looping Obsidian-Violet Void Chains with glowing Sickle/Kunai blades
+      for (const s of [-1, 1]) {
+        const wave1 = Math.sin(worldTime * 5.2 + s) * 2.4;
+        const wave2 = Math.cos(worldTime * 4.7 + s * 2) * 2.1;
+        const endX = s * (ult ? 16.8 : 13.2);
+        const endY = hipLocalY - 4.8 + wave1;
+
+        // Outer neon purple chain glow
+        ctx.strokeStyle = ult ? '#e879f9' : '#9333ea';
+        ctx.lineWidth = ult ? 1.85 : 1.35;
+        ctx.beginPath();
+        ctx.moveTo(s * 2.4, hipLocalY - 3.6);
+        ctx.bezierCurveTo(s * 7.2, hipLocalY - 6.8 + wave1, s * 11.4, hipLocalY - 0.8 + wave2, endX, endY);
+        ctx.stroke();
+
+        // Dark chain link segments along curve
+        ctx.strokeStyle = '#080312';
+        ctx.lineWidth = 0.9;
+        ctx.setLineDash([1.6, 1.3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing Violet Crescent Sickle / Kunai at Chain Tip
+        ctx.fillStyle = '#090414';
+        ctx.strokeStyle = ult ? '#67e8f9' : '#c084fc';
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        ctx.moveTo(endX, endY);
+        ctx.quadraticCurveTo(endX + s * 3.4, endY - 2.8, endX + s * 4.2, endY + 1.2);
+        ctx.quadraticCurveTo(endX + s * 1.8, endY - 0.2, endX, endY + 1.1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // ---- 0B. Twin 2.5D Astral / Abyssal Wings behind torso during K-Skill cast_burst ----
   if (animState === 'cast_burst') {
     const cp = params.castProg ?? 0.5;
     const wingOpen = cp < 0.28 ? cp / 0.28 : Math.max(0, 1 - Math.max(0, cp - 0.62) / 0.38);
@@ -774,8 +1169,8 @@ export function renderHeroKael25DBody(
   const bElY = bShY + Math.sin(bArmA) * 2.9;
   const bHdX = bElX + Math.cos(bArmA - facing * 0.35) * 2.6;
   const bHdY = bElY + Math.sin(bArmA - facing * 0.35) * 2.6;
-  drawLimb25D(ctx, bShX, bShY, bElX, bElY, 1.15, facing, '#1b233b', '#0d1120');
-  drawLimb25D(ctx, bElX, bElY, bHdX, bHdY, 1.15, facing, '#693412', '#3d1c0a');
+  drawLimb25D(ctx, bShX, bShY, bElX, bElY, 1.15, facing, greaveDepth, '#0d1120');
+  drawLimb25D(ctx, bElX, bElY, bHdX, bHdY, 1.15, facing, bootFront, bootDepth);
 
   // ---- 2. BACK LEG & 2.5D BOOT ----
   const bHipX = -facing * 1.45;
@@ -784,8 +1179,8 @@ export function renderHeroKael25DBody(
   const bKneeY = bHipY + Math.cos(backLegSwing) * 2.9;
   const bAnkleX = bKneeX + Math.sin(backLegSwing - 0.22) * facing * 2.5;
   const bAnkleY = Math.min(0.1, bKneeY + Math.cos(backLegSwing - 0.22) * 3.1);
-  drawLimb25D(ctx, bHipX, bHipY, bKneeX, bKneeY, 1.35, facing, '#1d253d', '#0d111e');
-  drawLimb25D(ctx, bKneeX, bKneeY, bAnkleX, bAnkleY, 1.25, facing, '#693412', '#3d1c0a');
+  drawLimb25D(ctx, bHipX, bHipY, bKneeX, bKneeY, 1.35, facing, greaveDepth, '#0d111e');
+  drawLimb25D(ctx, bKneeX, bKneeY, bAnkleX, bAnkleY, 1.25, facing, bootFront, bootDepth);
   // 2.5D extruded boot sole/toe
   drawExtrudedPlate25D(
     ctx,
@@ -795,9 +1190,9 @@ export function renderHeroKael25DBody(
     1.9,
     extX * 0.65,
     extY * 0.65,
-    '#693412',
-    '#9a521d',
-    '#2a1205'
+    bootFront,
+    bootSpec,
+    bootDepth
   );
 
   // ---- 3. 2.5D VOLUMETRIC ARMORED TORSO & CHESTPLATE ----
@@ -807,9 +1202,17 @@ export function renderHeroKael25DBody(
   const torsoY = hipLocalY - torsoH + 0.6;
 
   const torsoGrad = ctx.createLinearGradient(torsoX, torsoY, torsoX + torsoW, torsoY + torsoH);
-  torsoGrad.addColorStop(0, hurtFlash ? '#fecdd3' : '#435275');
-  torsoGrad.addColorStop(0.45, tunicFront);
-  torsoGrad.addColorStop(1, tunicDepth);
+  if (race === 'hybrid' && !hurtFlash && !parryGold) {
+    // Split Light-Gold left & Obsidian-Violet right cuirass
+    torsoGrad.addColorStop(0, '#fef3c7');
+    torsoGrad.addColorStop(0.45, '#d97706');
+    torsoGrad.addColorStop(0.55, '#581c87');
+    torsoGrad.addColorStop(1, '#1e1038');
+  } else {
+    torsoGrad.addColorStop(0, hurtFlash ? '#fecdd3' : tunicTopGrad);
+    torsoGrad.addColorStop(0.45, tunicFront);
+    torsoGrad.addColorStop(1, tunicDepth);
+  }
 
   drawExtrudedPlate25D(
     ctx,
@@ -824,7 +1227,7 @@ export function renderHeroKael25DBody(
     tunicDepth
   );
 
-  // Bronze/Gold Armored Belt + Buckle
+  // Bronze/Gold or Race Armored Belt + Buckle
   drawExtrudedPlate25D(
     ctx,
     torsoX - 0.15,
@@ -837,17 +1240,29 @@ export function renderHeroKael25DBody(
     bootSpec,
     bootDepth
   );
-  ctx.fillStyle = '#fbbf24';
+  ctx.fillStyle = race === 'demon' ? '#f43f5e' : race === 'shadow' ? '#a855f7' : '#fbbf24';
   ctx.fillRect(facing * 0.8 - 0.7, hipLocalY - 1.0, 1.4, 1.2);
 
-  // Diagonal chest sash & Glowing Faceted Aether Core Crystal
-  ctx.strokeStyle = '#c97932';
+  // Diagonal chest sash & Glowing Faceted Aether/Race Core Crystal
+  ctx.strokeStyle = race === 'angel' ? '#f59e0b' : race === 'demon' ? '#e11d48' : race === 'shadow' ? '#8b5cf6' : '#c97932';
   ctx.lineWidth = 0.9;
   ctx.beginPath();
   ctx.moveTo(torsoX + (facing === 1 ? 0.6 : torsoW - 0.6), torsoY + 0.6);
   ctx.lineTo(torsoX + (facing === 1 ? torsoW - 0.6 : 0.6), hipLocalY - 1.2);
   ctx.stroke();
 
+  const coreColor =
+    race === 'angel'
+      ? '#fde047'
+      : race === 'demon'
+      ? '#f43f5e'
+      : race === 'hybrid'
+      ? '#e879f9'
+      : race === 'shadow'
+      ? '#8b5cf6'
+      : params.isDemonWeapon
+      ? '#f43f5e'
+      : swordColor;
   const coreX = facing * 0.75;
   const coreY = torsoY + 2.6;
   ctx.save();
@@ -855,7 +1270,7 @@ export function renderHeroKael25DBody(
   const coreGlowR = Math.max(0.6, Number.isFinite(3.8 * crystalPulse) ? 3.8 * crystalPulse : 3.8);
   const coreGlow = ctx.createRadialGradient(coreX, coreY, 0.2, coreX, coreY, coreGlowR);
   coreGlow.addColorStop(0, noWhiteHero ? '#fb923c' : '#ffffff');
-  coreGlow.addColorStop(0.45, swordColor);
+  coreGlow.addColorStop(0.45, coreColor);
   coreGlow.addColorStop(1, 'rgba(34, 211, 238, 0)');
   ctx.fillStyle = coreGlow;
   ctx.beginPath();
@@ -863,23 +1278,66 @@ export function renderHeroKael25DBody(
   ctx.fill();
   ctx.restore();
 
-  // Faceted diamond crystal in chest armor tuned to equipped blade/phase
-  ctx.fillStyle = params.isDemonWeapon ? '#f43f5e' : swordColor;
-  ctx.beginPath();
-  ctx.moveTo(coreX, coreY - 1.45);
-  ctx.lineTo(coreX + 1.2, coreY);
-  ctx.lineTo(coreX, coreY + 1.45);
-  ctx.lineTo(coreX - 1.2, coreY);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = noWhiteHero ? '#fbbf24' : '#ffffff';
-  ctx.beginPath();
-  ctx.moveTo(coreX, coreY - 1.0);
-  ctx.lineTo(coreX + 0.55, coreY - 0.15);
-  ctx.lineTo(coreX, coreY + 0.35);
-  ctx.lineTo(coreX - 0.55, coreY - 0.15);
-  ctx.closePath();
-  ctx.fill();
+  // Faceted Chest Core / Race Sigil Crest
+  if (race === 'angel') {
+    // Golden Paladin Cross Crest on Ivory Cuirass
+    ctx.fillStyle = '#fbbf24';
+    ctx.strokeStyle = '#fffbeb';
+    ctx.lineWidth = 0.45;
+    ctx.fillRect(coreX - 0.55, coreY - 2.1, 1.1, 4.1);
+    ctx.fillRect(coreX - 1.65, coreY - 0.75, 3.3, 1.0);
+    ctx.strokeRect(coreX - 0.55, coreY - 2.1, 1.1, 4.1);
+  } else if (race === 'demon') {
+    // Glowing Molten Magma Rib Cracks + Jagged Heart Crystal
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(coreX - 2.0, coreY - 1.2);
+    ctx.lineTo(coreX, coreY);
+    ctx.lineTo(coreX + 2.0, coreY - 1.2);
+    ctx.moveTo(coreX, coreY);
+    ctx.lineTo(coreX, coreY + 2.1);
+    ctx.stroke();
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.moveTo(coreX, coreY - 1.3);
+    ctx.lineTo(coreX + 1.1, coreY);
+    ctx.lineTo(coreX, coreY + 1.3);
+    ctx.lineTo(coreX - 1.1, coreY);
+    ctx.closePath();
+    ctx.fill();
+  } else if (race === 'hybrid') {
+    // Miniature Glowing Yin-Yang Balance Medallion
+    ctx.fillStyle = '#1e1038';
+    ctx.strokeStyle = '#e879f9';
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.arc(coreX, coreY, 1.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(coreX, coreY, 1.45, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.fill();
+  } else {
+    // Faceted diamond crystal in chest armor tuned to shadow / equipped blade
+    ctx.fillStyle = coreColor;
+    ctx.beginPath();
+    ctx.moveTo(coreX, coreY - 1.45);
+    ctx.lineTo(coreX + 1.2, coreY);
+    ctx.lineTo(coreX, coreY + 1.45);
+    ctx.lineTo(coreX - 1.2, coreY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = noWhiteHero ? '#fbbf24' : race === 'shadow' ? '#67e8f9' : '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(coreX, coreY - 1.0);
+    ctx.lineTo(coreX + 0.55, coreY - 0.15);
+    ctx.lineTo(coreX, coreY + 0.35);
+    ctx.lineTo(coreX - 0.55, coreY - 0.15);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // ---- 4. FRONT LEG, STEEL GREAVE & 2.5D BOOT ----
   const fHipX = facing * 1.25;
@@ -889,10 +1347,10 @@ export function renderHeroKael25DBody(
   const fAnkleX = fKneeX + Math.sin(frontLegSwing - 0.16) * facing * 2.55;
   const fAnkleY = Math.min(0.2, fKneeY + Math.cos(frontLegSwing - 0.16) * 3.1);
 
-  drawLimb25D(ctx, fHipX, fHipY, fKneeX, fKneeY, 1.42, facing, '#334155', '#161b2e', '#090d1a', '#64748b');
+  drawLimb25D(ctx, fHipX, fHipY, fKneeX, fKneeY, 1.42, facing, greaveFront, greaveDepth, '#090d1a', tunicRim);
   drawLimb25D(ctx, fKneeX, fKneeY, fAnkleX, fAnkleY, 1.32, facing, bootFront, bootDepth, '#090d1a', bootSpec);
   // Steel knee guard bevel
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = race === 'angel' ? '#fde047' : race === 'demon' ? '#e11d48' : race === 'shadow' ? '#7c3aed' : '#94a3b8';
   ctx.beginPath();
   ctx.arc(fKneeX + facing * 0.4, fKneeY, 1.05, 0, Math.PI * 2);
   ctx.fill();
@@ -910,13 +1368,13 @@ export function renderHeroKael25DBody(
     bootDepth
   );
 
-  // ---- 5. 2.5D COLLAR SCARF & SCULPTED HEAD / SPIKY DARK-INDIGO HAIR ----
+  // ---- 5. 2.5D COLLAR SCARF & SCULPTED HEAD / RACE HEADGEAR ----
   const headX = facing * 0.35;
   const headY = torsoY - 3.35;
   const headW = 5.4;
   const headH = 5.1;
 
-  // Teal-Cyan 2.5D Armored Neck Collar
+  // 2.5D Armored Neck Collar
   drawExtrudedPlate25D(
     ctx,
     torsoX + 0.35,
@@ -925,12 +1383,36 @@ export function renderHeroKael25DBody(
     1.65,
     extX * 0.75,
     extY * 0.75,
-    '#06b6d4',
-    '#67e8f9',
-    '#0e7490'
+    collarMain,
+    collarTop,
+    collarDepth
   );
 
-  // 2.5D Sculpted Head Cube with warm skin face + oblique hair back depth
+  // 2.5D Sculpted Head / Faceless Shadow Hood / Horned Warlord Helm
+  const faceFill = hurtFlash
+    ? '#fecdd3'
+    : race === 'shadow'
+    ? '#030108'
+    : race === 'demon'
+    ? '#450a0a'
+    : '#fdb88a';
+  const headTopFill =
+    race === 'angel'
+      ? '#fef08a'
+      : race === 'demon'
+      ? '#27050c'
+      : race === 'shadow'
+      ? '#1e1038'
+      : '#293a6b';
+  const headSideFill =
+    race === 'angel'
+      ? '#94a3b8'
+      : race === 'demon'
+      ? '#120206'
+      : race === 'shadow'
+      ? '#05020d'
+      : '#141b38';
+
   drawExtrudedPlate25D(
     ctx,
     headX - headW / 2,
@@ -939,91 +1421,276 @@ export function renderHeroKael25DBody(
     headH,
     extX * 1.05,
     extY * 1.05,
-    hurtFlash ? '#fecdd3' : '#fdb88a',
-    '#293a6b',
-    '#141b38'
+    faceFill,
+    headTopFill,
+    headSideFill
   );
 
-  // Sculpted 2.5D face shadow & cyan visor / determined heroic eyes
-  ctx.fillStyle = hurtFlash ? '#fb7185' : '#e08d68';
-  ctx.fillRect(headX - headW / 2, headY + 0.8, headW, 1.6);
+  // Face shading & Glowing Race Eyes (Shadow is faceless void dark!)
+  ctx.fillStyle = hurtFlash
+    ? '#fb7185'
+    : race === 'shadow'
+    ? '#020105'
+    : race === 'demon'
+    ? '#1f0409'
+    : '#e08d68';
+  ctx.fillRect(headX - headW / 2, headY + 0.7, headW, 1.7);
 
-  // Glowing Aether / Demon Eye Visor & Rim Flare
   const eyeX = headX + facing * 1.15;
   const eyeY = headY + 0.1;
-  ctx.fillStyle = '#0c1024';
-  ctx.fillRect(eyeX - 1.1, eyeY - 0.55, 2.2, 1.0);
-  ctx.fillStyle = params.isDemonWeapon ? '#f43f5e' : params.isHellPhase ? '#fb923c' : '#67e8f9';
-  ctx.fillRect(eyeX - 0.75, eyeY - 0.35, 1.5, 0.7);
-  ctx.fillStyle = noWhiteHero ? '#fbbf24' : '#ffffff';
+  ctx.fillStyle = race === 'shadow' ? '#020105' : '#0c1024';
+  ctx.fillRect(eyeX - 1.25, eyeY - 0.55, 2.5, 1.0);
+  const eyeColor =
+    race === 'angel'
+      ? '#fde047'
+      : race === 'demon'
+      ? '#fb7185'
+      : race === 'hybrid'
+      ? '#e879f9'
+      : race === 'shadow'
+      ? '#a855f7'
+      : params.isDemonWeapon
+      ? '#f43f5e'
+      : params.isHellPhase
+      ? '#fb923c'
+      : '#67e8f9';
+  ctx.fillStyle = eyeColor;
+  ctx.fillRect(eyeX - 0.85, eyeY - 0.34, 1.7, 0.68);
+  ctx.fillStyle = race === 'shadow' ? '#67e8f9' : race === 'demon' ? '#fb923c' : noWhiteHero ? '#fbbf24' : '#ffffff';
   ctx.fillRect(eyeX + facing * 0.15 - 0.25, eyeY - 0.25, 0.5, 0.5);
 
-  // Volumetric Multi-Spiked Dark Navy-Indigo Anime Hero Hair (2.5D layered depth + front crown spikes)
-  // Back hair silhouette depth layer
-  ctx.fillStyle = '#0c1024';
-  ctx.beginPath();
-  ctx.moveTo(headX - facing * 2.4 + extX, headY - 2.6 + extY);
-  ctx.lineTo(headX - facing * 4.9 + extX, headY - 4.4 + extY);
-  ctx.lineTo(headX - facing * 3.5 + extX, headY - 1.2 + extY);
-  ctx.lineTo(headX - facing * 5.2 + extX, headY + 0.3 + extY);
-  ctx.lineTo(headX - facing * 2.2, headY + 1.8);
-  ctx.lineTo(headX + facing * 2.8, headY - 2.2);
-  ctx.lineTo(headX + facing * 0.8, headY - 5.2 + extY);
-  ctx.closePath();
-  ctx.fill();
+  if (race === 'angel') {
+    // Ivory-Gold Seraph Hood + Cathedral Crest + Floating Luminous Double Halo
+    const hoodGrad = ctx.createLinearGradient(headX - 3, headY - 5, headX + 3, headY + 1);
+    hoodGrad.addColorStop(0, '#ffffff');
+    hoodGrad.addColorStop(0.65, '#f1f5f9');
+    hoodGrad.addColorStop(1, '#fde68a');
+    ctx.fillStyle = hoodGrad;
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(headX - facing * 3.3, headY + 1.8);
+    ctx.lineTo(headX - facing * 3.8, headY - 2.6);
+    ctx.quadraticCurveTo(headX, headY - 5.4, headX + facing * 3.2, headY - 2.0);
+    ctx.lineTo(headX + facing * 1.4, headY - 1.0);
+    ctx.lineTo(headX - facing * 1.6, headY - 1.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-  // Lit spiky top hair crown
-  const hairGrad = ctx.createLinearGradient(headX - 3, headY - 5, headX + 3, headY);
-  hairGrad.addColorStop(0, '#465e9e');
-  hairGrad.addColorStop(0.55, '#182142');
-  hairGrad.addColorStop(1, '#0c1024');
-  ctx.fillStyle = hairGrad;
-  ctx.strokeStyle = '#090d1a';
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(headX - facing * 2.8, headY - 0.4);
-  ctx.lineTo(headX - facing * 4.4, headY - 2.9);
-  ctx.lineTo(headX - facing * 2.1, headY - 2.5);
-  ctx.lineTo(headX - facing * 1.4, headY - 5.1);
-  ctx.lineTo(headX + facing * 0.4, headY - 3.3);
-  ctx.lineTo(headX + facing * 2.6, headY - 4.6);
-  ctx.lineTo(headX + facing * 1.9, headY - 2.2);
-  ctx.lineTo(headX + facing * 3.3, headY - 1.3);
-  ctx.lineTo(headX + facing * 1.2, headY - 0.8);
-  ctx.lineTo(headX - facing * 1.6, headY - 0.7);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+    // Floating Golden Halo above Hood
+    const haloY = headY - 5.5 + Math.sin(worldTime * 4.5) * 0.45;
+    ctx.save();
+    ctx.strokeStyle = params.angelsGraceActive ? '#fffbeb' : '#fde047';
+    ctx.lineWidth = params.angelsGraceActive ? 1.55 : 1.15;
+    ctx.beginPath();
+    ctx.ellipse(headX, haloY, 4.4, 1.25, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.ellipse(headX, haloY, params.angelsGraceActive ? 6.0 : 5.1, 1.55, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (race === 'demon') {
+    // Horned Obsidian-Crimson Warlord Helm + Segmented Sweeping Horns
+    ctx.fillStyle = '#1f0409';
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(headX - facing * 3.1, headY + 0.5);
+    ctx.lineTo(headX - facing * 3.5, headY - 2.9);
+    ctx.lineTo(headX, headY - 4.6);
+    ctx.lineTo(headX + facing * 3.0, headY - 2.2);
+    ctx.lineTo(headX + facing * 1.6, headY - 0.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-  // Subtle cyan hair highlight rim
-  ctx.strokeStyle = 'rgba(103, 232, 249, 0.55)';
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(headX - facing * 1.3, headY - 4.8);
-  ctx.lineTo(headX + facing * 0.4, headY - 3.2);
-  ctx.lineTo(headX + facing * 2.4, headY - 4.3);
-  ctx.stroke();
+    const hornScale = params.demonicFormActive ? 1.38 : 1.1;
+    for (const hs of [-1, 1]) {
+      ctx.fillStyle = hs === 1 ? '#e11d48' : '#7f1d1d';
+      ctx.strokeStyle = '#090205';
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(headX + hs * 1.4, headY - 2.2);
+      ctx.quadraticCurveTo(
+        headX + hs * (4.1 * hornScale),
+        headY - 4.8 * hornScale,
+        headX + hs * (2.8 * hornScale),
+        headY - 7.6 * hornScale
+      );
+      ctx.quadraticCurveTo(
+        headX + hs * (2.3 * hornScale),
+        headY - 4.0 * hornScale,
+        headX + hs * 0.6,
+        headY - 2.4
+      );
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (race === 'hybrid') {
+    // Orientation-matched Split Light Hair & Half-Halo + Violet Horned Half-Helm
+    const lightSide = -facing;
+    const darkSide = facing;
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.moveTo(headX + lightSide * 2.9, headY - 0.5);
+    ctx.lineTo(headX + lightSide * 4.0, headY - 3.5);
+    ctx.lineTo(headX, headY - 4.6);
+    ctx.lineTo(headX, headY - 1.1);
+    ctx.closePath();
+    ctx.fill();
 
-  // ---- 6. FRONT SHOULDER PAULDRON (Upper Arm base) ----
+    ctx.fillStyle = '#3b0764';
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.moveTo(headX, headY - 1.1);
+    ctx.lineTo(headX, headY - 4.6);
+    ctx.lineTo(headX + darkSide * 3.5, headY - 3.2);
+    ctx.lineTo(headX + darkSide * 2.7, headY - 0.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Curved Dark-Violet Demon Horn on Dark Half
+    ctx.fillStyle = '#9333ea';
+    ctx.strokeStyle = '#090314';
+    ctx.lineWidth = 0.58;
+    ctx.beginPath();
+    ctx.moveTo(headX + darkSide * 1.4, headY - 2.2);
+    ctx.quadraticCurveTo(headX + darkSide * 4.0, headY - 5.0, headX + darkSide * 2.7, headY - 7.3);
+    ctx.quadraticCurveTo(headX + darkSide * 2.0, headY - 4.1, headX + darkSide * 0.6, headY - 2.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Half Golden Halo Arc on Light Half
+    const haloY = headY - 5.2 + Math.sin(worldTime * 4.5) * 0.4;
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.ellipse(
+      headX + lightSide * 0.4,
+      haloY,
+      3.8,
+      1.15,
+      0,
+      lightSide === -1 ? Math.PI * 0.65 : -Math.PI * 0.35,
+      lightSide === -1 ? Math.PI * 1.95 : Math.PI * 0.95
+    );
+    ctx.stroke();
+  } else if (race === 'shadow') {
+    // True Faceless Abyssal Assassin Pointed Cowl (pitch-black interior, neon violet trim!)
+    ctx.fillStyle = '#020106';
+    ctx.fillRect(headX - headW / 2 - 0.2, headY - headH / 2, headW + 0.4, headH);
+    // Twin sharp glowing spectral slit eyes inside deep cowl darkness
+    ctx.fillStyle = '#c084fc';
+    ctx.fillRect(eyeX - 0.9, eyeY - 0.25, 1.8, 0.5);
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillRect(eyeX + facing * 0.2 - 0.25, eyeY - 0.2, 0.5, 0.4);
+
+    const hoodGrad = ctx.createLinearGradient(headX - 3, headY - 7, headX + 3, headY + 1);
+    hoodGrad.addColorStop(0, '#581c87');
+    hoodGrad.addColorStop(0.55, '#1e1038');
+    hoodGrad.addColorStop(1, '#060310');
+    ctx.fillStyle = hoodGrad;
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 0.78;
+    ctx.beginPath();
+    ctx.moveTo(headX - facing * 3.8, headY + 2.1);
+    ctx.lineTo(headX - facing * 4.9, headY - 1.9);
+    ctx.lineTo(headX - facing * 1.2, headY - 6.6); // sharp assassin hood apex
+    ctx.lineTo(headX + facing * 3.3, headY - 2.3);
+    ctx.lineTo(headX + facing * 2.1, headY - 0.5);
+    ctx.lineTo(headX - facing * 1.3, headY - 0.7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // Original Volumetric Multi-Spiked Dark Navy-Indigo Kael Hair
+    ctx.fillStyle = '#0c1024';
+    ctx.beginPath();
+    ctx.moveTo(headX - facing * 2.4 + extX, headY - 2.6 + extY);
+    ctx.lineTo(headX - facing * 4.9 + extX, headY - 4.4 + extY);
+    ctx.lineTo(headX - facing * 3.5 + extX, headY - 1.2 + extY);
+    ctx.lineTo(headX - facing * 5.2 + extX, headY + 0.3 + extY);
+    ctx.lineTo(headX - facing * 2.2, headY + 1.8);
+    ctx.lineTo(headX + facing * 2.8, headY - 2.2);
+    ctx.lineTo(headX + facing * 0.8, headY - 5.2 + extY);
+    ctx.closePath();
+    ctx.fill();
+
+    const hairGrad = ctx.createLinearGradient(headX - 3, headY - 5, headX + 3, headY);
+    hairGrad.addColorStop(0, '#465e9e');
+    hairGrad.addColorStop(0.55, '#182142');
+    hairGrad.addColorStop(1, '#0c1024');
+    ctx.fillStyle = hairGrad;
+    ctx.strokeStyle = '#090d1a';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(headX - facing * 2.8, headY - 0.4);
+    ctx.lineTo(headX - facing * 4.4, headY - 2.9);
+    ctx.lineTo(headX - facing * 2.1, headY - 2.5);
+    ctx.lineTo(headX - facing * 1.4, headY - 5.1);
+    ctx.lineTo(headX + facing * 0.4, headY - 3.3);
+    ctx.lineTo(headX + facing * 2.6, headY - 4.6);
+    ctx.lineTo(headX + facing * 1.9, headY - 2.2);
+    ctx.lineTo(headX + facing * 3.3, headY - 1.3);
+    ctx.lineTo(headX + facing * 1.2, headY - 0.8);
+    ctx.lineTo(headX - facing * 1.6, headY - 0.7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.55)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(headX - facing * 1.3, headY - 4.8);
+    ctx.lineTo(headX + facing * 0.4, headY - 3.2);
+    ctx.lineTo(headX + facing * 2.4, headY - 4.3);
+    ctx.stroke();
+  }
+
+  // ---- 6. FRONT SHOULDER PAULDRON (Race-Sculpted Spikes / Winged Fin) ----
   drawExtrudedPlate25D(
     ctx,
-    shoulderLocalX - 1.6,
-    shoulderLocalY - 1.4,
-    3.2,
-    2.4,
+    shoulderLocalX - 1.7,
+    shoulderLocalY - 1.5,
+    3.4,
+    2.5,
     extX * 0.85,
     extY * 0.85,
-    '#435275',
-    '#94a3b8',
-    '#161b2e'
+    pauldronFront,
+    pauldronTop,
+    pauldronDepth
   );
-  // Gold pauldron trim
-  ctx.strokeStyle = '#fbbf24';
-  ctx.lineWidth = 0.65;
+  // Pauldron trim + Race shoulder horn/fin
+  ctx.strokeStyle = pauldronTrim;
+  ctx.lineWidth = 0.7;
   ctx.beginPath();
   ctx.moveTo(shoulderLocalX - 1.4, shoulderLocalY + 0.7);
   ctx.lineTo(shoulderLocalX + 1.4, shoulderLocalY + 0.7);
   ctx.stroke();
+  if (race === 'demon' || race === 'shadow') {
+    ctx.fillStyle = race === 'demon' ? '#e11d48' : '#7c3aed';
+    ctx.beginPath();
+    ctx.moveTo(shoulderLocalX - 0.6, shoulderLocalY - 1.4);
+    ctx.lineTo(shoulderLocalX - facing * 1.5, shoulderLocalY - 3.5);
+    ctx.lineTo(shoulderLocalX + 0.9, shoulderLocalY - 1.4);
+    ctx.closePath();
+    ctx.fill();
+  } else if (race === 'angel') {
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(shoulderLocalX - 0.5, shoulderLocalY - 1.4);
+    ctx.lineTo(shoulderLocalX - facing * 1.8, shoulderLocalY - 2.9);
+    ctx.lineTo(shoulderLocalX + 0.8, shoulderLocalY - 1.2);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   ctx.restore();
 
@@ -1068,12 +1735,20 @@ export function renderHeroKael25DBody(
     wShoulder.y,
     wElbow.x,
     wElbow.y,
-    1.25,
+    1.25 * raceBodyScale,
     facing,
-    '#334155',
+    race === 'angel'
+      ? '#e2e8f0'
+      : race === 'demon'
+      ? '#450a0a'
+      : race === 'hybrid'
+      ? '#581c87'
+      : race === 'shadow'
+      ? '#1e1038'
+      : '#334155',
     '#111629',
     '#090d1a',
-    '#64748b'
+    tunicRim
   );
 
   return {
@@ -1098,9 +1773,34 @@ export function renderHeroKael25DFrontGauntlet(
   grip: Hero25DGripResult,
   facing: 1 | -1,
   hurtTimer: number,
-  worldTime: number
+  worldTime: number,
+  race?: PlayerRaceId | null
 ): void {
   const hurtFlash = hurtTimer > 0 && Math.floor(worldTime * 30) % 2 === 0;
+  const gauntFront = hurtFlash
+    ? '#fda4af'
+    : race === 'angel'
+    ? '#d97706'
+    : race === 'demon'
+    ? '#881337'
+    : race === 'hybrid'
+    ? '#7e22ce'
+    : race === 'shadow'
+    ? '#3b0764'
+    : '#9a521d';
+  const gauntDepth =
+    race === 'angel'
+      ? '#78350f'
+      : race === 'demon'
+      ? '#26040a'
+      : race === 'hybrid'
+      ? '#2e1065'
+      : race === 'shadow'
+      ? '#090414'
+      : '#4a2109';
+  const gauntGem =
+    race === 'demon' ? '#f43f5e' : race === 'shadow' ? '#67e8f9' : '#fbbf24';
+
   drawLimb25D(
     ctx,
     grip.elbowX,
@@ -1109,15 +1809,15 @@ export function renderHeroKael25DFrontGauntlet(
     grip.handY,
     1.28,
     facing,
-    hurtFlash ? '#fda4af' : '#9a521d',
-    '#4a2109',
+    gauntFront,
+    gauntDepth,
     '#090d1a',
-    '#fbbf24'
+    gauntGem
   );
 
   // Volumetric armored gauntlet fist over sword grip
   ctx.save();
-  ctx.fillStyle = hurtFlash ? '#fecdd3' : '#c97932';
+  ctx.fillStyle = hurtFlash ? '#fecdd3' : race === 'angel' ? '#f59e0b' : race === 'demon' ? '#be123c' : race === 'shadow' ? '#4c1d95' : '#c97932';
   ctx.strokeStyle = '#090d1a';
   ctx.lineWidth = 0.65;
   ctx.beginPath();
@@ -1125,7 +1825,7 @@ export function renderHeroKael25DFrontGauntlet(
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#fbbf24';
+  ctx.fillStyle = gauntGem;
   ctx.beginPath();
   ctx.arc(grip.handX + facing * 0.35, grip.handY - 0.35, 0.55, 0, Math.PI * 2);
   ctx.fill();
@@ -1145,19 +1845,42 @@ export function renderHero25DAfterimage(
   facing: 1 | -1,
   alpha: number,
   tint = '#22d3ee',
-  noWhite = false
+  noWhite = false,
+  race?: PlayerRaceId | null
 ): void {
   const footX = x + w / 2;
   const footY = y + h;
   const extX = -facing * 2.2;
   const extY = -1.4;
 
+  const raceTint =
+    race === 'angel'
+      ? '#fde047'
+      : race === 'demon'
+      ? '#e11d48'
+      : race === 'hybrid'
+      ? '#e879f9'
+      : race === 'shadow'
+      ? '#8b5cf6'
+      : tint;
+
   ctx.save();
-  ctx.globalAlpha = Math.max(0, alpha * 0.58);
-  ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+  ctx.globalAlpha = Math.max(0, alpha * 0.62);
+  ctx.globalCompositeOperation = noWhite || race === 'shadow' || race === 'demon' ? 'source-over' : 'lighter';
+
+  // Race silhouette wing / chain echo behind afterimage
+  if (race === 'angel' || race === 'hybrid' || race === 'demon') {
+    ctx.fillStyle = raceTint;
+    ctx.beginPath();
+    ctx.moveTo(footX - facing * 1, footY - 11);
+    ctx.lineTo(footX - facing * 13, footY - 19);
+    ctx.lineTo(footX - facing * 9, footY - 9);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // Extruded ghost body
-  ctx.fillStyle = tint;
+  ctx.fillStyle = raceTint;
   ctx.beginPath();
   ctx.moveTo(footX - 3.4, footY - 13);
   ctx.lineTo(footX + 3.2, footY - 13);
@@ -1167,19 +1890,26 @@ export function renderHero25DAfterimage(
   ctx.closePath();
   ctx.fill();
 
-  // Ghost spiky head
+  // Ghost head (hooded peak for Shadow/Angel, horned for Demon)
   ctx.beginPath();
-  ctx.arc(footX + facing * 0.6, footY - 15.6, 2.8, 0, Math.PI * 2);
+  if (race === 'shadow') {
+    ctx.moveTo(footX - facing * 3, footY - 13);
+    ctx.lineTo(footX - facing * 1, footY - 19.5);
+    ctx.lineTo(footX + facing * 3, footY - 13.5);
+    ctx.closePath();
+  } else {
+    ctx.arc(footX + facing * 0.6, footY - 15.6, 2.8, 0, Math.PI * 2);
+  }
   ctx.fill();
 
   // Billowing speed wake
-  ctx.strokeStyle = noWhite ? '#fb923c' : '#a5f3fc';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = race === 'shadow' ? '#67e8f9' : race === 'demon' ? '#fb923c' : noWhite ? '#fb923c' : '#a5f3fc';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(footX - facing * 2, footY - 11);
-  ctx.lineTo(footX - facing * 10, footY - 9);
+  ctx.lineTo(footX - facing * 11, footY - 9);
   ctx.moveTo(footX - facing * 1, footY - 6);
-  ctx.lineTo(footX - facing * 8, footY - 5);
+  ctx.lineTo(footX - facing * 9, footY - 5);
   ctx.stroke();
 
   ctx.restore();

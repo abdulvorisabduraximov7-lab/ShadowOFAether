@@ -27,6 +27,13 @@ import {
 import { formatPlayerId, isNicknameTakenError } from '../firebase';
 import { getAvailableTitles } from '../game/achievements';
 import { audio } from '../game/audio';
+import { getRaceDef, type PlayerRaceId, type RaceSkillKey } from '../game/races';
+import {
+  RACE_THEME_TOKENS,
+  RaceCrownEmblem,
+  RacePassiveEmblem,
+  RacePortraitArtwork,
+} from './RaceCrest';
 import { RankCrest } from './RankCrest';
 
 interface ProfileRankModalProps {
@@ -41,6 +48,9 @@ interface ProfileRankModalProps {
   evalInput: PlayerRankEvalInput;
   claimedAchievementIds: string[];
   equippedTitle: string;
+  selectedRace: PlayerRaceId | null;
+  raceUnlocked: boolean;
+  onOpenRaceModal: () => void;
   onSaveNickname: (nextNickname: string) => Promise<void> | void;
   onSelectTitle: (titleId: string) => void;
   onClose: () => void;
@@ -58,6 +68,9 @@ export const ProfileRankModal: React.FC<ProfileRankModalProps> = ({
   evalInput,
   claimedAchievementIds,
   equippedTitle,
+  selectedRace,
+  raceUnlocked,
+  onOpenRaceModal,
   onSaveNickname,
   onSelectTitle,
   onClose,
@@ -316,6 +329,179 @@ export const ProfileRankModal: React.FC<ProfileRankModalProps> = ({
             <p className="text-[11px] text-slate-400">{t.titlesUnlockHint}</p>
           </div>
         </div>
+
+        {/* Ornate Race Awakening & Identity Showcase */}
+        {(() => {
+          const activeRaceDef = selectedRace ? getRaceDef(selectedRace, lang) : null;
+          const activeTokens = selectedRace ? RACE_THEME_TOKENS[selectedRace] : null;
+          const skillKeys: RaceSkillKey[] = ['Q', 'F', 'E', 'R'];
+
+          return (
+            <div
+              className={`relative overflow-hidden rounded-2xl border-2 p-4 transition-all ${
+                activeRaceDef
+                  ? `bg-gradient-to-br ${activeRaceDef.palette.cardGradient}`
+                  : 'border-purple-400/35 bg-slate-950/85'
+              }`}
+              style={
+                activeTokens
+                  ? {
+                      borderColor: `${activeTokens.frameStroke}cc`,
+                      boxShadow: `0 12px 36px rgba(0,0,0,0.65), 0 0 28px ${activeTokens.glowRgba.replace('0.5', '0.24')}`,
+                    }
+                  : undefined
+              }
+            >
+              <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0 flex-1">
+                  {/* Ornate HD Race Portrait Frame with Perched Crown */}
+                  <div className="relative shrink-0 self-start sm:self-center pt-3">
+                    {selectedRace && (
+                      <div className="absolute -top-1 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
+                        <RaceCrownEmblem raceId={selectedRace} className="w-16 h-6" />
+                      </div>
+                    )}
+                    <div
+                      className="w-24 h-28 rounded-xl border-2 overflow-hidden flex items-center justify-center bg-slate-950"
+                      style={{
+                        borderColor: activeTokens ? activeTokens.frameHighlight : 'rgba(148,163,184,0.35)',
+                        boxShadow: activeTokens ? `0 0 22px ${activeTokens.glowRgba}` : undefined,
+                      }}
+                    >
+                      {selectedRace ? (
+                        <RacePortraitArtwork
+                          raceId={selectedRace}
+                          selected
+                          compact
+                          className="w-full h-full"
+                        />
+                      ) : (
+                        <Lock className="w-7 h-7 text-slate-400" />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Race Name, Tagline, Passives & Q/F/E/R Skills */}
+                  <div className="min-w-0 flex-1 space-y-2.5">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-purple-200/85">
+                        {t.raceLabel}
+                      </span>
+                      <span
+                        className="font-display text-lg sm:text-xl font-black uppercase tracking-wider"
+                        style={{
+                          color: activeRaceDef ? activeRaceDef.palette.primary : '#cbd5e1',
+                          textShadow: activeTokens ? `0 0 14px ${activeTokens.glowRgba}` : undefined,
+                        }}
+                      >
+                        {activeRaceDef ? activeRaceDef.name : raceUnlocked ? t.selectBtn : t.world7RequiredTag}
+                      </span>
+                      {activeRaceDef && (
+                        <span className="text-xs font-semibold text-slate-200/85">
+                          · {activeRaceDef.tagline}
+                        </span>
+                      )}
+                    </div>
+
+                    {activeRaceDef ? (
+                      <>
+                        {/* 3 Glowing Passive Traits */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {activeRaceDef.passives.map((passive) => (
+                            <div
+                              key={passive.id}
+                              className="flex items-center gap-2 rounded-lg bg-[#070410]/80 border px-2.5 py-1.5"
+                              style={{ borderColor: `${activeTokens?.frameStroke ?? '#a855f7'}45` }}
+                            >
+                              <RacePassiveEmblem
+                                icon={passive.icon}
+                                color={activeRaceDef.palette.primary}
+                                size={16}
+                              />
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-extrabold text-white truncate">
+                                  {passive.name}
+                                </div>
+                                <div className="text-[10px] text-slate-300/85 truncate">
+                                  {passive.desc}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Q / F / E / R [ULT] Active Skills Strip */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {skillKeys.map((key) => {
+                            const sk = activeRaceDef.skills[key];
+                            return (
+                              <div
+                                key={key}
+                                className={`flex items-center gap-1.5 rounded-md border px-2 py-1 ${
+                                  sk.isUltimate
+                                    ? 'bg-amber-950/40 border-amber-400/55'
+                                    : 'bg-slate-950/75 border-white/10'
+                                }`}
+                              >
+                                <span
+                                  className="w-5 h-5 rounded flex items-center justify-center font-mono text-[11px] font-black shrink-0 border"
+                                  style={{
+                                    color: sk.isUltimate ? '#fef08a' : activeRaceDef.palette.primary,
+                                    borderColor: `${activeRaceDef.palette.primary}75`,
+                                    backgroundColor: '#06040f',
+                                  }}
+                                >
+                                  {key}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[10.5px] font-bold text-white truncate">
+                                    {sk.name}
+                                  </div>
+                                  {sk.isUltimate && (
+                                    <div className="text-[8.5px] font-black uppercase text-amber-300">
+                                      {t.ultimateTag}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-xs text-slate-300/90 leading-relaxed max-w-2xl">
+                        {raceUnlocked ? t.raceSystemSubtitle : t.raceLockedHint}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Action Button */}
+                <div className="shrink-0 flex lg:flex-col items-stretch gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.playSfx('ui');
+                      onClose();
+                      onOpenRaceModal();
+                    }}
+                    className="aaa-btn-forged px-4 py-2.5 rounded-xl border-2 border-purple-200/70 bg-[linear-gradient(180deg,#7e22ce_0%,#4c1d95_55%,#3b0764_100%)] hover:brightness-115 text-xs font-display font-black tracking-wider uppercase text-white shadow-[0_0_20px_rgba(168,85,247,0.4)] cursor-pointer whitespace-nowrap"
+                  >
+                    {!raceUnlocked
+                      ? t.world7RequiredTag
+                      : selectedRace
+                      ? isOwner
+                        ? t.raceSystemTitle
+                        : t.changeRaceBtn
+                      : isOwner
+                      ? t.raceSystemTitle
+                      : t.unlockRaceBtn}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Full 9-Rank Horizontal Progression Ladder */}
         <div className="space-y-2.5">

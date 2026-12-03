@@ -305,6 +305,25 @@ export interface TranslationBundle {
   loadingLeaderboard: string;
   emptyLeaderboard: string;
   otherRankedPlayersLabel: string;
+  raceLabel: string;
+  raceSystemTitle: string;
+  raceSystemSubtitle: string;
+  passiveTraitsLabel: string;
+  skillsLabel: string;
+  selectBtn: string;
+  selectedBtn: string;
+  keyFeaturesLabel: string;
+  confirmRaceBtn: string;
+  unlockRaceBtn: string;
+  changeRaceBtn: string;
+  raceLockedHint: string;
+  world7RequiredTag: string;
+  initialCostLabel: string;
+  changeCostLabel: string;
+  needMoreDiamondsRace: string;
+  ultimateTag: string;
+  profileMenuLabel: string;
+  openProfileRankBtn: string;
 }
 
 type Phase2TranslationExtra = Pick<
@@ -464,7 +483,26 @@ type ExtendedUiKeys =
   | 'scoreLabel'
   | 'loadingLeaderboard'
   | 'emptyLeaderboard'
-  | 'otherRankedPlayersLabel';
+  | 'otherRankedPlayersLabel'
+  | 'raceLabel'
+  | 'raceSystemTitle'
+  | 'raceSystemSubtitle'
+  | 'passiveTraitsLabel'
+  | 'skillsLabel'
+  | 'selectBtn'
+  | 'selectedBtn'
+  | 'keyFeaturesLabel'
+  | 'confirmRaceBtn'
+  | 'unlockRaceBtn'
+  | 'changeRaceBtn'
+  | 'raceLockedHint'
+  | 'world7RequiredTag'
+  | 'initialCostLabel'
+  | 'changeCostLabel'
+  | 'needMoreDiamondsRace'
+  | 'ultimateTag'
+  | 'profileMenuLabel'
+  | 'openProfileRankBtn';
 
 type ExtendedUiTranslation = Pick<TranslationBundle, ExtendedUiKeys>;
 
@@ -3450,6 +3488,25 @@ const EXTENDED_UI_EN: ExtendedUiTranslation = {
   loadingLeaderboard: 'Summoning Global Rankings...',
   emptyLeaderboard: 'No ranked warriors recorded yet. Sign in with Google to claim #1!',
   otherRankedPlayersLabel: 'Contenders',
+  raceLabel: 'Race',
+  raceSystemTitle: 'RACE SYSTEM',
+  raceSystemSubtitle: 'Choose your race and awaken your true nature.',
+  passiveTraitsLabel: 'Passive Traits',
+  skillsLabel: 'Skills (Q / F / E / R)',
+  selectBtn: 'Select',
+  selectedBtn: 'Selected',
+  keyFeaturesLabel: 'Key Features:',
+  confirmRaceBtn: 'Confirm Race',
+  unlockRaceBtn: 'Awaken Race (1 ◆)',
+  changeRaceBtn: 'Change Race (1,000 ◆)',
+  raceLockedHint: 'Defeat World 7 Boss & enter its Portal to awaken Race selection!',
+  world7RequiredTag: 'Clear World 7 Portal',
+  initialCostLabel: 'First Awakening Cost: 1 ◆',
+  changeCostLabel: 'Race Change Cost: 1,000 ◆',
+  needMoreDiamondsRace: 'Not enough diamonds for this race awakening!',
+  ultimateTag: 'ULTIMATE',
+  profileMenuLabel: 'Profile & Race Menu',
+  openProfileRankBtn: 'Profile, ID & Ranks',
 };
 
 const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>> = {
@@ -3598,6 +3655,25 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     loadingLeaderboard: 'Global Reyting yuklanmoqda...',
     emptyLeaderboard: 'Hozircha reytingda o‘yinchi yo‘q. Google bilan kirib 1-o‘rinni oling!',
     otherRankedPlayersLabel: 'Boshqa O‘yinchilar',
+    raceLabel: 'Irq (Race)',
+    raceSystemTitle: 'RACE TIZIMI',
+    raceSystemSubtitle: 'O‘z irqingizni tanlang va haqiqiy qudratingizni uyg‘oting.',
+    passiveTraitsLabel: 'Passiv Xususiyatlar',
+    skillsLabel: 'Qobiliyatlar (Q / F / E / R)',
+    selectBtn: 'Tanlash',
+    selectedBtn: 'Tanlangan',
+    keyFeaturesLabel: 'Asosiy Xususiyatlar:',
+    confirmRaceBtn: 'Irqni Tasdiqlash',
+    unlockRaceBtn: 'Irqni Uyg‘otish (1 ◆)',
+    changeRaceBtn: 'Irqni O‘zgartirish (1,000 ◆)',
+    raceLockedHint: 'Race tanlashni ochish uchun 7-Dunyo bossini yutib portalga kiring!',
+    world7RequiredTag: '7-Dunyo Portalidan Keyin',
+    initialCostLabel: 'Ilk tanlash narxi: 1 ◆',
+    changeCostLabel: 'O‘zgartirish narxi: 1,000 ◆',
+    needMoreDiamondsRace: 'Irqni ochish yoki o‘zgartirish uchun diamond yetarli emas!',
+    ultimateTag: 'ULTA',
+    profileMenuLabel: 'Profil va Race Menyusi',
+    openProfileRankBtn: 'Profil, ID va Ranglar',
   },
   ru: {
     bestiary: 'Бестиарий',
@@ -3743,6 +3819,25 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     loadingLeaderboard: 'Загрузка рейтинга...',
     emptyLeaderboard: 'Пока нет игроков в рейтинге.',
     otherRankedPlayersLabel: 'Другие игроки',
+    raceLabel: 'Раса',
+    raceSystemTitle: 'СИСТЕМА РАС',
+    raceSystemSubtitle: 'Выберите свою расу и пробудите истинную силу.',
+    passiveTraitsLabel: 'Пассивные черты',
+    skillsLabel: 'Навыки (Q / F / E / R)',
+    selectBtn: 'Выбрать',
+    selectedBtn: 'Выбрано',
+    keyFeaturesLabel: 'Ключевые особенности:',
+    confirmRaceBtn: 'Подтвердить расу',
+    unlockRaceBtn: 'Пробудить расу (1 ◆)',
+    changeRaceBtn: 'Сменить расу (1,000 ◆)',
+    raceLockedHint: 'Победите босса 7-го мира и войдите в портал, чтобы открыть расы!',
+    world7RequiredTag: 'Портал 7-го мира',
+    initialCostLabel: 'Первое пробуждение: 1 ◆',
+    changeCostLabel: 'Смена расы: 1,000 ◆',
+    needMoreDiamondsRace: 'Недостаточно алмазов для этой расы!',
+    ultimateTag: 'УЛЬТА',
+    profileMenuLabel: 'Меню Профиля и Расы',
+    openProfileRankBtn: 'Профиль, ID и Ранги',
   },
   tr: {
     bestiary: 'Bestiary',
@@ -3888,6 +3983,25 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     loadingLeaderboard: 'Sıralama Yükleniyor...',
     emptyLeaderboard: 'Henüz kayıtlı oyuncu yok.',
     otherRankedPlayersLabel: 'Diğer Oyuncular',
+    raceLabel: 'Irk',
+    raceSystemTitle: 'IRK SİSTEMİ',
+    raceSystemSubtitle: 'Irkınızı seçin ve gerçek doğanızı uyandırın.',
+    passiveTraitsLabel: 'Pasif Özellikler',
+    skillsLabel: 'Yetenekler (Q / F / E / R)',
+    selectBtn: 'Seç',
+    selectedBtn: 'Seçildi',
+    keyFeaturesLabel: 'Öne Çıkanlar:',
+    confirmRaceBtn: 'Irkı Onayla',
+    unlockRaceBtn: 'Irkı Uyandır (1 ◆)',
+    changeRaceBtn: 'Irkı Değiştir (1,000 ◆)',
+    raceLockedHint: 'Irk seçimini açmak için 7. Dünya bossunu yenip portala girin!',
+    world7RequiredTag: '7. Dünya Portalı',
+    initialCostLabel: 'İlk Açılış Ücreti: 1 ◆',
+    changeCostLabel: 'Irk Değişimi: 1,000 ◆',
+    needMoreDiamondsRace: 'Bu ırk işlemi için yeterli elmasınız yok!',
+    ultimateTag: 'ULTİ',
+    profileMenuLabel: 'Profil ve Irk Menüsü',
+    openProfileRankBtn: 'Profil, ID ve Rütbe',
   },
 };
 

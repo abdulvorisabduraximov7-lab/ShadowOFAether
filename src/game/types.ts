@@ -1,3 +1,5 @@
+import type { PlayerRaceId } from './races';
+
 export type GameState =
   | 'TITLE_MENU'
   | 'CUTSCENE'
@@ -218,6 +220,22 @@ export interface Player {
   checkpointX: number;
   checkpointY: number;
   afterimages: Array<{ x: number; y: number; facing: 1 | -1; alpha: number; tint: string }>;
+  race: PlayerRaceId | null;
+  skillQCooldown: number;
+  skillQMaxCooldown: number;
+  skillFCooldown: number;
+  skillFMaxCooldown: number;
+  skillECooldown: number;
+  skillEMaxCooldown: number;
+  skillRCooldown: number;
+  skillRMaxCooldown: number;
+  angelsGraceTimer: number;
+  demonicFormTimer: number;
+  balanceAuraTimer: number;
+  shadowDomainTimer: number;
+  shadowDomainX: number;
+  shadowDomainY: number;
+  raceShieldKind: 'aether' | 'divine' | 'fusion' | null;
 }
 
 export interface Enemy {
@@ -259,6 +277,8 @@ export interface Enemy {
   jumpCooldown?: number;
   dodgeCooldown?: number;
   staggerTimer?: number;
+  voidMarkedTimer?: number;
+  darkAuraExposed?: boolean;
   afterimages?: Array<{ x: number; y: number; facing: 1 | -1; alpha: number; tint: string }>;
 }
 
@@ -308,7 +328,23 @@ export type MagicFxKind =
   | 'finisher_void_collapse'
   | 'finisher_prism_cataclysm'
   | 'finisher_helllord_cataclysm'
-  | 'wave_launch';
+  | 'wave_launch'
+  | 'angel_holy_strike'
+  | 'angel_divine_shield'
+  | 'angel_holy_heal'
+  | 'angel_grace_ult'
+  | 'demon_slash_wave'
+  | 'demon_hellfire_erupt'
+  | 'demon_shadow_dash_fx'
+  | 'demon_form_ult'
+  | 'hybrid_dual_strike'
+  | 'hybrid_fusion_shield'
+  | 'hybrid_balance_aura'
+  | 'hybrid_fusion_blast_ult'
+  | 'shadow_strike_slash'
+  | 'shadow_void_touch'
+  | 'shadow_step_warp'
+  | 'shadow_domain_ult';
 
 export interface MagicFxInstance {
   id: number;
@@ -368,6 +404,8 @@ export interface Boss {
   comboChain?: number;
   immuneTimer?: number;
   staggerTimer?: number;
+  voidMarkedTimer?: number;
+  darkAuraExposed?: boolean;
   afterimages: Array<{ x: number; y: number; facing: 1 | -1; alpha: number }>;
 }
 
@@ -637,4 +675,18 @@ export interface HudSnapshot {
   elapsedSeconds: number;
   diamondsInLevel: number;
   equippedSwordId: string;
+  race: PlayerRaceId | null;
+  skillQCooldown: number;
+  skillQMaxCooldown: number;
+  skillFCooldown: number;
+  skillFMaxCooldown: number;
+  skillECooldown: number;
+  skillEMaxCooldown: number;
+  skillRCooldown: number;
+  skillRMaxCooldown: number;
+  angelsGraceSeconds: number;
+  demonicFormSeconds: number;
+  balanceAuraSeconds: number;
+  shadowDomainSeconds: number;
+  raceShieldKind: 'aether' | 'divine' | 'fusion' | null;
 }

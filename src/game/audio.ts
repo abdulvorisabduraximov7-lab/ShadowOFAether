@@ -69,7 +69,19 @@ export type SoundEffect =
   | 'rankUp'
   | 'ui'
   | 'uiHover'
-  | 'uiClose';
+  | 'uiClose'
+  | 'raceHolyStrike'
+  | 'raceHolyHeal'
+  | 'raceShield'
+  | 'raceAngelUlt'
+  | 'raceDemonSlash'
+  | 'raceHellfire'
+  | 'raceDemonUlt'
+  | 'raceDualStrike'
+  | 'raceFusionUlt'
+  | 'raceShadowStrike'
+  | 'raceVoidTouch'
+  | 'raceShadowDomainUlt';
 
 export type MusicTrack = WorldTheme | 'title' | 'boss' | 'boss_p2' | 'victory';
 
@@ -1510,6 +1522,71 @@ class ChiptuneAudio {
         // Crisp descending obsidian seal
         this.playTone(140, 0.05, 'sine', 0.042, 65);
         this.playTone(587.33, 0.085, 'triangle', 0.042, 369.99, 0, 0.2);
+        break;
+      case 'raceHolyStrike':
+        this.playNoise(0.14, 3400, 'bandpass', 0.06, 1200, 0, 0.26);
+        this.playTone(587.33, 0.16, 'triangle', 0.075, 1174.66, 0, 0.34);
+        this.playTone(1760.0, 0.24, 'sine', 0.042, undefined, 0.03, 0.4);
+        break;
+      case 'raceHolyHeal':
+        [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((n, idx) => {
+          this.playTone(n, 0.34, 'sine', 0.054, undefined, idx * 0.045, 0.42);
+        });
+        break;
+      case 'raceShield':
+        this.playTone(220, 0.14, 'sine', 0.08, 440, 0, 0.3);
+        this.playTone(659.25, 0.22, 'triangle', 0.055, 987.77, 0.02, 0.36);
+        break;
+      case 'raceAngelUlt':
+        this.playTone(146.83, 0.65, 'sine', 0.11, 73.42);
+        [440, 587.33, 880, 1174.66, 1760].forEach((n, idx) => {
+          this.playTone(n, 0.55, 'triangle', 0.07, undefined, idx * 0.05, 0.45);
+          this.playTone(n * 1.5, 0.45, 'sine', 0.035, undefined, idx * 0.05 + 0.04, 0.48);
+        });
+        break;
+      case 'raceDemonSlash':
+        this.playNoise(0.16, 1400, 'bandpass', 0.085, 420, 0, 0.32);
+        this.playTone(130.81, 0.18, 'sawtooth', 0.08, 65.4, 0, 0.3);
+        this.playTone(293.66, 0.14, 'sawtooth', 0.05, 146.83, 0.02, 0.28);
+        break;
+      case 'raceHellfire':
+        this.playNoise(0.32, 900, 'lowpass', 0.10, 260, 0, 0.4);
+        this.playTone(98, 0.38, 'sawtooth', 0.095, 49, 0, 0.38);
+        this.playTone(196, 0.28, 'triangle', 0.06, 98, 0.04, 0.34);
+        break;
+      case 'raceDemonUlt':
+        this.playNoise(0.42, 1200, 'bandpass', 0.11, 320, 0, 0.46);
+        this.playTone(73.42, 0.72, 'sawtooth', 0.11, 36.71);
+        [146.83, 220, 293.66, 440].forEach((n, idx) => {
+          this.playTone(n, 0.48, 'sawtooth', 0.06, n * 0.75, idx * 0.05, 0.42);
+        });
+        break;
+      case 'raceDualStrike':
+        this.playNoise(0.14, 2800, 'bandpass', 0.065, 980, 0, 0.28);
+        this.playTone(392.0, 0.16, 'triangle', 0.065, 783.99, 0, 0.32);
+        this.playTone(196.0, 0.18, 'sawtooth', 0.055, 98.0, 0.02, 0.3);
+        break;
+      case 'raceFusionUlt':
+        this.playNoise(0.36, 3000, 'bandpass', 0.085, 680, 0, 0.44);
+        this.playTone(110, 0.68, 'sine', 0.11, 55);
+        [329.63, 493.88, 659.25, 987.77, 1318.51].forEach((n, idx) => {
+          this.playTone(n, 0.5, 'triangle', 0.065, undefined, idx * 0.045, 0.46);
+        });
+        break;
+      case 'raceShadowStrike':
+        this.playNoise(0.12, 4200, 'highpass', 0.07, 1600, 0, 0.22);
+        this.playTone(311.13, 0.13, 'triangle', 0.06, 155.56, 0, 0.24);
+        break;
+      case 'raceVoidTouch':
+        this.playTone(155.56, 0.28, 'sine', 0.08, 77.78, 0, 0.34);
+        this.playTone(466.16, 0.24, 'triangle', 0.05, 233.08, 0.03, 0.32);
+        break;
+      case 'raceShadowDomainUlt':
+        this.playNoise(0.38, 1800, 'bandpass', 0.08, 420, 0, 0.46);
+        this.playTone(82.41, 0.75, 'sine', 0.12, 41.2);
+        [164.81, 246.94, 329.63, 493.88, 659.25].forEach((n, idx) => {
+          this.playTone(n, 0.54, 'sine', 0.055, n * 0.5, idx * 0.05, 0.45);
+        });
         break;
     }
   }

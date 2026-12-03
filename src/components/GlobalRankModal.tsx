@@ -4,7 +4,9 @@ import { fetchLeaderboard, formatPlayerId, type LeaderboardEntry } from '../fire
 import { audio } from '../game/audio';
 import { getAvailableTitles } from '../game/achievements';
 import type { LanguageCode, TranslationBundle } from '../game/i18n';
+import { getRaceDef, type PlayerRaceId } from '../game/races';
 import { PLAYER_RANKS, type PlayerRankId } from '../game/ranks';
+import { RaceCrownEmblem } from './RaceCrest';
 import { RankCrest } from './RankCrest';
 
 interface GlobalRankModalProps {
@@ -16,6 +18,7 @@ interface GlobalRankModalProps {
   currentRankId: PlayerRankId;
   currentRankScore: number;
   currentTitle: string;
+  currentRace?: PlayerRaceId | null;
   isGoogleUser: boolean;
   onClose: () => void;
 }
@@ -28,6 +31,7 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
   currentNickname,
   currentRankId,
   currentRankScore,
+  currentRace,
   isGoogleUser,
   onClose,
 }) => {
@@ -272,11 +276,24 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
                     ID: {formatPlayerId(currentRankId === 'owner' ? 1 : currentPlayerNumericId)}
                   </span>
                 </div>
-                <div className="text-sm font-bold text-white flex items-center gap-2">
+                <div className="text-sm font-bold text-white flex items-center gap-2 flex-wrap">
                   <span>{currentNickname}</span>
                   <span style={{ color: PLAYER_RANKS[currentRankId].primaryColor }}>
                     [{PLAYER_RANKS[currentRankId].name}]
                   </span>
+                  {currentRace && (
+                    <span
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase border"
+                      style={{
+                        color: getRaceDef(currentRace, lang).palette.primary,
+                        borderColor: getRaceDef(currentRace, lang).palette.borderHex,
+                        backgroundColor: getRaceDef(currentRace, lang).palette.darkBg,
+                      }}
+                    >
+                      <RaceCrownEmblem raceId={currentRace} className="w-4 h-2.5" />
+                      {getRaceDef(currentRace, lang).name}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -328,20 +345,35 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
                         }}
                       />
                     )}
-                    <div className="relative flex items-center justify-between w-full">
+                    <div className="relative flex items-center justify-between w-full gap-1">
                       <span className={`font-display font-extrabold text-xl tabular-nums ${st.numColor}`}>
                         #{row.placement}
                       </span>
-                      <span
-                        className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase border"
-                        style={{
-                          color: rMeta.primaryColor,
-                          borderColor: `${rMeta.primaryColor}77`,
-                          backgroundColor: `${rMeta.secondaryColor}44`,
-                        }}
-                      >
-                        {rMeta.name}
-                      </span>
+                      <div className="flex items-center gap-1">
+                        {row.race && (
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border"
+                            style={{
+                              color: getRaceDef(row.race, lang).palette.primary,
+                              borderColor: `${getRaceDef(row.race, lang).palette.borderHex}99`,
+                              backgroundColor: getRaceDef(row.race, lang).palette.darkBg,
+                            }}
+                          >
+                            <RaceCrownEmblem raceId={row.race} className="w-3.5 h-2" />
+                            {getRaceDef(row.race, lang).name}
+                          </span>
+                        )}
+                        <span
+                          className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase border"
+                          style={{
+                            color: rMeta.primaryColor,
+                            borderColor: `${rMeta.primaryColor}77`,
+                            backgroundColor: `${rMeta.secondaryColor}44`,
+                          }}
+                        >
+                          {rMeta.name}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="relative my-0.5">
@@ -417,6 +449,19 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
                               >
                                 {rMeta.name}
                               </span>
+                              {row.race && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase border"
+                                  style={{
+                                    color: getRaceDef(row.race, lang).palette.primary,
+                                    borderColor: `${getRaceDef(row.race, lang).palette.borderHex}88`,
+                                    backgroundColor: getRaceDef(row.race, lang).palette.darkBg,
+                                  }}
+                                >
+                                  <RaceCrownEmblem raceId={row.race} className="w-4 h-2.5" />
+                                  {getRaceDef(row.race, lang).name}
+                                </span>
+                              )}
                               <span className="text-[10px] font-mono text-cyan-300/80 bg-slate-950/80 px-1.5 py-0.5 rounded border border-cyan-400/20">
                                 {displayId}
                               </span>

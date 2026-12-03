@@ -62,6 +62,8 @@ import { OwnerPanelModal } from './components/OwnerPanelModal';
 import { Phase2IntroCinematic } from './components/Phase2IntroCinematic';
 import { PixelPortrait } from './components/PixelPortrait';
 import { ProfileRankModal } from './components/ProfileRankModal';
+import { RaceCrownEmblem } from './components/RaceCrest';
+import { RaceModal } from './components/RaceModal';
 import { RankCrest } from './components/RankCrest';
 import { SanctuaryModal } from './components/SanctuaryModal';
 import { SpinningDiamondIcon, SwordArt } from './components/SwordArt';
@@ -69,6 +71,7 @@ import { SwordsModal } from './components/SwordsModal';
 import {
   OWNER_EMAIL,
   acceptOwnerGift,
+  allocateSequentialPlayerId,
   auth,
   declineOwnerGift,
   formatPlayerId,
@@ -110,6 +113,14 @@ import {
   type PlayerRankId,
 } from './game/ranks';
 import {
+  RACE_CHANGE_COST,
+  RACE_UNLOCK_COST,
+  getRaceDef,
+  isValidPlayerRace,
+  type PlayerRaceId,
+  type RaceSkillKey,
+} from './game/races';
+import {
   DEFAULT_SANCTUARY_ROOMS,
   DEMON_VITALITY_COST,
   SANCTUARY_DECORATIONS,
@@ -133,6 +144,36 @@ import {
 import type { BossKind, HudSnapshot, SpellId } from './game/types';
 
 const GUEST_BESTIARY_KEY = 'soa_bestiary_guest';
+const GUEST_RACE_KEY = 'soa_guest_race';
+const GUEST_WORLD7_KEY = 'soa_guest_world7_unlocked';
+
+function loadGuestRaceState(): { race: PlayerRaceId | null; world7Cleared: boolean } {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const r = window.localStorage.getItem(GUEST_RACE_KEY);
+      const w7 = window.localStorage.getItem(GUEST_WORLD7_KEY) === '1';
+      return {
+        race: isValidPlayerRace(r) ? r : null,
+        world7Cleared: w7,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { race: null, world7Cleared: false };
+}
+
+function saveGuestRaceState(race: PlayerRaceId | null, world7Cleared: boolean): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (race) window.localStorage.setItem(GUEST_RACE_KEY, race);
+      else window.localStorage.removeItem(GUEST_RACE_KEY);
+      if (world7Cleared) window.localStorage.setItem(GUEST_WORLD7_KEY, '1');
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function loadGuestBestiary(): { slainEnemies: string[]; defeatedBosses: string[] } {
   try {
@@ -578,6 +619,12 @@ function ShadowOfAetherApp() {
   const [equippedTitle, setEquippedTitle] = useState('');
   const [bestComboStreak, setBestComboStreak] = useState(0);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showTopLeftProfileMenu, setShowTopLeftProfileMenu] = useState(false);
+  const [selectedRace, setSelectedRace] = useState<PlayerRaceId | null>(null);
+  const [guestWorld7Unlocked, setGuestWorld7Unlocked] = useState<boolean>(
+    () => loadGuestRaceState().world7Cleared
+  );
+  const [showRaceModal, setShowRaceModal] = useState(false);
   const [showSanctuaryModal, setShowSanctuaryModal] = useState(false);
   const [showAchievementsModal, setShowAchievementsModal] = useState(false);
   const [showGlobalRankModal, setShowGlobalRankModal] = useState(false);
@@ -587,6 +634,9 @@ function ShadowOfAetherApp() {
     key: number;
   } | null>(null);
   const [rankUpBanner, setRankUpBanner] = useState<{ rankId: PlayerRankId; key: number } | null>(null);
+
+  const topLeftProfileMenuRef = useRef<HTMLDivElement | null>(null);
+  const world7RacePromptedRef = useRef(false);
 
   // Latest-state ref so engine callbacks & async syncs never capture stale state
   const metaRef = useRef({
@@ -614,6 +664,7 @@ function ShadowOfAetherApp() {
     claimedAchievements,
     equippedTitle,
     bestComboStreak,
+    selectedRace,
   });
   metaRef.current = {
     accountMode,
@@ -640,6 +691,7 @@ function ShadowOfAetherApp() {
     claimedAchievements,
     equippedTitle,
     bestComboStreak,
+    selectedRace,
   };
 
   const progressLoadedRef = useRef(false);
@@ -667,6 +719,7 @@ function ShadowOfAetherApp() {
       claimedAchievements?: string[];
       equippedTitle?: string;
       bestComboStreak?: number;
+      race?: PlayerRaceId | null;
     }) => {
       const m = metaRef.current;
       if (m.accountMode !== 'google' || !m.authUser || !progressLoadedRef.current) return;
@@ -694,6 +747,7 @@ function ShadowOfAetherApp() {
         claimedAchievements: overrides?.claimedAchievements ?? m.claimedAchievements,
         equippedTitle: overrides?.equippedTitle ?? m.equippedTitle,
         bestComboStreak: overrides?.bestComboStreak ?? m.bestComboStreak,
+        race: (overrides?.race !== undefined ? overrides.race : m.selectedRace) ?? undefined,
       }).catch((err) => {
         console.error('Progress save error:', err);
       });
@@ -833,6 +887,17 @@ function ShadowOfAetherApp() {
       try {
         const { progress } = await loadOrInitUserProgress(user);
         if (activeUserUid !== user.uid) return;
+        if (!ownerAcc && user.emailVerified && typeof progress.playerNumericId !== 'number') {
+          const fallbackAllocatedId = await allocateSequentialPlayerId(user);
+          if (activeUserUid !== user.uid) return;
+          if (typeof fallbackAllocatedId === 'number') {
+            progress.playerNumericId = fallbackAllocatedId;
+            void saveUserProgress(user, {
+              ...progress,
+              playerNumericId: fallbackAllocatedId,
+            }).catch((err) => console.error('Player ID recovery save error:', err));
+          }
+        }
         progressLoadedRef.current = true;
         let nextOwned = [...progress.ownedSwords];
         let nextEquipped = progress.equippedSwordId;
@@ -909,6 +974,7 @@ function ShadowOfAetherApp() {
         const loadedClaimedAch = progress.claimedAchievements ?? [];
         const loadedTitle = progress.equippedTitle ?? '';
         const loadedBestCombo = progress.bestComboStreak ?? 0;
+        const loadedRace: PlayerRaceId | null = isValidPlayerRace(progress.race) ? progress.race : null;
 
         metaRef.current.playerNumericId = progress.playerNumericId;
         metaRef.current.nickname = loadedNick;
@@ -922,6 +988,7 @@ function ShadowOfAetherApp() {
         metaRef.current.claimedAchievements = loadedClaimedAch;
         metaRef.current.equippedTitle = loadedTitle;
         metaRef.current.bestComboStreak = loadedBestCombo;
+        metaRef.current.selectedRace = loadedRace;
 
         setPlayerNumericId(progress.playerNumericId);
         setNickname(loadedNick);
@@ -935,6 +1002,8 @@ function ShadowOfAetherApp() {
         setClaimedAchievements(loadedClaimedAch);
         setEquippedTitle(loadedTitle);
         setBestComboStreak(loadedBestCombo);
+        setSelectedRace(loadedRace);
+        world7RacePromptedRef.current = false;
 
         setDiamonds(progress.diamonds);
         setOwnedSwords(nextOwned);
@@ -950,6 +1019,7 @@ function ShadowOfAetherApp() {
         setDefeatedBosses(loadedBosses);
         setHighScore(progress.highScore);
         engineRef.current?.setEquippedSword(nextEquipped);
+        engineRef.current?.setRace(loadedRace);
 
         if (ownerAcc) {
           const allWorldIds = LEVELS.map((l) => l.id);
@@ -965,6 +1035,7 @@ function ShadowOfAetherApp() {
             nickname: loadedNick,
             ownedSwords: nextOwned,
             equippedSwordId: nextEquipped,
+            race: loadedRace ?? undefined,
           }).catch((err) => console.error('Starter gift save error:', err));
         }
       } catch (err) {
@@ -991,10 +1062,13 @@ function ShadowOfAetherApp() {
         setPendingGifts([]);
         setShowOwnerPanelModal(false);
         setShowProfileModal(false);
+        setShowTopLeftProfileMenu(false);
+        setShowRaceModal(false);
         if (metaRef.current.accountMode === 'google') {
           setAccountMode('prompt');
           metaRef.current.playerNumericId = undefined;
           metaRef.current.nickname = 'Aether Knight';
+          metaRef.current.selectedRace = null;
           setPlayerNumericId(undefined);
           setDiamonds(0);
           setLifetimeDiamonds(0);
@@ -1008,6 +1082,8 @@ function ShadowOfAetherApp() {
           setClaimedAchievements([]);
           setEquippedTitle('');
           setBestComboStreak(0);
+          setSelectedRace(null);
+          world7RacePromptedRef.current = false;
           setOwnedSwords([]);
           setEquippedSwordId('');
           setPersistedLevelsCleared([]);
@@ -1023,6 +1099,7 @@ function ShadowOfAetherApp() {
           setShowHellPhaseModal(false);
           setHighScore(0);
           engineRef.current?.setOwnerMode(false);
+          engineRef.current?.setRace(null);
           engineRef.current?.setEquippedSword('');
           engineRef.current?.syncMetaProgress([], []);
         }
@@ -1393,6 +1470,7 @@ function ShadowOfAetherApp() {
     showOwnerGiftsModal ||
     showOwnerPanelModal ||
     showProfileModal ||
+    showRaceModal ||
     showSanctuaryModal ||
     showAchievementsModal ||
     showGlobalRankModal ||
@@ -1848,12 +1926,15 @@ function ShadowOfAetherApp() {
       await signOutAccount();
     }
     const gifted = getRandomCommonSword();
+    const guestRaceState = loadGuestRaceState();
     setAuthUser(null);
     setAccountMode('guest');
     setShowAccountModal(false);
     setShowOwnerPanelModal(false);
     setShowOwnerGiftsModal(false);
     setShowProfileModal(false);
+    setShowTopLeftProfileMenu(false);
+    setShowRaceModal(false);
     setPendingGifts([]);
     setDiamonds(0);
     setLifetimeDiamonds(0);
@@ -1867,6 +1948,10 @@ function ShadowOfAetherApp() {
     setClaimedAchievements([]);
     setEquippedTitle('');
     setBestComboStreak(0);
+    metaRef.current.selectedRace = guestRaceState.race;
+    setSelectedRace(guestRaceState.race);
+    setGuestWorld7Unlocked(guestRaceState.world7Cleared);
+    world7RacePromptedRef.current = false;
     setOwnedSwords([gifted.id]);
     setEquippedSwordId(gifted.id);
     setPersistedLevelsCleared([]);
@@ -1883,6 +1968,7 @@ function ShadowOfAetherApp() {
     setHighScore(0);
     setStarterGiftBanner({ sword: gifted, key: Date.now() });
     engineRef.current?.setOwnerMode(false);
+    engineRef.current?.setRace(guestRaceState.race);
     engineRef.current?.setPhase2State(false, false);
     engineRef.current?.setMenuPhase(1);
     engineRef.current?.setEquippedSword(gifted.id);
@@ -1959,9 +2045,12 @@ function ShadowOfAetherApp() {
     setShowOwnerPanelModal(false);
     setShowOwnerGiftsModal(false);
     setShowProfileModal(false);
+    setShowTopLeftProfileMenu(false);
+    setShowRaceModal(false);
     setPendingGifts([]);
     metaRef.current.playerNumericId = undefined;
     metaRef.current.nickname = 'Aether Knight';
+    metaRef.current.selectedRace = null;
     setPlayerNumericId(undefined);
     setDiamonds(0);
     setLifetimeDiamonds(0);
@@ -1975,6 +2064,8 @@ function ShadowOfAetherApp() {
     setClaimedAchievements([]);
     setEquippedTitle('');
     setBestComboStreak(0);
+    setSelectedRace(null);
+    world7RacePromptedRef.current = false;
     setOwnedSwords([]);
     setEquippedSwordId('');
     setPersistedLevelsCleared([]);
@@ -1990,6 +2081,7 @@ function ShadowOfAetherApp() {
     setShowHellPhaseModal(false);
     setHighScore(0);
     engineRef.current?.setOwnerMode(false);
+    engineRef.current?.setRace(null);
     engineRef.current?.setPhase2State(false, false);
     engineRef.current?.setMenuPhase(1);
     engineRef.current?.setEquippedSword('');
@@ -2027,6 +2119,7 @@ function ShadowOfAetherApp() {
             claimedAchievements: m.claimedAchievements,
             equippedTitle: m.equippedTitle,
             bestComboStreak: m.bestComboStreak,
+            race: m.selectedRace ?? undefined,
           });
 
           metaRef.current.nickname = savedNick;
@@ -2054,6 +2147,7 @@ function ShadowOfAetherApp() {
                 : Object.values(m.sanctuaryRooms).reduce((acc, v) => acc + v, 0),
               achievementsCount: isOwner ? ACHIEVEMENTS.length : m.unlockedAchievements.length,
               isOwnerBadge: hasOwnerPriv,
+              race: m.selectedRace ?? undefined,
             });
           } catch (err) {
             console.error('Nickname leaderboard sync error:', err);
@@ -2288,6 +2382,89 @@ function ShadowOfAetherApp() {
     engineRef.current?.setSanctuaryBonuses(sanctuaryBonuses);
   }, [sanctuaryBonuses]);
 
+  const raceUnlocked =
+    isOwner ||
+    selectedRace !== null ||
+    allCleared.includes(6) ||
+    (accountMode === 'guest' && guestWorld7Unlocked);
+
+  useEffect(() => {
+    engineRef.current?.setRace(selectedRace);
+  }, [selectedRace]);
+
+  // Outside-click & Escape listener for Top-Left Profile Menu dropdown
+  useEffect(() => {
+    if (!showTopLeftProfileMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        topLeftProfileMenuRef.current &&
+        !topLeftProfileMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowTopLeftProfileMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') setShowTopLeftProfileMenu(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showTopLeftProfileMenu]);
+
+  // Open Race selection automatically right when clearing World 7 (id 6) and entering its portal!
+  useEffect(() => {
+    if (
+      hud?.gameState === 'LEVEL_CLEAR' &&
+      hud.levelIndex === 6 &&
+      !isOwner
+    ) {
+      if (accountMode === 'guest' && !guestWorld7Unlocked) {
+        setGuestWorld7Unlocked(true);
+        saveGuestRaceState(metaRef.current.selectedRace, true);
+      }
+      if (!selectedRace && !world7RacePromptedRef.current) {
+        world7RacePromptedRef.current = true;
+        audio.unlock();
+        audio.playSfx('rankUp');
+        setShowRaceModal(true);
+      }
+    }
+  }, [hud?.gameState, hud?.levelIndex, selectedRace, isOwner, accountMode, guestWorld7Unlocked]);
+
+  const handleConfirmRace = useCallback(
+    (nextRace: PlayerRaceId) => {
+      const m = metaRef.current;
+      const ownerAcc = m.accountMode === 'google' && isOwnerAccount(m.authUser);
+      const isInitialSelection = m.selectedRace === null;
+      const cost = ownerAcc ? 0 : isInitialSelection ? RACE_UNLOCK_COST : RACE_CHANGE_COST;
+      if (!ownerAcc && m.diamonds < cost) return;
+      if (m.selectedRace === nextRace) {
+        setShowRaceModal(false);
+        return;
+      }
+
+      const nextDiamonds = ownerAcc ? m.diamonds : m.diamonds - cost;
+      metaRef.current.diamonds = nextDiamonds;
+      metaRef.current.selectedRace = nextRace;
+      if (!ownerAcc) setDiamonds(nextDiamonds);
+      setSelectedRace(nextRace);
+      engineRef.current?.setRace(nextRace);
+      audio.unlock();
+      audio.playSfx('rankUp');
+
+      if (m.accountMode === 'google') {
+        persistProgress({ diamonds: nextDiamonds, race: nextRace });
+      } else {
+        saveGuestRaceState(nextRace, true);
+      }
+      setShowRaceModal(false);
+    },
+    [persistProgress]
+  );
+
   // Track best combo streak from live engine HUD
   useEffect(() => {
     if (!hud) return;
@@ -2462,6 +2639,7 @@ function ShadowOfAetherApp() {
         sanctuaryLevel: sanctuaryBonuses.totalRoomLevel,
         achievementsCount: effectiveUnlockedAchievements.length,
         isOwnerBadge: hasOwnerRank,
+        race: selectedRace ?? undefined,
       }).catch((err) => {
         console.error('Leaderboard sync error:', err);
       });
@@ -2479,6 +2657,7 @@ function ShadowOfAetherApp() {
     highestSwordRarity,
     sanctuaryBonuses.totalRoomLevel,
     effectiveUnlockedAchievements.length,
+    selectedRace,
   ]);
 
   const bindHold = (code: string) => ({
@@ -3056,6 +3235,105 @@ function ShadowOfAetherApp() {
             </div>
           )}
 
+          {/* IN-GAME BOTTOM RACE SKILL BAR (Q / F / E / R [ULT]) */}
+          {hud && (hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED') && hud.race && (() => {
+            const raceDef = getRaceDef(hud.race, language);
+            const keys: RaceSkillKey[] = ['Q', 'F', 'E', 'R'];
+            const activeUltSecs =
+              hud.race === 'angel'
+                ? hud.angelsGraceSeconds
+                : hud.race === 'demon'
+                ? hud.demonicFormSeconds
+                : hud.race === 'hybrid'
+                ? hud.balanceAuraSeconds
+                : hud.shadowDomainSeconds;
+
+            return (
+              <div
+                aria-label="Race Skills"
+                className={`absolute left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border shadow-[0_8px_28px_rgba(0,0,0,0.68)] pointer-events-auto select-none ${
+                  showTouchControls ? 'bottom-16' : 'bottom-2'
+                }`}
+                style={{ borderColor: `${raceDef.palette.borderHex}88` }}
+              >
+                <div
+                  className="hidden sm:flex items-center gap-1 pr-1.5 border-r border-white/10 text-[10px] font-black uppercase tracking-wider"
+                  style={{ color: raceDef.palette.primary }}
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>{raceDef.name}</span>
+                </div>
+                {keys.map((k) => {
+                  const skill = raceDef.skills[k];
+                  const cd =
+                    k === 'Q'
+                      ? hud.skillQCooldown
+                      : k === 'F'
+                      ? hud.skillFCooldown
+                      : k === 'E'
+                      ? hud.skillECooldown
+                      : hud.skillRCooldown;
+                  const onCd = cd > 0;
+                  const enoughMp = isOwner || hud.mp >= skill.mpCost || hud.powerUpSeconds > 0;
+                  const isUltActive = k === 'R' && activeUltSecs > 0;
+                  const disabled = hud.gameState !== 'PLAYING' || onCd || !enoughMp;
+
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      disabled={disabled}
+                      onClick={(e) => {
+                        (e.currentTarget as HTMLButtonElement).blur();
+                        engineRef.current?.triggerRaceSkill(k);
+                      }}
+                      title={`${skill.name} (${k})${skill.isUltimate ? ` · ${t.ultimateTag}` : ''} — ${skill.desc}`}
+                      className={`relative flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border text-left transition-all cursor-pointer disabled:cursor-not-allowed ${
+                        isUltActive
+                          ? 'bg-amber-950/90 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.55)] animate-pulse'
+                          : disabled
+                          ? 'bg-slate-900/75 border-slate-700/70 opacity-55'
+                          : 'bg-slate-900/95 border-white/20 hover:border-purple-300/80 active:scale-95'
+                      }`}
+                    >
+                      <span
+                        className="w-5 h-5 rounded flex items-center justify-center font-mono text-[11px] font-black border shrink-0"
+                        style={{
+                          color: skill.isUltimate ? '#fef08a' : raceDef.palette.primary,
+                          borderColor: `${raceDef.palette.primary}88`,
+                          backgroundColor: 'rgba(5, 8, 20, 0.92)',
+                        }}
+                      >
+                        {k}
+                      </span>
+                      <div className="leading-none min-w-0">
+                        <div className="flex items-center gap-1">
+                          <span className="text-[10px] font-extrabold text-white truncate max-w-[74px] hidden md:inline">
+                            {skill.name}
+                          </span>
+                          {skill.isUltimate && (
+                            <span className="px-1 py-0.2 rounded bg-amber-400/20 border border-amber-300/60 text-[8px] font-black uppercase text-amber-200">
+                              ULT
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[9px] tabular-nums font-bold mt-0.5">
+                          {isUltActive ? (
+                            <span className="text-amber-300">{activeUltSecs.toFixed(1)}s</span>
+                          ) : onCd ? (
+                            <span className="text-rose-300">{cd.toFixed(1)}s</span>
+                          ) : (
+                            <span className="text-cyan-300">{isOwner ? '∞' : `${skill.mpCost} MP`}</span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
           {/* EPIC AAA OBSIDIAN-AETHER / PHASE 2 HELL MAIN MENU OVERLAY */}
           {(!hud || hud.gameState === 'TITLE_MENU') && (
             <div className="absolute inset-0 flex flex-col justify-between p-4 sm:p-6 pointer-events-auto overflow-hidden">
@@ -3104,51 +3382,156 @@ function ShadowOfAetherApp() {
               {/* Top Row: Top-Left Google-Only Profile Crest + Sculpted Heroic Title Lockup (Left) + Obsidian Glass Status Console (Right) */}
               <div className="relative z-10 flex items-start justify-between gap-4">
                 <div className="flex flex-col items-start gap-2 min-w-0">
-                  {/* Top-Left Corner Profile Button — Strictly Google Mode Only (NEVER shown to Guests!) */}
-                  {accountMode === 'google' && authUser && (() => {
+                  {/* Top-Left Corner Profile & Race Menu — Google Profile Dropdown OR Guest Race Crest */}
+                  {accountMode === 'google' && authUser ? (() => {
                     const rankDef = PLAYER_RANKS[currentRankId] ?? PLAYER_RANKS.starter;
+                    const activeRaceDef = selectedRace ? getRaceDef(selectedRace, language) : null;
+                    return (
+                      <div ref={topLeftProfileMenuRef} className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audio.unlock();
+                            audio.playSfx('ui');
+                            setShowTopLeftProfileMenu((prev) => !prev);
+                          }}
+                          className={`group/prof inline-flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl border ${rankDef.borderClass} bg-gradient-to-r ${rankDef.badgeBg} backdrop-blur-md shadow-[0_10px_28px_rgba(2,6,23,0.75)] hover:brightness-115 active:scale-[0.985] transition-all cursor-pointer`}
+                          title={t.profileMenuLabel}
+                        >
+                          <RankCrest rankId={currentRankId} size={30} />
+                          <div className="text-left leading-tight min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[11px] font-extrabold text-white truncate max-w-[130px]">
+                                {nickname}
+                              </span>
+                              <span
+                                className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider border"
+                                style={{
+                                  color: rankDef.primaryColor,
+                                  borderColor: `${rankDef.primaryColor}66`,
+                                  backgroundColor: `${rankDef.primaryColor}18`,
+                                }}
+                              >
+                                {rankDef.name}
+                              </span>
+                              {activeRaceDef && selectedRace && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase tracking-wider border"
+                                  style={{
+                                    color: activeRaceDef.palette.primary,
+                                    borderColor: activeRaceDef.palette.borderHex,
+                                    backgroundColor: activeRaceDef.palette.darkBg,
+                                  }}
+                                >
+                                  <RaceCrownEmblem raceId={selectedRace} className="w-4 h-2.5" />
+                                  {activeRaceDef.name}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[9px] text-slate-300/90 mt-0.5">
+                              <span className="font-mono font-bold text-cyan-200 tracking-wider">
+                                ID: {formatPlayerId(isOwner ? 1 : playerNumericId)}
+                              </span>
+                              <span aria-hidden="true" className="text-slate-500">·</span>
+                              <span className="tabular-nums font-semibold" style={{ color: rankDef.primaryColor }}>
+                                {rankScore.toLocaleString()} {t.rankScoreShort}
+                              </span>
+                            </div>
+                          </div>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 text-slate-300 transition-transform shrink-0 ${
+                              showTopLeftProfileMenu ? 'rotate-180 text-white' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {showTopLeftProfileMenu && (
+                          <div className="absolute left-0 top-full mt-1.5 w-68 rounded-xl border border-purple-400/50 bg-[#0b0818]/96 backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.85)] p-1.5 space-y-1 z-40">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audio.playSfx('ui');
+                                setShowTopLeftProfileMenu(false);
+                                setShowProfileModal(true);
+                              }}
+                              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left hover:bg-purple-500/20 text-xs font-bold text-white transition-colors cursor-pointer"
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <UserCheck className="w-4 h-4 text-cyan-300" />
+                                <span>{t.openProfileRankBtn}</span>
+                              </span>
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audio.playSfx('ui');
+                                setShowTopLeftProfileMenu(false);
+                                setShowRaceModal(true);
+                              }}
+                              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left hover:bg-purple-500/20 text-xs font-bold text-white transition-colors cursor-pointer"
+                            >
+                              <span className="inline-flex items-center gap-2 min-w-0">
+                                {!raceUnlocked ? (
+                                  <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+                                ) : selectedRace ? (
+                                  <RaceCrownEmblem raceId={selectedRace} className="w-5 h-3 shrink-0" />
+                                ) : (
+                                  <Sparkles className="w-4 h-4 text-purple-300 shrink-0" />
+                                )}
+                                <span className="truncate">
+                                  {!raceUnlocked
+                                    ? t.world7RequiredTag
+                                    : selectedRace
+                                    ? isOwner
+                                      ? t.raceSystemTitle
+                                      : t.changeRaceBtn
+                                    : isOwner
+                                    ? t.raceSystemTitle
+                                    : t.unlockRaceBtn}
+                                </span>
+                              </span>
+                              {activeRaceDef && selectedRace && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase border shrink-0"
+                                  style={{
+                                    color: activeRaceDef.palette.primary,
+                                    borderColor: activeRaceDef.palette.borderHex,
+                                    backgroundColor: activeRaceDef.palette.darkBg,
+                                  }}
+                                >
+                                  {activeRaceDef.name}
+                                </span>
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })() : accountMode === 'guest' && raceUnlocked ? (() => {
+                    const activeRaceDef = selectedRace ? getRaceDef(selectedRace, language) : null;
                     return (
                       <button
                         type="button"
                         onClick={() => {
                           audio.unlock();
                           audio.playSfx('ui');
-                          setShowProfileModal(true);
+                          setShowRaceModal(true);
                         }}
-                        className={`group/prof inline-flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl border ${rankDef.borderClass} bg-gradient-to-r ${rankDef.badgeBg} backdrop-blur-md shadow-[0_10px_28px_rgba(2,6,23,0.75)] hover:brightness-115 active:scale-[0.985] transition-all cursor-pointer`}
-                        title={t.profileTitle}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-purple-400/55 bg-slate-950/85 backdrop-blur-md text-xs font-extrabold text-white shadow-[0_8px_24px_rgba(0,0,0,0.65)] hover:border-purple-300 cursor-pointer"
                       >
-                        <RankCrest rankId={currentRankId} size={30} />
-                        <div className="text-left leading-tight min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-extrabold text-white truncate max-w-[130px]">
-                              {nickname}
-                            </span>
-                            <span
-                              className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider border"
-                              style={{
-                                color: rankDef.primaryColor,
-                                borderColor: `${rankDef.primaryColor}66`,
-                                backgroundColor: `${rankDef.primaryColor}18`,
-                              }}
-                            >
-                              {rankDef.name}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[9px] text-slate-300/90 mt-0.5">
-                            <span className="font-mono font-bold text-cyan-200 tracking-wider">
-                              ID: {formatPlayerId(isOwner ? 1 : playerNumericId)}
-                            </span>
-                            <span aria-hidden="true" className="text-slate-500">·</span>
-                            <span className="tabular-nums font-semibold" style={{ color: rankDef.primaryColor }}>
-                              {rankScore.toLocaleString()} {t.rankScoreShort}
-                            </span>
-                          </div>
-                        </div>
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover/prof:translate-x-0.5 group-hover/prof:text-white transition-transform shrink-0" />
+                        {selectedRace ? (
+                          <RaceCrownEmblem raceId={selectedRace} className="w-6 h-3.5 shrink-0" />
+                        ) : (
+                          <Sparkles className="w-4 h-4 text-purple-300" />
+                        )}
+                        <span>
+                          {activeRaceDef ? `${activeRaceDef.name} · ${t.changeRaceBtn}` : t.unlockRaceBtn}
+                        </span>
                       </button>
                     );
-                  })()}
+                  })() : null}
 
                   <div className="select-none w-fit animate-title-reveal">
                     {isHellMenu && (
@@ -5886,9 +6269,27 @@ function ShadowOfAetherApp() {
           evalInput={rankEvalInput}
           claimedAchievementIds={effectiveClaimedAchievements}
           equippedTitle={equippedTitle}
+          selectedRace={selectedRace}
+          raceUnlocked={raceUnlocked}
+          onOpenRaceModal={() => setShowRaceModal(true)}
           onSaveNickname={handleSaveNickname}
           onSelectTitle={handleSelectTitle}
           onClose={() => setShowProfileModal(false)}
+        />
+      )}
+
+      {/* Race Awakening & Selection Modal */}
+      {showRaceModal && (
+        <RaceModal
+          lang={language}
+          t={t}
+          currentRace={selectedRace}
+          raceUnlocked={raceUnlocked}
+          diamonds={diamonds}
+          isOwner={isOwner}
+          equippedSwordId={equippedSwordId}
+          onConfirmRace={handleConfirmRace}
+          onClose={() => setShowRaceModal(false)}
         />
       )}
 
@@ -5900,6 +6301,7 @@ function ShadowOfAetherApp() {
           diamonds={diamonds}
           isOwner={isOwner}
           currentRankId={currentRankId}
+          selectedRace={selectedRace}
           demonVitalityUnlocked={isOwner || demonVitalityUnlocked}
           ownedSwords={effectiveOwnedSwords}
           equippedSwordId={equippedSwordId}
@@ -5942,6 +6344,7 @@ function ShadowOfAetherApp() {
           currentRankId={currentRankId}
           currentRankScore={rankScore}
           currentTitle={equippedTitle}
+          currentRace={selectedRace}
           isGoogleUser={accountMode === 'google' && Boolean(authUser)}
           onClose={() => setShowGlobalRankModal(false)}
         />

@@ -1498,6 +1498,670 @@ export function renderMagicFx25D(
       const a = -0.9 + i * 0.36 + prog * 0.5;
       render3DCrystalParticle(ctx, Math.cos(a) * span * 0.95, Math.sin(a) * span * 0.55 - prog * 8, 2.8 * (1 - fadeOut), worldTime, i, i % 2 === 0 ? sec : prim, true);
     }
+  } else if (fx.kind === 'angel_holy_strike') {
+    // Angel Q: Radiant Cathedral Crescent + Piercing Celestial Lance + 4-Point Star Flare & Feathers
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    const fadeOut = Math.max(0, 1 - prog * 0.85);
+    ctx.globalAlpha = fadeOut;
+    const span = r * (0.68 + prog * 0.78);
+
+    // Outer celestial golden aura arc
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+    ctx.lineWidth = 8.5 * (1 - prog * 0.45);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(-2, 0, span, -1.08, 1.08);
+    ctx.stroke();
+
+    // Primary luminous gold blade arc
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 4.4 * (1 - prog * 0.45);
+    ctx.beginPath();
+    ctx.arc(0, 0, span * 0.96, -1.0, 1.0);
+    ctx.stroke();
+
+    // Crisp pearl-white leading edge
+    ctx.strokeStyle = noWhite ? '#fef08a' : '#ffffff';
+    ctx.lineWidth = 1.9 * (1 - prog * 0.4);
+    ctx.beginPath();
+    ctx.arc(4, 0, span * 0.88, -0.82, 0.82);
+    ctx.stroke();
+
+    // Smiting celestial spear lance beam forward
+    const lanceGrad = ctx.createLinearGradient(-span * 0.35, 0, span * 1.28, 0);
+    lanceGrad.addColorStop(0, 'rgba(253, 224, 71, 0)');
+    lanceGrad.addColorStop(0.45, 'rgba(253, 224, 71, 0.85)');
+    lanceGrad.addColorStop(0.82, '#fef9c3');
+    lanceGrad.addColorStop(1, noWhite ? '#fde047' : '#ffffff');
+    ctx.fillStyle = lanceGrad;
+    ctx.beginPath();
+    ctx.moveTo(-span * 0.3, -7.5 * (1 - prog * 0.45));
+    ctx.lineTo(span * 1.28, 0);
+    ctx.lineTo(-span * 0.3, 7.5 * (1 - prog * 0.45));
+    ctx.closePath();
+    ctx.fill();
+
+    // 4-point star flare at lance apex
+    const tipX = span * 1.08;
+    const starS = (7 + Math.sin(prog * Math.PI) * 5) * (1 - prog * 0.4);
+    ctx.fillStyle = noWhite ? '#fde047' : '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(tipX, -starS);
+    ctx.lineTo(tipX + starS * 0.22, -starS * 0.22);
+    ctx.lineTo(tipX + starS * 1.15, 0);
+    ctx.lineTo(tipX + starS * 0.22, starS * 0.22);
+    ctx.lineTo(tipX, starS);
+    ctx.lineTo(tipX - starS * 0.22, starS * 0.22);
+    ctx.lineTo(tipX - starS * 1.15, 0);
+    ctx.lineTo(tipX - starS * 0.22, -starS * 0.22);
+    ctx.closePath();
+    ctx.fill();
+
+    // Fluttering seraph feathers & golden crystals
+    for (let i = 0; i < 6; i++) {
+      const a = -0.82 + i * 0.33 + prog * 0.22;
+      const fxP = Math.cos(a) * span * 0.92;
+      const fyP = Math.sin(a) * span * 0.72;
+      ctx.save();
+      ctx.translate(fxP, fyP);
+      ctx.rotate(a + 0.5);
+      ctx.fillStyle = i % 2 === 0 ? '#fef9c3' : '#fde047';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 3.6 * (1 - prog * 0.4), 1.15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      render3DCrystalParticle(ctx, fxP * 0.88, fyP * 0.9, 2.3 * (1 - prog * 0.5), worldTime, i * 1.1, '#fde047', noWhite);
+    }
+  } else if (fx.kind === 'angel_divine_shield') {
+    // Angel F: Sacred Golden Hexagram Mandala + Rotating Cathedral Sigils & Ripple
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    const fadeOut = Math.max(0, 1 - prog);
+    ctx.globalAlpha = fadeOut;
+    const rad = r * (0.45 + prog * 1.15);
+
+    const auraG = ctx.createRadialGradient(0, 0, rad * 0.2, 0, 0, rad);
+    auraG.addColorStop(0, 'rgba(254, 249, 195, 0.32)');
+    auraG.addColorStop(0.7, 'rgba(253, 224, 71, 0.16)');
+    auraG.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = auraG;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 251, 235, 0.82)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad * 0.84, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Counter-rotating sacred triangles (hexagram seal)
+    for (let tIdx = 0; tIdx < 2; tIdx++) {
+      ctx.strokeStyle = tIdx === 0 ? '#fde047' : '#fffbeb';
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const a = prog * (tIdx === 0 ? 2.4 : -2.4) + (i * Math.PI * 2) / 3 + tIdx * (Math.PI / 3);
+        const px = Math.cos(a) * rad * 0.88;
+        const py = Math.sin(a) * rad * 0.88;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = prog * 2.4 + (i * Math.PI) / 3;
+      render3DCrystalParticle(ctx, Math.cos(a) * rad, Math.sin(a) * rad, 2.2 * fadeOut, worldTime, i, '#fde047', noWhite);
+    }
+  } else if (fx.kind === 'angel_holy_heal') {
+    // Angel E: Cathedral Blessing Shaft + Spiraling Emerald/Gold Ribbons & Ascending Feathers
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    const fadeOut = Math.max(0, (1 - prog) * 0.96);
+    ctx.globalAlpha = fadeOut;
+    const pillarW = r * (0.98 - prog * 0.3);
+
+    const pillarG = ctx.createLinearGradient(0, -r * 2.1, 0, r * 0.45);
+    pillarG.addColorStop(0, 'rgba(253, 224, 71, 0)');
+    pillarG.addColorStop(0.35, 'rgba(74, 222, 128, 0.28)');
+    pillarG.addColorStop(0.75, 'rgba(253, 224, 71, 0.56)');
+    pillarG.addColorStop(1, 'rgba(254, 249, 195, 0.72)');
+    ctx.fillStyle = pillarG;
+    ctx.fillRect(-pillarW * 0.52, -r * 1.9, pillarW * 1.04, r * 2.35);
+
+    // Core beam shaft
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.35)';
+    ctx.fillRect(-pillarW * 0.16, -r * 1.85, pillarW * 0.32, r * 2.2);
+
+    // Double ascending blessing rings
+    for (let ring = 0; ring < 2; ring++) {
+      const ry = r * 0.28 - prog * (28 + ring * 18);
+      const rw = pillarW * (0.68 - ring * 0.14);
+      ctx.strokeStyle = ring === 0 ? '#fde047' : '#4ade80';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(0, ry, rw, rw * 0.24, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Spiraling feathers & healing crystals
+    for (let i = 0; i < 8; i++) {
+      const ang = worldTime * 5 + i * 0.85 + prog * 4;
+      const py = r * 0.35 - prog * 54 - i * 4.2;
+      const px = Math.cos(ang) * pillarW * 0.52;
+      ctx.fillStyle = i % 2 === 0 ? '#fef9c3' : '#86efac';
+      ctx.beginPath();
+      ctx.ellipse(px, py, 2.8, 1.0, ang, 0, Math.PI * 2);
+      ctx.fill();
+      render3DCrystalParticle(ctx, px, py - 2, 2.1 * (1 - prog * 0.6), worldTime, i, i % 2 === 0 ? '#4ade80' : '#fde047', noWhite);
+    }
+  } else if (fx.kind === 'angel_grace_ult') {
+    // Angel R ULT: Heaven-Splitting Seraph Ascension Beam, Unfurling 6-Plume Light Wings & Star Flare
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    const fadeOut = Math.max(0, 1 - Math.max(0, prog - 0.65) / 0.35);
+    ctx.globalAlpha = fadeOut;
+    const beamR = r * (0.85 + Math.sin(prog * Math.PI) * 0.72);
+
+    const colGrad = ctx.createLinearGradient(-beamR, 0, beamR, 0);
+    colGrad.addColorStop(0, 'rgba(251, 191, 36, 0)');
+    colGrad.addColorStop(0.24, 'rgba(253, 224, 71, 0.52)');
+    colGrad.addColorStop(0.5, noWhite ? '#fef08a' : '#ffffff');
+    colGrad.addColorStop(0.76, 'rgba(253, 224, 71, 0.52)');
+    colGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = colGrad;
+    ctx.fillRect(-beamR, -r * 3.1, beamR * 2, r * 3.8);
+
+    // Expanding concentric celestial floor rings
+    for (let ring = 0; ring < 3; ring++) {
+      const rr = r * (0.52 + prog * (1.28 + ring * 0.44));
+      ctx.strokeStyle = ring === 1 ? '#ffffff' : '#fde047';
+      ctx.lineWidth = (2.8 - ring * 0.4) * fadeOut;
+      ctx.beginPath();
+      ctx.ellipse(0, 6, rr, rr * 0.3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Grand multi-feather Seraph Wings unfurling from center
+    for (const s of [-1, 1] as const) {
+      for (let f = 0; f < 4; f++) {
+        const len = r * (1.1 + f * 0.16 + prog * 0.75);
+        const angle = s * (0.28 + f * 0.24);
+        ctx.save();
+        ctx.translate(s * 6, -4);
+        ctx.rotate(-angle * 0.45);
+        ctx.fillStyle = f % 2 === 0 ? 'rgba(254, 249, 195, 0.82)' : 'rgba(253, 224, 71, 0.65)';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(s * len * 0.55, -len * 0.55, s * len, -len * 0.22);
+        ctx.quadraticCurveTo(s * len * 0.65, 6, 0, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Radiant 4-point celestial crown flare overhead
+    const starY = -r * 0.9;
+    const starSz = r * (0.55 + Math.sin(prog * Math.PI) * 0.25);
+    ctx.fillStyle = noWhite ? '#fde047' : '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, starY - starSz);
+    ctx.lineTo(starSz * 0.18, starY - starSz * 0.18);
+    ctx.lineTo(starSz, starY);
+    ctx.lineTo(starSz * 0.18, starY + starSz * 0.18);
+    ctx.lineTo(0, starY + starSz);
+    ctx.lineTo(-starSz * 0.18, starY + starSz * 0.18);
+    ctx.lineTo(-starSz, starY);
+    ctx.lineTo(-starSz * 0.18, starY - starSz * 0.18);
+    ctx.closePath();
+    ctx.fill();
+  } else if (fx.kind === 'demon_slash_wave') {
+    // Demon Q: Triple Jagged Obsidian-Crimson Claw Rip + Magma Sparks & Ember Wake
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = Math.max(0, 1 - prog * 0.84);
+    const rad = r * (0.64 + prog * 0.78);
+
+    // Dark abyssal smoke sweep backing
+    ctx.strokeStyle = 'rgba(10, 2, 8, 0.86)';
+    ctx.lineWidth = 11.5 * (1 - prog * 0.35);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(-2, 0, rad * 0.96, -1.08, 1.08);
+    ctx.stroke();
+
+    for (let c = -1; c <= 1; c++) {
+      ctx.save();
+      ctx.rotate(c * 0.31);
+      ctx.strokeStyle = '#090205';
+      ctx.lineWidth = 6.6 * (1 - prog * 0.42);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, c * 4.5, rad, -0.98, 0.98);
+      ctx.stroke();
+      ctx.strokeStyle = c === 0 ? '#f97316' : '#e11d48';
+      ctx.lineWidth = 3.3 * (1 - prog * 0.42);
+      ctx.stroke();
+      ctx.strokeStyle = c === 0 ? '#fbbf24' : '#fb7185';
+      ctx.lineWidth = 1.3 * (1 - prog * 0.45);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (let i = 0; i < 6; i++) {
+      const a = -0.85 + i * 0.34 + prog * 0.4;
+      render3DCrystalParticle(ctx, Math.cos(a) * rad * 0.95, Math.sin(a) * rad * 0.72, 2.5 * (1 - prog * 0.5), worldTime, i, i % 2 === 0 ? '#f97316' : '#e11d48', true);
+    }
+  } else if (fx.kind === 'demon_hellfire_erupt') {
+    // Demon F: Fractured Abyssal Lava Fissure + 7 Volumetric 3D Basalt Magma Spikes
+    ctx.globalCompositeOperation = 'source-over';
+    const fadeOut = Math.max(0, 1 - Math.max(0, prog - 0.55) / 0.45);
+    ctx.globalAlpha = fadeOut;
+    const span = r * (0.76 + prog * 0.6);
+
+    // Jagged obsidian magma crater base
+    ctx.fillStyle = '#0c0206';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const rad = i % 2 === 0 ? span * 1.18 : span * 0.76;
+      const px = Math.cos(a) * rad;
+      const py = 10 + Math.sin(a) * rad * 0.25;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 2.4 * fadeOut;
+    ctx.stroke();
+
+    // 7 surging 3D magma spikes
+    for (let k = -3; k <= 3; k++) {
+      const sx = k * (span * 0.26);
+      const sh = (span * 1.08 - Math.abs(k) * 5.2) * Math.sin(Math.min(1, prog * 1.38) * Math.PI);
+      if (sh > 3) {
+        render3DSpikePyramid(ctx, sx, 10, 5.4, sh, k === 0 ? '#fbbf24' : '#f97316', '#e11d48', '#140307', true);
+      }
+    }
+
+    // Rising magma shards
+    for (let i = 0; i < 5; i++) {
+      const px = (i - 2) * span * 0.34;
+      const py = 4 - prog * (28 + (i % 2) * 14);
+      render3DCrystalParticle(ctx, px, py, 2.4 * fadeOut, worldTime, i * 1.3, i % 2 === 0 ? '#fbbf24' : '#e11d48', true);
+    }
+  } else if (fx.kind === 'demon_shadow_dash_fx') {
+    // Demon E: Blood-Crimson Blitz Ribbon + Sweeping Demon Wing Wake & Fang Chevrons
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = Math.max(0, 1 - prog);
+    ctx.fillStyle = 'rgba(10, 2, 6, 0.78)';
+    ctx.beginPath();
+    ctx.moveTo(r * 1.22, 0);
+    ctx.lineTo(-r * 1.28, -r * 0.42);
+    ctx.lineTo(-r * 0.82, 0);
+    ctx.lineTo(-r * 1.28, r * 0.42);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#be123c';
+    ctx.lineWidth = 4.4 * (1 - prog * 0.55);
+    ctx.beginPath();
+    ctx.moveTo(-r * 1.25, 0);
+    ctx.lineTo(r * 1.15, 0);
+    ctx.stroke();
+
+    // Twin fiery fangs
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2.0;
+    for (let f = 0; f < 3; f++) {
+      const fxX = -r * 0.65 + f * r * 0.58;
+      ctx.beginPath();
+      ctx.moveTo(fxX - 8, -7);
+      ctx.lineTo(fxX + 6, 0);
+      ctx.lineTo(fxX - 8, 7);
+      ctx.stroke();
+    }
+  } else if (fx.kind === 'demon_form_ult') {
+    // Demon R ULT: Abyssal Inferno Demon-Lord Cataclysm + Blood Moon & Horned Crown Aura
+    ctx.globalCompositeOperation = 'source-over';
+    const fadeOut = Math.max(0, 1 - Math.max(0, prog - 0.62) / 0.38);
+    ctx.globalAlpha = fadeOut;
+    const rad = r * (0.72 + prog * 1.32);
+
+    // Blood-moon halo behind
+    const moonG = ctx.createRadialGradient(0, -r * 0.35, 3, 0, -r * 0.35, rad * 0.72);
+    moonG.addColorStop(0, 'rgba(225, 29, 72, 0.72)');
+    moonG.addColorStop(0.55, 'rgba(159, 18, 57, 0.4)');
+    moonG.addColorStop(1, 'rgba(10, 2, 5, 0)');
+    ctx.fillStyle = moonG;
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.35, rad * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Jagged 12-point obsidian-crimson demon rupture
+    ctx.fillStyle = '#090205';
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6 + prog * 0.65;
+      const rr = i % 2 === 0 ? rad : rad * 0.54;
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr * 0.52 + 8;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+
+    // Serrated bat-wing shock silhouettes
+    for (const s of [-1, 1] as const) {
+      ctx.fillStyle = 'rgba(15, 3, 8, 0.88)';
+      ctx.strokeStyle = '#e11d48';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(s * 5, -6);
+      ctx.lineTo(s * rad * 0.98, -r * 1.15);
+      ctx.lineTo(s * rad * 0.72, -r * 0.25);
+      ctx.lineTo(s * rad * 0.88, r * 0.12);
+      ctx.lineTo(s * 12, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    for (let k = -3; k <= 3; k++) {
+      const sh = (rad * 0.88 - Math.abs(k) * 6.5) * Math.sin(Math.min(1, prog * 1.32) * Math.PI);
+      if (sh > 4) {
+        render3DSpikePyramid(ctx, k * 13, 10, 5.4, sh, k === 0 ? '#fbbf24' : '#f97316', '#e11d48', '#140307', true);
+      }
+    }
+  } else if (fx.kind === 'hybrid_dual_strike') {
+    // Hybrid Q: Intersecting Celestial Gold & Abyssal Violet Twin Blades + Yin-Yang Core Flash
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    ctx.globalAlpha = Math.max(0, 1 - prog * 0.84);
+    const span = r * (0.66 + prog * 0.78);
+    for (const s of [-1, 1] as const) {
+      ctx.save();
+      ctx.rotate(s * 0.52);
+      ctx.strokeStyle = s === -1 ? 'rgba(253, 224, 71, 0.45)' : 'rgba(168, 85, 247, 0.45)';
+      ctx.lineWidth = 8.2 * (1 - prog * 0.4);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, span, -1.04, 1.04);
+      ctx.stroke();
+
+      ctx.strokeStyle = s === -1 ? '#fde047' : '#a855f7';
+      ctx.lineWidth = 4.4 * (1 - prog * 0.45);
+      ctx.stroke();
+
+      ctx.strokeStyle = noWhite ? '#fef08a' : '#ffffff';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.arc(3, 0, span * 0.88, -0.8, 0.8);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // Central dual-polarity diamond spark
+    for (let i = 0; i < 6; i++) {
+      const a = -0.75 + i * 0.3;
+      render3DCrystalParticle(ctx, Math.cos(a) * span * 0.86, Math.sin(a) * span * 0.72, 2.3 * (1 - prog * 0.5), worldTime, i, i % 2 === 0 ? '#fde047' : '#c084fc', noWhite);
+    }
+  } else if (fx.kind === 'hybrid_fusion_shield') {
+    // Hybrid F: Rotating Split Gold/Violet Yin-Yang Barrier Mandala + Polarity Orbs
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    const fadeOut = Math.max(0, 1 - prog);
+    ctx.globalAlpha = fadeOut;
+    const rad = r * (0.5 + prog * 1.02);
+
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, prog * 3.4, prog * 3.4 + Math.PI);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#a855f7';
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, prog * 3.4 + Math.PI, prog * 3.4 + Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad * 0.76, 0, Math.PI * 2);
+    ctx.stroke();
+
+    for (const s of [-1, 1] as const) {
+      const oa = prog * 4.5 + (s === 1 ? 0 : Math.PI);
+      render3DCrystalParticle(ctx, Math.cos(oa) * rad, Math.sin(oa) * rad, 3.0 * fadeOut, worldTime, s, s === 1 ? '#fde047' : '#c084fc', noWhite);
+    }
+  } else if (fx.kind === 'hybrid_balance_aura') {
+    // Hybrid E: Yin-Yang Ground Sigil + Ascending Gold & Violet Spiral Ribbons
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    const fadeOut = Math.max(0, 1 - prog);
+    ctx.globalAlpha = fadeOut;
+    const rad = r * (0.62 + prog * 0.88);
+
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, rad, rad * 0.34, 0, 0, Math.PI);
+    ctx.stroke();
+    ctx.strokeStyle = '#a855f7';
+    ctx.beginPath();
+    ctx.ellipse(0, 4, rad, rad * 0.34, 0, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 4 - prog * 24, rad * 0.72, rad * 0.24, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    for (let i = 0; i < 8; i++) {
+      const a = prog * 5.8 + i * 0.78;
+      render3DCrystalParticle(ctx, Math.cos(a) * rad * 0.72, Math.sin(a) * rad * 0.28 - prog * 34 - i * 2.5, 2.5 * fadeOut, worldTime, i, i % 2 === 0 ? '#fde047' : '#c084fc', noWhite);
+    }
+  } else if (fx.kind === 'hybrid_fusion_blast_ult') {
+    // Hybrid R ULT: Colossal Yin-Yang Orbital Cannon Beam + Dual-Polarity Nova Rings
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    const fadeOut = Math.max(0, 1 - Math.max(0, prog - 0.65) / 0.35);
+    ctx.globalAlpha = fadeOut;
+    const beamH = Math.max(10, fx.h * (1.06 - prog * 0.42));
+
+    const grad = ctx.createLinearGradient(0, -beamH * 0.5, 0, beamH * 0.5);
+    grad.addColorStop(0, 'rgba(168, 85, 247, 0)');
+    grad.addColorStop(0.22, '#9333ea');
+    grad.addColorStop(0.5, noWhite ? '#fef08a' : '#ffffff');
+    grad.addColorStop(0.78, '#facc15');
+    grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-fx.w * 0.5, -beamH * 0.5, fx.w, beamH);
+
+    // Core hyper-laser stripe
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fillRect(-fx.w * 0.5, -beamH * 0.14, fx.w, beamH * 0.28);
+
+    // Yin-Yang spinning muzzle seal at emitter
+    ctx.save();
+    ctx.translate(-fx.w * 0.46, 0);
+    ctx.rotate(prog * 7.5);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2.6 * fadeOut;
+    ctx.beginPath();
+    ctx.arc(0, 0, beamH * 0.48, 0, Math.PI);
+    ctx.stroke();
+    ctx.strokeStyle = '#c084fc';
+    ctx.beginPath();
+    ctx.arc(0, 0, beamH * 0.48, Math.PI, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Split gold/purple shock rings pulsing along the orbital blast
+    for (let k = -2; k <= 2; k++) {
+      const ox = k * (fx.w * 0.2) + ((prog * 36) % 24);
+      ctx.strokeStyle = k % 2 === 0 ? '#fde047' : '#e879f9';
+      ctx.lineWidth = 2.2 * fadeOut;
+      ctx.beginPath();
+      ctx.ellipse(ox, 0, 6.5, beamH * 0.66, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (fx.kind === 'shadow_strike_slash') {
+    // Shadow Q: Razor Abyssal Void Tear + Electric Violet Edge + Cyan Spatial Glint & Echoes
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = Math.max(0, 1 - prog * 0.84);
+    const rad = r * (0.68 + prog * 0.78);
+
+    // Outer echo tear
+    ctx.strokeStyle = 'rgba(139, 92, 246, 0.48)';
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(4, 0, rad * 1.12, -0.96, 0.96);
+    ctx.stroke();
+
+    // Pitch-black abyssal void cleave
+    ctx.strokeStyle = '#05020d';
+    ctx.lineWidth = 8.4 * (1 - prog * 0.42);
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, -1.08, 1.08);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#8b5cf6';
+    ctx.lineWidth = 3.8 * (1 - prog * 0.45);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(3, 0, rad * 0.88, -0.84, 0.84);
+    ctx.stroke();
+
+    for (let i = 0; i < 5; i++) {
+      const a = -0.8 + i * 0.4 + prog * 0.35;
+      render3DCrystalParticle(ctx, Math.cos(a) * rad * 0.92, Math.sin(a) * rad * 0.75, 2.3 * (1 - prog * 0.5), worldTime, i, i % 2 === 0 ? '#a855f7' : '#67e8f9', true);
+    }
+  } else if (fx.kind === 'shadow_void_touch') {
+    // Shadow F: Articulated Abyssal Chains with Glowing Sickle Heads Tightening Around Eclipse Core
+    ctx.globalCompositeOperation = 'source-over';
+    const fadeOut = Math.max(0, 1 - prog);
+    ctx.globalAlpha = fadeOut;
+    const rad = r * (0.94 - prog * 0.3);
+
+    for (let i = 0; i < 6; i++) {
+      const a = prog * 2.3 + (i * Math.PI) / 3;
+      const ox = Math.cos(a) * rad * 1.45;
+      const oy = Math.sin(a) * rad * 1.45;
+      ctx.strokeStyle = '#1e0b36';
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(Math.cos(a) * 4, Math.sin(a) * 4);
+      ctx.stroke();
+
+      ctx.strokeStyle = i % 2 === 0 ? '#8b5cf6' : '#a855f7';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Sickle tip glint
+      ctx.fillStyle = '#67e8f9';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * rad * 0.55, Math.sin(a) * rad * 0.55, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Central abyssal eclipse eye sigil
+    ctx.fillStyle = 'rgba(5, 2, 14, 0.9)';
+    ctx.beginPath();
+    ctx.arc(0, 0, rad * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#e879f9';
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+
+    // Glowing cyan slit eye
+    ctx.fillStyle = '#67e8f9';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rad * 0.24, rad * 0.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (fx.kind === 'shadow_step_warp') {
+    // Shadow E: Eclipse Spatial Rift Implosion + Swirling Event-Horizon Rings & Void Shards
+    ctx.globalCompositeOperation = 'source-over';
+    const fadeOut = Math.max(0, 1 - prog);
+    ctx.globalAlpha = fadeOut;
+    const rad = r * (0.42 + prog * 1.12);
+
+    const vGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, rad);
+    vGrad.addColorStop(0, '#04020a');
+    vGrad.addColorStop(0.55, 'rgba(91, 33, 182, 0.72)');
+    vGrad.addColorStop(0.85, 'rgba(168, 85, 247, 0.42)');
+    vGrad.addColorStop(1, 'rgba(139, 92, 246, 0)');
+    ctx.fillStyle = vGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (let ring = 0; ring < 2; ring++) {
+      ctx.strokeStyle = ring === 0 ? '#67e8f9' : '#c084fc';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rad * (0.94 - ring * 0.22), rad * (0.38 + ring * 0.1), prog * (ring === 0 ? 3.2 : -2.6), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = prog * 4 + (i * Math.PI) / 3;
+      render3DCrystalParticle(ctx, Math.cos(a) * rad * 0.85, Math.sin(a) * rad * 0.65, 2.2 * fadeOut, worldTime, i, i % 2 === 0 ? '#c084fc' : '#67e8f9', true);
+    }
+  } else if (fx.kind === 'shadow_domain_ult') {
+    // Shadow R ULT: Colossal Eclipse Void Domain + Eclipsed Moon & Crisscrossing Spatial Cuts
+    ctx.globalCompositeOperation = 'source-over';
+    const fadeOut = Math.max(0, 1 - Math.max(0, prog - 0.65) / 0.35);
+    ctx.globalAlpha = fadeOut;
+    const rad = r * (0.58 + prog * 1.42);
+
+    const dGrad = ctx.createRadialGradient(0, 0, rad * 0.12, 0, 0, rad);
+    dGrad.addColorStop(0, 'rgba(4, 1, 12, 0.94)');
+    dGrad.addColorStop(0.6, 'rgba(76, 29, 149, 0.64)');
+    dGrad.addColorStop(0.9, 'rgba(168, 85, 247, 0.88)');
+    dGrad.addColorStop(1, 'rgba(139, 92, 246, 0)');
+    ctx.fillStyle = dGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Floating eclipsed void sun inside domain
+    ctx.fillStyle = '#03010a';
+    ctx.beginPath();
+    ctx.arc(0, -rad * 0.28, rad * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 2.0 * fadeOut;
+    ctx.stroke();
+
+    // Crisscrossing eclipse dimensional cuts
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 6 + prog * 0.85;
+      ctx.strokeStyle = i % 2 === 0 ? '#e879f9' : '#67e8f9';
+      ctx.lineWidth = (i % 2 === 0 ? 2.8 : 1.7) * fadeOut;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * -rad * 0.92, Math.sin(a) * -rad * 0.92);
+      ctx.lineTo(Math.cos(a) * rad * 0.92, Math.sin(a) * rad * 0.92);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 2.0 * fadeOut;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad * 0.95, 0, Math.PI * 2);
+    ctx.stroke();
   } else {
     // aether_beam_start / aether_beam_loop / aether_beam_end
     const beamH = Math.max(5, fx.h * (fx.kind === 'aether_beam_end' ? 1 - prog : 0.72 + Math.sin(worldTime * 30) * 0.14));
