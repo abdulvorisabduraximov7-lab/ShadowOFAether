@@ -3,6 +3,1113 @@ import { getExtrudedSprite25D, getTintedSpriteSilhouette } from './spriteExtrude
 import { getBossSprite } from './sprites';
 import type { Boss, BossKind } from './types';
 
+function isSovereignRigBoss(kind: BossKind): boolean {
+  return (
+    kind === 'vorthak_core' ||
+    kind === 'seraphiel_fallen' ||
+    kind === 'malgrath_abyssblade' ||
+    kind === 'drakthar_hydra'
+  );
+}
+
+function drawPolyShape(
+  ctx: CanvasRenderingContext2D,
+  pts: ReadonlyArray<readonly [number, number]>,
+  fill: string | CanvasGradient,
+  stroke?: string,
+  lineWidth = 1.4
+): void {
+  if (pts.length < 3) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineTo(pts[i][0], pts[i][1]);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+}
+
+function drawLimbTaper(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  r1: number,
+  r2: number,
+  fill: string | CanvasGradient,
+  highlight: string,
+  outline = '#090612'
+): void {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.max(0.001, Math.hypot(dx, dy));
+  const nx = -dy / len;
+  const ny = dx / len;
+  drawPolyShape(
+    ctx,
+    [
+      [x1 + nx * r1, y1 + ny * r1],
+      [x2 + nx * r2, y2 + ny * r2],
+      [x2 - nx * r2, y2 - ny * r2],
+      [x1 - nx * r1, y1 - ny * r1],
+    ],
+    fill,
+    outline,
+    1.5
+  );
+  // Crisp highlight edge along lit side
+  ctx.strokeStyle = highlight;
+  ctx.lineWidth = Math.max(1, r2 * 0.48);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x1 + nx * (r1 * 0.42), y1 + ny * (r1 * 0.42));
+  ctx.lineTo(x2 + nx * (r2 * 0.42), y2 + ny * (r2 * 0.42));
+  ctx.stroke();
+}
+
+function drawEyeSlit(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  col: string,
+  coreCol: string,
+  slant = -0.22
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(slant);
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.55, 0);
+  ctx.lineTo(0, -h * 0.6);
+  ctx.lineTo(w * 0.55, 0);
+  ctx.lineTo(0, h * 0.55);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = coreCol;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.25, 0);
+  ctx.lineTo(0, -h * 0.28);
+  ctx.lineTo(w * 0.28, 0);
+  ctx.lineTo(0, h * 0.28);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawStarGlint(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  col: string
+): void {
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.lineTo(x + r * 0.34, y - r * 0.34);
+  ctx.lineTo(x + r, y);
+  ctx.lineTo(x + r * 0.34, y + r * 0.34);
+  ctx.lineTo(x, y + r);
+  ctx.lineTo(x - r * 0.34, y + r * 0.34);
+  ctx.lineTo(x - r, y);
+  ctx.lineTo(x - r * 0.34, y - r * 0.34);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function renderVorthakRig(
+  ctx: CanvasRenderingContext2D,
+  b: Boss,
+  S: number,
+  t: number,
+  noWhite: boolean
+): void {
+  const moving = Math.abs(b.vx) > 10;
+  const walk = moving ? Math.sin(t * 9.5) : 0;
+  const breath = Math.sin(t * 3.4);
+  const isCharge = b.state === 'charge';
+  const isSlam = b.state === 'slam';
+  const isLeap = b.state === 'leap';
+  const isCast = b.state === 'cast' || b.state === 'special' || b.state === 'barrage';
+  const bob = moving ? Math.abs(walk) * -3.2 : breath * 1.4;
+  const crouch = isSlam && b.vy >= -20 ? 5.5 : isCharge ? 2.5 : 0;
+  const bodyTilt = isCharge ? 0.2 : isSlam && b.vy >= -20 ? 0.16 : isCast ? -0.1 : 0;
+
+  let bSh = -0.16 + walk * 0.48 + breath * 0.08;
+  let bEl = 0.42;
+  let fSh = 0.14 - walk * 0.48 - breath * 0.08;
+  let fEl = 0.48;
+
+  if (isCharge) {
+    fSh = -1.35;
+    fEl = 0.16;
+    bSh = 0.72;
+    bEl = 0.85;
+  } else if (isSlam || isLeap) {
+    if (b.vy < -25) {
+      fSh = -2.4;
+      bSh = -2.25;
+      fEl = 0.3;
+      bEl = 0.3;
+    } else {
+      fSh = 0.65;
+      bSh = 0.55;
+      fEl = 0.2;
+      bEl = 0.2;
+    }
+  } else if (isCast) {
+    const wave = Math.sin(t * 14) * 0.16;
+    fSh = -1.05 + wave;
+    bSh = -0.85 - wave;
+    fEl = 0.28;
+    bEl = 0.28;
+  }
+
+  ctx.save();
+  ctx.scale(S, S);
+
+  const coreHighlight = noWhite ? '#f5d0fe' : '#ffffff';
+  const drawMechLeg = (hipX: number, hipY: number, ang: number, isBack: boolean) => {
+    ctx.save();
+    ctx.translate(hipX, hipY);
+    ctx.rotate(ang);
+    const kneeY = 16;
+    const footY = 33 - crouch * 0.5;
+    const thighGrad = ctx.createLinearGradient(-5, 0, 6, kneeY);
+    thighGrad.addColorStop(0, isBack ? '#1a152e' : '#2a2247');
+    thighGrad.addColorStop(1, isBack ? '#2c244a' : '#4a3d75');
+    const shinGrad = ctx.createLinearGradient(-4, kneeY, 5, footY);
+    shinGrad.addColorStop(0, isBack ? '#241e3d' : '#3a305e');
+    shinGrad.addColorStop(1, isBack ? '#342b57' : '#58498c');
+    const hiCol = isBack ? '#4c4175' : '#7c69bf';
+    drawLimbTaper(ctx, 0, 0, 1, kneeY, 6.5, 5.2, thighGrad, hiCol);
+    drawLimbTaper(ctx, 1, kneeY, 0, footY, 5.4, 4.8, shinGrad, hiCol);
+    // Glowing magenta knee sphere + star glint
+    ctx.fillStyle = isBack ? '#c026d3' : '#e879f9';
+    ctx.beginPath();
+    ctx.arc(1, kneeY, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    drawStarGlint(ctx, 1, kneeY - 0.5, 2.2, coreHighlight);
+    // Armored sabaton + purple glowing toe claws
+    drawPolyShape(ctx, [[-6, footY - 2], [9, footY - 2], [11, footY + 5], [-7, footY + 5]], '#181426', '#090612');
+    for (const tx of [4, 8, 11]) {
+      drawPolyShape(ctx, [[tx - 1.5, footY + 3], [tx + 2.5, footY + 5.5], [tx - 1, footY + 6]], '#d946ef');
+    }
+    ctx.restore();
+  };
+
+  const drawMechArm = (shX: number, shY: number, shAng: number, elAng: number, isBack: boolean) => {
+    ctx.save();
+    ctx.translate(shX, shY);
+    ctx.rotate(shAng);
+    const uGrad = ctx.createLinearGradient(-4, 2, 5, 16);
+    uGrad.addColorStop(0, isBack ? '#1d1733' : '#322954');
+    uGrad.addColorStop(1, isBack ? '#2d244d' : '#4f4280');
+    const fGrad = ctx.createLinearGradient(-4, 0, 6, 17);
+    fGrad.addColorStop(0, isBack ? '#251e40' : '#3e3366');
+    fGrad.addColorStop(1, isBack ? '#352b59' : '#63539e');
+    const hiCol = isBack ? '#57488a' : '#8d7ad1';
+    // Towering armored pauldron + magenta orb + curved violet crystal horn
+    drawPolyShape(ctx, [[-9, -6], [8, -8], [10, 4], [-8, 5]], isBack ? '#231c38' : '#3b3161', '#090612', 1.6);
+    drawPolyShape(ctx, [[-4, -7], [-11, -20], [-2, -11]], '#7e22ce', '#090612', 1.2);
+    ctx.fillStyle = '#e879f9';
+    ctx.beginPath();
+    ctx.arc(0, -2, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    drawStarGlint(ctx, -0.3, -2.3, 2.0, coreHighlight);
+
+    // Upper arm -> elbow
+    const elX = 0;
+    const elY = 16;
+    drawLimbTaper(ctx, 0, 2, elX, elY, 5.2, 4.4, uGrad, hiCol);
+    ctx.save();
+    ctx.translate(elX, elY);
+    ctx.rotate(elAng);
+    const handX = 0;
+    const handY = 17;
+    drawLimbTaper(ctx, 0, 0, handX, handY, 4.8, 5.6, fGrad, hiCol);
+    // Forearm wrist crystal blade + surging energy edge on attack
+    drawPolyShape(ctx, [[3, 2], [11, 10], [5, 16], [2, 11]], '#c026d3', '#090612', 1.2);
+    drawPolyShape(ctx, [[4, 4], [9, 10], [5, 13]], '#f0abfc');
+    if ((isCharge || isCast || isSlam) && !isBack) {
+      drawPolyShape(ctx, [[5, 0], [16, 11], [6, 20], [3, 12]], 'rgba(232, 121, 249, 0.55)');
+    }
+    // Armored gauntlet + glowing knuckle orb
+    drawPolyShape(ctx, [[-5.5, handY - 2], [6.5, handY - 2], [7, handY + 7], [-5, handY + 7]], '#1f1933', '#090612', 1.4);
+    ctx.fillStyle = '#f0abfc';
+    ctx.beginPath();
+    ctx.arc(4.5, handY + 2.5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+  };
+
+  // Back leg & back arm
+  drawMechLeg(-9, -33 + crouch, -walk * 0.44 + (isCharge ? 0.35 : 0), true);
+
+  ctx.save();
+  ctx.translate(0, -34 + bob + crouch);
+  ctx.rotate(bodyTilt);
+
+  // Dorsal plasma jet thrusters (flare dynamically during dash/leap/cast)
+  const thrustLen = isCharge ? 19 : isLeap && b.vy < -25 ? 16 : isCast ? 11 : 5;
+  const jetFlicker = thrustLen + Math.sin(t * 28) * 3.5;
+  drawPolyShape(ctx, [[-14, -22], [-21, -29], [-18, -17]], '#1e1b38', '#090612', 1.2);
+  drawPolyShape(ctx, [[-19, -24], [-19 - jetFlicker, -29], [-18 - jetFlicker * 0.6, -21]], '#0ea5e9');
+  drawPolyShape(ctx, [[-19, -24], [-19 - jetFlicker * 0.58, -27], [-18 - jetFlicker * 0.35, -22]], '#67e8f9');
+
+  drawMechArm(-14, -22, bSh, bEl, true);
+
+  // Pelvis + cyan waist core
+  drawPolyShape(ctx, [[-13, -6], [13, -6], [10, 5], [-10, 5]], '#211c36', '#090612', 1.5);
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.ellipse(2, 0, 4.2, 2.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Heavy Sculpted Cyber Chest Armor with metallic gradient
+  const chestGrad = ctx.createLinearGradient(-16, -28, 16, -6);
+  chestGrad.addColorStop(0, '#221b3b');
+  chestGrad.addColorStop(0.55, '#3b3066');
+  chestGrad.addColorStop(1, '#55468f');
+  drawPolyShape(ctx, [[-17, -28], [17, -28], [14, -6], [-14, -6]], chestGrad, '#090612', 1.7);
+  drawPolyShape(ctx, [[-13, -25], [13, -25], [11, -9], [-11, -9]], '#43386b');
+  // Magenta chest vents
+  drawPolyShape(ctx, [[-12, -20], [-7, -21], [-8, -16], [-12, -16]], '#d946ef');
+  drawPolyShape(ctx, [[8, -21], [13, -20], [13, -16], [9, -16]], '#e879f9');
+
+  // Pulsing Cyan Chest Reactor Core + radiating plasma arcs on cast/Phase 2
+  const rScale = 1 + Math.sin(t * 9) * 0.12 + (isCast ? 0.25 : 0);
+  ctx.fillStyle = '#0284c7';
+  ctx.beginPath();
+  ctx.arc(2, -18, 7.2 * rScale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#67e8f9';
+  ctx.beginPath();
+  ctx.arc(2, -18, 5.0 * rScale, 0, Math.PI * 2);
+  ctx.fill();
+  drawStarGlint(ctx, 2, -18, 3.6 * rScale, coreHighlight);
+  if (isCast || isCharge || b.phase === 2) {
+    ctx.strokeStyle = isCast ? '#67e8f9' : '#e879f9';
+    ctx.lineWidth = 1.25;
+    for (let arc = 0; arc < 3; arc++) {
+      const a0 = t * 8 + arc * 2.1;
+      const r1 = 6.5 * rScale;
+      const r2 = (isCast ? 14.5 : 11) * rScale;
+      ctx.beginPath();
+      ctx.moveTo(2 + Math.cos(a0) * r1, -18 + Math.sin(a0) * r1);
+      ctx.lineTo(2 + Math.cos(a0 + 0.35) * (r1 + r2) * 0.5, -18 + Math.sin(a0 + 0.35) * (r1 + r2) * 0.5);
+      ctx.lineTo(2 + Math.cos(a0 + 0.12) * r2, -18 + Math.sin(a0 + 0.12) * r2);
+      ctx.stroke();
+    }
+  }
+
+  // Horned Mech Helm + 5-point Violet Crown + Slanted Magenta Visor Eyes
+  ctx.save();
+  ctx.translate(1, -33);
+  ctx.rotate(isCast ? -0.14 : isCharge ? 0.14 : breath * 0.05);
+  drawPolyShape(ctx, [[-8, -10], [8, -10], [9, 1], [3, 5], [-6, 4]], '#26203d', '#090612', 1.5);
+  drawPolyShape(ctx, [[-5, -9], [6, -9], [7, -1], [-4, -1]], '#4c4075');
+  // Violet Crystal Crown Horns
+  drawPolyShape(ctx, [[-2, -9], [1, -21], [4, -9]], '#e879f9', '#090612', 1.1);
+  drawPolyShape(ctx, [[-7, -7], [-13, -17], [-3, -9]], '#a855f7', '#090612', 1.1);
+  drawPolyShape(ctx, [[4, -9], [13, -17], [8, -7]], '#a855f7', '#090612', 1.1);
+  // Fierce slanted visor eye slits
+  drawEyeSlit(ctx, 1.8, -4.4, 4.4, 2.5, '#f0abfc', coreHighlight, -0.24);
+  drawEyeSlit(ctx, 6.4, -4.4, 3.6, 2.2, '#f0abfc', coreHighlight, 0.22);
+  ctx.restore();
+
+  // Front Leg & Front Arm
+  ctx.restore();
+  drawMechLeg(8, -33 + crouch, walk * 0.44 - (isCharge ? 0.25 : 0), false);
+  ctx.save();
+  ctx.translate(0, -34 + bob + crouch);
+  ctx.rotate(bodyTilt);
+  drawMechArm(13, -22, fSh, fEl, false);
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function renderSeraphielRig(
+  ctx: CanvasRenderingContext2D,
+  b: Boss,
+  S: number,
+  t: number
+): void {
+  const hover = Math.sin(t * 4.4) * 3.8;
+  const isCast = b.state === 'cast' || b.state === 'special' || b.state === 'barrage';
+  const isCharge = b.state === 'charge';
+  const isSlam = b.state === 'slam';
+  const flapFreq = isCast || isCharge ? 10.2 : 6.4;
+  const bodyTilt = isCharge ? 0.24 : isCast ? -0.1 : 0;
+
+  ctx.save();
+  ctx.scale(S, S);
+  ctx.translate(0, -40 + hover);
+  ctx.rotate(bodyTilt);
+
+  // 1. SIX Individually Articulated 2-Segment Feathered Wings (3 Tiers x 2 Sides)
+  const drawFeatherWing = (side: -1 | 1, tier: number) => {
+    const phase = t * flapFreq - tier * 0.65 + (side === -1 ? 0.15 : 0);
+    const flap = Math.sin(phase);
+    const whip = Math.sin(phase - 0.65);
+    const fold = isCharge ? -0.45 : isCast ? 0.34 : 0;
+    const baseAngle = side * (0.28 + tier * 0.24 + flap * 0.36 + fold);
+    const sy = 0.8 + (flap + 1) * 0.16;
+    const len = 41 - tier * 5.5;
+    const midX = side * len * 0.52;
+    const midY = -12 + whip * 3.5;
+    const tipX = side * len;
+    const tipY = -5 + whip * 7.5;
+    ctx.save();
+    ctx.translate(side * 6, -15 + tier * 7.5);
+    ctx.rotate(baseAngle);
+    ctx.scale(1, sy);
+    const wGrad = ctx.createLinearGradient(0, 0, tipX, tipY);
+    wGrad.addColorStop(0, '#09090b');
+    wGrad.addColorStop(0.55, tier === 1 ? '#2e1065' : '#181029');
+    wGrad.addColorStop(1, tier % 2 === 0 ? '#7e22ce' : '#581c87');
+    drawPolyShape(
+      ctx,
+      [
+        [0, 0],
+        [midX, midY],
+        [tipX, tipY],
+        [side * len * 0.84, tipY + 10],
+        [side * len * 0.46, 7],
+      ],
+      wGrad,
+      '#04020a',
+      1.4
+    );
+    // Primary fanned feathers + gold-magenta tip glints
+    for (let f = 0; f < 3; f++) {
+      const fu = 0.55 + f * 0.21;
+      const fx = side * len * fu;
+      const fy = tipY * fu + f * 2.4;
+      drawPolyShape(
+        ctx,
+        [
+          [fx - side * 5, fy + 1],
+          [fx + side * (7 - f * 1.2), fy - 5 + whip * 2.5],
+          [fx + side * 2, fy + 6],
+        ],
+        f === 2 ? '#d946ef' : '#4c1d95',
+        '#09090b',
+        0.8
+      );
+    }
+    drawStarGlint(ctx, tipX + side * 2, tipY - 2, 2.8, '#fde047');
+    ctx.restore();
+  };
+
+  for (let tier = 2; tier >= 0; tier--) {
+    drawFeatherWing(-1, tier);
+    drawFeatherWing(1, tier);
+  }
+
+  // Faint spinning eclipse rune diamond behind shoulders on cast/Phase 2
+  if (isCast || b.phase === 2) {
+    ctx.save();
+    ctx.translate(0, -14);
+    ctx.rotate(t * 1.6);
+    ctx.strokeStyle = 'rgba(217, 70, 239, 0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2;
+      const rx = Math.cos(a) * 19;
+      const ry = Math.sin(a) * 19;
+      if (k === 0) ctx.moveTo(rx, ry);
+      else ctx.lineTo(rx, ry);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 2. Flowing Silver Hair behind torso
+  for (let h = 0; h < 3; h++) {
+    const hw = Math.sin(t * 7.2 + h * 1.4) * 4.5;
+    drawPolyShape(
+      ctx,
+      [
+        [-5 + h * 4, -27],
+        [-14 - h * 4 + hw, -6],
+        [-10 - h * 3 + hw, -3],
+        [0, -22],
+      ],
+      h === 1 ? '#e2e8f0' : '#94a3b8',
+      '#334155',
+      1.0
+    );
+  }
+
+  // 3. Articulated Golden Greaves hovering & swaying
+  const legSway = Math.sin(t * 5.0) * 0.16;
+  for (const [lx, ang, isFront] of [[-5, 0.22 + legSway, false], [5, 0.14 - legSway, true]] as const) {
+    ctx.save();
+    ctx.translate(lx, 6);
+    ctx.rotate(ang);
+    drawLimbTaper(ctx, 0, 0, 0, 24, 3.6, 2.6, isFront ? '#eab308' : '#a16207', '#fef08a', '#451a03');
+    drawPolyShape(ctx, [[-3, 22], [5, 22], [6, 28], [-3, 28]], '#ca8a04', '#451a03', 1.2);
+    ctx.restore();
+  }
+
+  // 4. Flowing Tattered Gold & Violet Tassets/Skirt
+  const skirtSway = Math.sin(t * 6.5) * 3.8 - Math.max(-6, Math.min(6, b.vx * 0.03));
+  const skirtGrad = ctx.createLinearGradient(0, 3, skirtSway, 28);
+  skirtGrad.addColorStop(0, '#581c87');
+  skirtGrad.addColorStop(1, '#1e0636');
+  drawPolyShape(
+    ctx,
+    [
+      [-9, 3],
+      [9, 3],
+      [14 + skirtSway, 27],
+      [2 + skirtSway * 0.6, 23],
+      [-5 + skirtSway, 28],
+      [-13 + skirtSway, 22],
+    ],
+    skirtGrad,
+    '#09090b',
+    1.3
+  );
+  drawPolyShape(ctx, [[-6, 4], [6, 4], [8 + skirtSway * 0.5, 20], [-7 + skirtSway * 0.5, 20]], '#ca8a04');
+
+  // 5. Back Arm + Violet Flame Orb
+  let bArmAng = 0.5 + Math.sin(t * 4.5) * 0.22;
+  let fArmAng = -0.55 - Math.sin(t * 4.5) * 0.22;
+  if (isCast) {
+    bArmAng = -2.25 + Math.sin(t * 14) * 0.18;
+    fArmAng = -1.95 - Math.sin(t * 14) * 0.18;
+  } else if (isCharge) {
+    bArmAng = 1.15;
+    fArmAng = -1.25;
+  } else if (isSlam) {
+    bArmAng = 0.55;
+    fArmAng = 0.45;
+  }
+
+  const drawSeraphArm = (shX: number, shY: number, shAng: number, isFront: boolean) => {
+    ctx.save();
+    ctx.translate(shX, shY);
+    ctx.rotate(shAng);
+    drawPolyShape(ctx, [[-5, -4], [6, -5], [7, 3], [-4, 4]], isFront ? '#eab308' : '#a16207', '#451a03', 1.3);
+    drawLimbTaper(ctx, 0, 2, 0, 18, 3.2, 2.5, isFront ? '#fde047' : '#ca8a04', '#fef08a', '#451a03');
+    // Blazing Twin Violet Flame Orb at palm + flame ribbon tail on cast/charge
+    const orbR = (isCast ? 7.2 : 5.0) + Math.sin(t * 16 + (isFront ? 0 : 2)) * 1.1;
+    if (isCast || isCharge) {
+      const tailJ = Math.sin(t * 22 + (isFront ? 0 : 1.7)) * 4;
+      drawPolyShape(ctx, [[-orbR * 0.6, 21], [0, 21 + orbR * 2.5 + tailJ], [orbR * 0.6, 21]], 'rgba(217, 70, 239, 0.55)');
+    }
+    ctx.fillStyle = '#a855f7';
+    ctx.beginPath();
+    ctx.arc(0, 21, orbR * 1.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e879f9';
+    ctx.beginPath();
+    ctx.arc(0, 21, orbR * 0.8, 0, Math.PI * 2);
+    ctx.fill();
+    drawStarGlint(ctx, 0, 21, orbR * 0.68, '#fde047');
+    ctx.restore();
+  };
+
+  drawSeraphArm(-9, -15, bArmAng, false);
+
+  // 6. Sculpted Golden Seraph Cuirass + Violet Eclipse Heart Gem
+  const cuirassGrad = ctx.createLinearGradient(-10, -18, 10, 4);
+  cuirassGrad.addColorStop(0, '#fef08a');
+  cuirassGrad.addColorStop(0.55, '#eab308');
+  cuirassGrad.addColorStop(1, '#a16207');
+  drawPolyShape(ctx, [[-10, -18], [10, -18], [8, 4], [-8, 4]], '#ca8a04', '#451a03', 1.5);
+  drawPolyShape(ctx, [[-7, -16], [7, -16], [6, 2], [-6, 2]], cuirassGrad);
+  drawPolyShape(ctx, [[1, -13], [5, -9], [1, -4], [-3, -9]], '#9333ea', '#09090b', 1.1);
+  drawStarGlint(ctx, 1, -9, 2.3, '#f0abfc');
+
+  // 7. Golden Face Mask + Slanted Violet Eyes + Floating Broken Dark Purple-Fire Crown Halo
+  ctx.save();
+  ctx.translate(1, -24);
+  drawPolyShape(ctx, [[-5.5, -6], [5.5, -6], [4.5, 4], [0, 6], [-4.5, 4]], '#fde047', '#451a03', 1.3);
+  drawEyeSlit(ctx, -0.4, -1.7, 3.0, 1.9, '#c026d3', '#f5d0fe', -0.2);
+  drawEyeSlit(ctx, 3.2, -1.7, 2.8, 1.8, '#c026d3', '#f5d0fe', 0.2);
+
+  // Broken Crown Halo hovering & burning above brow
+  ctx.save();
+  ctx.translate(0, -12 + Math.sin(t * 5.2) * 1.4);
+  ctx.rotate(Math.sin(t * 3.1) * 0.08);
+  ctx.strokeStyle = '#09090b';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 12.5, 4.2, 0, 0.25, Math.PI * 1.85);
+  ctx.stroke();
+  ctx.strokeStyle = '#a855f7';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  for (const fx of [-8, 0, 8]) {
+    const fh = 5.5 + Math.sin(t * 14 + fx) * 2.2;
+    drawPolyShape(ctx, [[fx - 2.2, -1], [fx, -1 - fh], [fx + 2.2, -1]], '#d946ef');
+    drawPolyShape(ctx, [[fx - 1, -1], [fx, -1 - fh * 0.55], [fx + 1, -1]], '#fde047');
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // 8. Front Arm
+  drawSeraphArm(9, -15, fArmAng, true);
+
+  ctx.restore();
+}
+
+function renderMalgrathRig(
+  ctx: CanvasRenderingContext2D,
+  b: Boss,
+  S: number,
+  t: number,
+  noWhite: boolean
+): void {
+  const moving = Math.abs(b.vx) > 10;
+  const walk = moving ? Math.sin(t * 9.8) : 0;
+  const breath = Math.sin(t * 3.6);
+  const isCharge = b.state === 'charge';
+  const isSlam = b.state === 'slam';
+  const isLeap = b.state === 'leap';
+  const isCast = b.state === 'cast' || b.state === 'special' || b.state === 'barrage';
+  const bob = moving ? Math.abs(walk) * -3.0 : breath * 1.3;
+  const crouch = isSlam && b.vy >= -20 ? 5.5 : isCharge ? 3.5 : 0;
+  const bodyTilt = isCharge ? 0.26 : isSlam && b.vy >= -20 ? 0.22 : isCast ? -0.14 : 0;
+
+  // Sword Arm + Colossal Greatsword Kinematics!
+  let swSh = -0.35 + breath * 0.14 - walk * 0.22;
+  let swWr = -0.35 + breath * 0.08;
+  let clawSh = 0.28 + walk * 0.42;
+  let clawEl = 0.45;
+
+  if (isCharge) {
+    // Levels greatsword horizontally forward for blitz rush!
+    swSh = -0.78;
+    swWr = 1.05;
+    clawSh = -0.85;
+    clawEl = 0.25;
+  } else if (isSlam || isLeap) {
+    if (b.vy < -25) {
+      // Rising overhead windup!
+      swSh = -2.05;
+      swWr = -0.45;
+      clawSh = 0.65;
+    } else {
+      // Crushing downward cleave!
+      swSh = 0.65;
+      swWr = 0.55;
+      clawSh = 0.85;
+    }
+  } else if (isCast) {
+    const wave = Math.sin(t * 15) * 0.55;
+    swSh = -1.35 + wave;
+    swWr = 0.25 + wave * 0.4;
+    clawSh = -0.95;
+  }
+
+  ctx.save();
+  ctx.scale(S, S);
+
+  // 1. 6-Segment Articulated Spiked Obsidian Tail whipping behind
+  ctx.save();
+  ctx.translate(-8, -32 + bob + crouch);
+  let tx = 0;
+  let ty = 0;
+  let tang = 0.35 + Math.sin(t * 6.5) * 0.22 + (isCharge || isSlam ? -0.35 : 0);
+  for (let seg = 0; seg < 6; seg++) {
+    const segLen = 5.8 - seg * 0.4;
+    const nx = tx - Math.cos(tang) * segLen;
+    const ny = ty + Math.sin(tang) * segLen;
+    drawLimbTaper(ctx, tx, ty, nx, ny, 3.6 - seg * 0.42, 3.1 - seg * 0.42, '#09090b', '#3f3f52', '#020205');
+    if (seg % 2 === 1) {
+      drawPolyShape(ctx, [[nx - 1, ny], [nx - 2, ny - 4], [nx + 2, ny - 1]], '#a855f7');
+    }
+    tx = nx;
+    ty = ny;
+    tang += Math.sin(t * 7.4 + seg * 0.85) * 0.26 - 0.16;
+  }
+  // Glowing purple spear tip
+  drawPolyShape(
+    ctx,
+    [
+      [tx + 2, ty - 2],
+      [tx - 8, ty - 5],
+      [tx - 3, ty + 4],
+    ],
+    '#d946ef',
+    '#09090b',
+    1.2
+  );
+  ctx.restore();
+
+  // 2. Muscular Plated Obsidian Legs
+  const drawObsidianLeg = (hipX: number, hipY: number, ang: number, isBack: boolean) => {
+    ctx.save();
+    ctx.translate(hipX, hipY);
+    ctx.rotate(ang);
+    const kneeY = 15;
+    const footY = 31 - crouch * 0.5;
+    drawLimbTaper(ctx, 0, 0, 1, kneeY, 5.5, 4.4, isBack ? '#09090b' : '#181824', isBack ? '#272736' : '#4b4b63');
+    drawLimbTaper(ctx, 1, kneeY, 0, footY, 4.5, 3.8, isBack ? '#181824' : '#272736', '#52526b');
+    ctx.fillStyle = '#4b4b63';
+    ctx.beginPath();
+    ctx.arc(1, kneeY, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    drawPolyShape(ctx, [[-4, footY - 1], [8, footY - 1], [10, footY + 4], [-5, footY + 4]], '#09090b', '#020205');
+    ctx.restore();
+  };
+
+  drawObsidianLeg(-7, -31 + crouch, -walk * 0.45 + (isCharge ? 0.35 : 0), true);
+
+  ctx.save();
+  ctx.translate(0, -32 + bob + crouch);
+  ctx.rotate(bodyTilt);
+
+  // 3. Back Claw Arm
+  ctx.save();
+  ctx.translate(-11, -21);
+  ctx.rotate(clawSh);
+  drawLimbTaper(ctx, 0, 0, 0, 14, 4.4, 3.6, '#181821', '#3f3f52');
+  ctx.translate(0, 14);
+  ctx.rotate(clawEl);
+  drawLimbTaper(ctx, 0, 0, 0, 14, 3.8, 3.2, '#272736', '#6b7280');
+  for (const cx of [-2.5, 0, 2.5]) {
+    drawPolyShape(ctx, [[cx - 1, 13], [cx, 20], [cx + 1.5, 13]], '#cbd5e1', '#09090b', 0.8);
+  }
+  ctx.restore();
+
+  // 4. Purple Waistband + Tattered Loincloth
+  const clothWave = Math.sin(t * 7.2) * 3.5;
+  drawPolyShape(ctx, [[-11, -6], [11, -6], [10, 2], [-10, 2]], '#581c87', '#09090b', 1.4);
+  drawPolyShape(
+    ctx,
+    [[-6, 1], [6, 1], [8 + clothWave * 0.5, 19], [0 + clothWave, 15], [-7 + clothWave * 0.6, 20]],
+    '#7e22ce',
+    '#09090b',
+    1.2
+  );
+
+  // 5. Muscular Jet-Black Obsidian Chest + Pauldrons + Phase 2 Fissure Runes
+  const obChestGrad = ctx.createLinearGradient(-14, -26, 14, -5);
+  obChestGrad.addColorStop(0, '#09090d');
+  obChestGrad.addColorStop(0.55, '#252538');
+  obChestGrad.addColorStop(1, '#3d3d57');
+  drawPolyShape(ctx, [[-14, -26], [14, -26], [11, -5], [-11, -5]], obChestGrad, '#020205', 1.6);
+  drawPolyShape(ctx, [[-11, -24], [11, -24], [8, -8], [-8, -8]], '#272736');
+  drawPolyShape(ctx, [[-6, -22], [6, -22], [4, -14], [-4, -14]], '#4b4b63');
+  if (b.phase === 2 || isCast || isSlam) {
+    ctx.strokeStyle = b.phase === 2 ? '#e879f9' : '#a855f7';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -23);
+    ctx.lineTo(-2.5, -16);
+    ctx.lineTo(2, -12);
+    ctx.lineTo(0, -7);
+    ctx.stroke();
+  }
+
+  // 6. Snarling Obsidian Head + Slanted Crimson Eyes + Curved Purple Horns
+  ctx.save();
+  ctx.translate(2, -31);
+  ctx.rotate(isCharge ? 0.14 : breath * 0.05);
+  drawPolyShape(ctx, [[-6, -7], [6, -7], [7, 2], [2, 5], [-5, 4]], '#09090b', '#020205', 1.4);
+  drawPolyShape(ctx, [[-4, -6], [5, -6], [5, 1], [-3, 1]], '#272736');
+  drawEyeSlit(ctx, 1.8, -2.5, 3.6, 2.1, '#f43f5e', '#fde047', -0.26);
+  drawEyeSlit(ctx, 5.5, -2.5, 2.8, 1.9, '#f43f5e', '#fde047', 0.24);
+  drawPolyShape(ctx, [[-3, -6], [-11, -17], [-6, -18], [0, -7]], '#a855f7', '#09090b', 1.1);
+  drawPolyShape(ctx, [[3, -6], [12, -17], [7, -18], [1, -7]], '#e879f9', '#09090b', 1.1);
+  ctx.restore();
+
+  ctx.restore();
+
+  // 7. Front Leg
+  drawObsidianLeg(7, -31 + crouch, walk * 0.45 - (isCharge ? 0.3 : 0), false);
+
+  // 8. Front Arm + COLOSSAL GLOWING PURPLE GREATSWORD!
+  ctx.save();
+  ctx.translate(0, -32 + bob + crouch);
+  ctx.rotate(bodyTilt);
+  ctx.translate(11, -21);
+  // Pauldron
+  drawPolyShape(ctx, [[-6, -5], [7, -5], [8, 4], [-5, 4]], '#181821', '#09090b', 1.4);
+  ctx.rotate(swSh);
+  drawLimbTaper(ctx, 0, 0, 0, 14, 4.6, 3.8, '#272736', '#6b7280');
+  ctx.translate(0, 14);
+  ctx.rotate(swWr);
+  drawLimbTaper(ctx, 0, 0, 0, 13, 4.0, 3.6, '#3f3f52', '#94a3b8');
+
+  // Colossal Greatsword gripped in hand (0, 12) extending upward along -Y!
+  ctx.save();
+  ctx.translate(0, 12);
+  // Pommel + grip
+  drawLimbTaper(ctx, 0, -4, 0, 14, 2.2, 2.2, '#581c87', '#a855f7', '#09090b');
+  // Horned Crossguard
+  drawPolyShape(ctx, [[-9, -3], [9, -3], [11, -7], [5, -1], [-5, -1], [-11, -7]], '#cbd5e1', '#09090b', 1.2);
+  // Huge Glowing Amethyst Greatsword Blade
+  const bladeGrad = ctx.createLinearGradient(-6, -3, 6, -54);
+  bladeGrad.addColorStop(0, '#4c1d95');
+  bladeGrad.addColorStop(0.6, '#9333ea');
+  bladeGrad.addColorStop(1, '#d946ef');
+  drawPolyShape(
+    ctx,
+    [
+      [-5.5, -3],
+      [5.5, -3],
+      [6.5, -44],
+      [0, -56],
+      [-6.5, -44],
+    ],
+    bladeGrad,
+    '#09090b',
+    1.5
+  );
+  drawPolyShape(
+    ctx,
+    [
+      [-3.5, -5],
+      [3.5, -5],
+      [4.2, -43],
+      [0, -53],
+      [-4.2, -43],
+    ],
+    '#a855f7'
+  );
+  drawPolyShape(ctx, [[-1.3, -6], [1.3, -6], [1.5, -43], [0, -50], [-1.5, -43]], noWhite ? '#f0abfc' : '#ffffff');
+
+  // Pulsing amethyst rune chevrons up the blade spine
+  for (let r = 0; r < 3; r++) {
+    const ry = -14 - r * 11;
+    drawStarGlint(ctx, 0, ry, 2.4, '#fde047');
+  }
+
+  // Multi-layered tapered amethyst cleave arc during charge/slam/cast
+  if (isCharge || isSlam || isCast) {
+    const sweep = Math.sin(t * 16) * 0.25;
+    drawPolyShape(
+      ctx,
+      [
+        [0, -57],
+        [-22, -42 + sweep * 12],
+        [-19, -18],
+        [-6, -24],
+        [-11, -40],
+      ],
+      'rgba(217, 70, 239, 0.42)'
+    );
+    drawPolyShape(
+      ctx,
+      [
+        [0, -56],
+        [-15, -41 + sweep * 8],
+        [-12, -21],
+        [-7, -38],
+      ],
+      'rgba(245, 208, 254, 0.68)'
+    );
+  }
+  ctx.restore();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function renderDraktharRig(
+  ctx: CanvasRenderingContext2D,
+  b: Boss,
+  S: number,
+  t: number
+): void {
+  const moving = Math.abs(b.vx) > 10;
+  const walk = moving ? Math.sin(t * 8.6) : 0;
+  const isCast = b.state === 'cast' || b.state === 'special' || b.state === 'barrage';
+  const isCharge = b.state === 'charge';
+  const isSlam = b.state === 'slam';
+  const flapFreq = isCast || isCharge || isSlam ? 10.5 : 6.0;
+  const flap = Math.sin(t * flapFreq);
+  const bob = moving ? Math.abs(walk) * -2.8 : Math.sin(t * 3.8) * 1.8;
+
+  ctx.save();
+  ctx.scale(S, S);
+  ctx.translate(0, -34 + bob);
+
+  // 1. Giant Articulated Bat Wings (Shoulder -> Elbow -> Finger Ribs + Molten Membrane)
+  const drawDragonWing = (side: -1 | 1) => {
+    const wingAngle = side * (0.24 + flap * 0.44 + (isCharge ? -0.32 : isCast ? 0.25 : 0));
+    const sy = 0.76 + (flap + 1) * 0.19;
+    ctx.save();
+    ctx.translate(side * 10, -24);
+    ctx.rotate(wingAngle);
+    ctx.scale(1, sy);
+
+    const elbowX = side * 22;
+    const elbowY = -22;
+    const tipX = side * 42;
+    const tipY = -12 + flap * 5;
+    const midEdgeX = side * 34;
+    const midEdgeY = 6 + flap * 3;
+    const lowEdgeX = side * 20;
+    const lowEdgeY = 12;
+
+    const grad = ctx.createLinearGradient(0, -10, tipX, midEdgeY);
+    grad.addColorStop(0, '#450a0a');
+    grad.addColorStop(0.55, '#b91c1c');
+    grad.addColorStop(1, '#f97316');
+
+    drawPolyShape(
+      ctx,
+      [
+        [0, 0],
+        [elbowX, elbowY],
+        [tipX, tipY],
+        [midEdgeX, midEdgeY],
+        [lowEdgeX, lowEdgeY],
+        [side * 6, 8],
+      ],
+      grad,
+      '#1c080a',
+      1.6
+    );
+    // Glowing magma membrane veins radiating from elbow
+    ctx.strokeStyle = 'rgba(251, 146, 60, 0.55)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(elbowX, elbowY);
+    ctx.lineTo((tipX + midEdgeX) * 0.5, (tipY + midEdgeY) * 0.5);
+    ctx.moveTo(elbowX, elbowY);
+    ctx.lineTo((midEdgeX + lowEdgeX) * 0.5, (midEdgeY + lowEdgeY) * 0.5);
+    ctx.stroke();
+    // Finger bone struts
+    drawLimbTaper(ctx, 0, 0, elbowX, elbowY, 3.4, 2.4, '#1c080a', '#7f1d1d', '#090204');
+    drawLimbTaper(ctx, elbowX, elbowY, tipX, tipY, 2.4, 1.4, '#1c080a', '#991b1b', '#090204');
+    drawLimbTaper(ctx, elbowX, elbowY, midEdgeX, midEdgeY, 2.0, 1.2, '#450a0a', '#dc2626', '#090204');
+    drawLimbTaper(ctx, elbowX, elbowY, lowEdgeX, lowEdgeY, 1.8, 1.1, '#450a0a', '#dc2626', '#090204');
+    // Golden wing thumb claw at apex
+    drawPolyShape(
+      ctx,
+      [[elbowX - side * 2, elbowY], [elbowX + side * 4, elbowY - 7], [elbowX + side * 3, elbowY + 1]],
+      '#fbbf24',
+      '#451a03',
+      1.0
+    );
+    ctx.restore();
+  };
+
+  drawDragonWing(-1);
+  drawDragonWing(1);
+
+  // 2. 7-Segment Articulated Spiked Fire Dragon Tail
+  ctx.save();
+  ctx.translate(-9, 10);
+  let tx = 0;
+  let ty = 0;
+  let tang = 0.25 + Math.sin(t * 5.8) * 0.22;
+  for (let seg = 0; seg < 7; seg++) {
+    const segLen = 6.2 - seg * 0.45;
+    const nx = tx - Math.cos(tang) * segLen;
+    const ny = ty + Math.sin(tang) * segLen;
+    drawLimbTaper(
+      ctx,
+      tx,
+      ty,
+      nx,
+      ny,
+      4.5 - seg * 0.48,
+      3.9 - seg * 0.48,
+      seg % 2 === 0 ? '#7f1d1d' : '#b91c1c',
+      '#f97316',
+      '#1c080a'
+    );
+    drawPolyShape(ctx, [[nx - 1, ny], [nx - 1.5, ny - 4.5], [nx + 2.5, ny - 1]], '#dc2626');
+    tx = nx;
+    ty = ny;
+    tang += Math.sin(t * 6.8 + seg * 0.7) * 0.24 - 0.14;
+  }
+  ctx.restore();
+
+  // 3. Heavy Clawed Dragon Legs + Forearms
+  const drawDragonLeg = (hipX: number, hipY: number, ang: number, isBack: boolean) => {
+    ctx.save();
+    ctx.translate(hipX, hipY);
+    ctx.rotate(ang);
+    drawLimbTaper(ctx, 0, 0, 2, 14, 5.4, 4.2, isBack ? '#450a0a' : '#7f1d1d', '#dc2626', '#1c080a');
+    drawLimbTaper(ctx, 2, 14, 0, 29, 4.2, 3.6, isBack ? '#7f1d1d' : '#991b1b', '#f97316', '#1c080a');
+    for (const cx of [-3, 2, 7]) {
+      drawPolyShape(ctx, [[cx - 1.5, 28], [cx + 2, 33], [cx + 2.5, 27]], '#fbbf24', '#451a03', 0.9);
+    }
+    ctx.restore();
+  };
+
+  drawDragonLeg(-8, 6, -walk * 0.38, true);
+
+  // 4. Sculpted Red/Black Dragon Torso with Glowing Molten-Gold Belly Plates
+  drawPolyShape(ctx, [[-14, -24], [14, -24], [16, 4], [11, 14], [-11, 14], [-15, 4]], '#450a0a', '#1c080a', 1.7);
+  drawPolyShape(ctx, [[-11, -21], [11, -21], [12, 3], [8, 12], [-8, 12], [-11, 3]], '#7f1d1d');
+  for (let p = 0; p < 6; p++) {
+    const py = -18 + p * 4.8;
+    const pw = 8.5 - Math.abs(p - 2.5) * 0.9;
+    drawPolyShape(ctx, [[-pw, py], [pw, py], [pw * 0.85, py + 3.6], [0, py + 4.8], [-pw * 0.85, py + 3.6]], p % 2 === 0 ? '#f97316' : '#fbbf24', '#450a0a', 0.9);
+    drawPolyShape(ctx, [[-pw * 0.45, py + 0.6], [pw * 0.45, py + 0.6], [0, py + 3.2]], '#fde047');
+  }
+
+  drawDragonLeg(7, 6, walk * 0.38, false);
+
+  // Clawed Forearms
+  for (const [fx, fAng, isF] of [[-12, -0.35 + walk * 0.28, false], [12, 0.35 - walk * 0.28, true]] as const) {
+    ctx.save();
+    ctx.translate(fx, -12);
+    ctx.rotate(fAng + (isSlam || isCharge ? 0.55 : 0));
+    drawLimbTaper(ctx, 0, 0, isF ? 6 : -6, 13, 3.6, 2.8, '#7f1d1d', '#dc2626', '#1c080a');
+    drawPolyShape(ctx, [[isF ? 4 : -8, 12], [isF ? 10 : -4, 18], [isF ? 8 : -2, 11]], '#fbbf24');
+    ctx.restore();
+  }
+
+  // 5. THREE Independently Weaving Serpentine Necks & Heads + Hinged Roaring Jaws!
+  const headConfigs = [
+    { bx: -7, by: -21, hx: -19, hy: -44, dir: -1 as const, phase: 0, scale: 0.92 },
+    { bx: 8, by: -20, hx: 22, hy: -42, dir: 1 as const, phase: 2.1, scale: 0.94 },
+    { bx: 1, by: -23, hx: 3, hy: -56, dir: 1 as const, phase: 4.2, scale: 1.06 },
+  ];
+
+  const isRoaring = isCast || isCharge || isSlam;
+  for (const hc of headConfigs) {
+    const swayX = Math.sin(t * 4.2 + hc.phase) * 4.2 + (isCharge ? 5.5 : 0);
+    const swayY = Math.cos(t * 5.0 + hc.phase) * 3.4 + (isRoaring ? -2.5 : 0);
+    const ex = hc.hx + swayX;
+    const ey = hc.hy + swayY;
+    const ctrlX = (hc.bx + ex) * 0.5 + hc.dir * 5 + swayX * 0.4;
+    const ctrlY = (hc.by + ey) * 0.5 + 3;
+
+    // Segmented Serpentine Neck
+    const segs = 5;
+    let px = hc.bx;
+    let py = hc.by;
+    for (let s = 1; s <= segs; s++) {
+      const u = s / segs;
+      const iu = 1 - u;
+      const nx = iu * iu * hc.bx + 2 * iu * u * ctrlX + u * u * ex;
+      const ny = iu * iu * hc.by + 2 * iu * u * ctrlY + u * u * ey;
+      drawLimbTaper(ctx, px, py, nx, ny, 4.4 * hc.scale, 3.6 * hc.scale, '#7f1d1d', '#f97316', '#1c080a');
+      // Sculpted molten belly scale diamond
+      const mx = (px + nx) * 0.5;
+      const my = (py + ny) * 0.5;
+      drawPolyShape(ctx, [[mx - 1.8, my], [mx + 0.5, my - 1.5], [mx + 2.2, my], [mx + 0.5, my + 1.5]], '#fbbf24');
+      px = nx;
+      py = ny;
+    }
+
+    // Articulated Dragon Head + Hinged Roaring Jaw
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.scale(hc.scale, hc.scale);
+    const headRot = Math.sin(t * 4.2 + hc.phase) * 0.14 + (isCharge ? 0.18 : 0);
+    ctx.rotate(headRot);
+    const jawOpen = (isRoaring ? 0.52 : 0.22) + Math.abs(Math.sin(t * 7.5 + hc.phase)) * 0.18;
+
+    // Upper skull & curved golden horns
+    drawPolyShape(ctx, [[-6, -5], [8, -4], [11, 1], [-4, 2]], '#450a0a', '#1c080a', 1.4);
+    drawPolyShape(ctx, [[-4, -4], [7, -3], [8, 0], [-2, 0]], '#b91c1c');
+    drawPolyShape(ctx, [[-3, -4], [-10, -13], [-5, -14], [0, -5]], '#d97706', '#451a03', 1.0);
+    drawPolyShape(ctx, [[1, -4], [-4, -12], [0, -12], [4, -4]], '#fde047', '#451a03', 1.0);
+    // Glowing slanted molten eye slit
+    drawEyeSlit(ctx, 3.8, -1.8, 3.6, 2.1, '#f97316', '#fde047', -0.25);
+
+    // Blazing molten throat glow + fire-breath tongues inside roaring jaws
+    if (jawOpen > 0.22) {
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.arc(4, 2.2, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(4.5, 2.2, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      if (isRoaring) {
+        const bLen = 14 + Math.sin(t * 24 + hc.phase) * 4.5;
+        drawPolyShape(ctx, [[6, 0.5], [7 + bLen, -3.5], [8 + bLen * 1.15, 3], [6, 4.5]], 'rgba(249, 115, 22, 0.65)');
+        drawPolyShape(ctx, [[6, 1.5], [7 + bLen * 0.68, 0], [6 + bLen * 0.55, 3.2]], 'rgba(253, 224, 71, 0.85)');
+      }
+    }
+
+    // Hinged Lower Jaw + razor fangs
+    ctx.save();
+    ctx.translate(-2, 1.5);
+    ctx.rotate(jawOpen);
+    drawPolyShape(ctx, [[0, 0], [10, 0.5], [8, 3.8], [0, 3.5]], '#7f1d1d', '#1c080a', 1.2);
+    drawPolyShape(ctx, [[6.2, 0.2], [7.2, -1.7], [8.2, 0.3]], '#fef08a');
+    drawPolyShape(ctx, [[3.2, 0.1], [4.1, -1.5], [5.0, 0.2]], '#fef08a');
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function renderSovereignBossRig(
+  ctx: CanvasRenderingContext2D,
+  b: Boss,
+  drawSize: number,
+  worldTime: number,
+  pal: { depth: string; rim: string; trim: string; core: string; accent: string },
+  noWhite: boolean,
+  isHurtFlash: boolean,
+  isStaggered: boolean
+): void {
+  const S = drawSize / 88;
+  ctx.save();
+  ctx.scale(b.facing, 1);
+
+  const drawSelectedRig = () => {
+    if (b.kind === 'vorthak_core') {
+      renderVorthakRig(ctx, b, S, worldTime, noWhite);
+    } else if (b.kind === 'seraphiel_fallen') {
+      renderSeraphielRig(ctx, b, S, worldTime);
+    } else if (b.kind === 'malgrath_abyssblade') {
+      renderMalgrathRig(ctx, b, S, worldTime, noWhite);
+    } else {
+      renderDraktharRig(ctx, b, S, worldTime);
+    }
+  };
+
+  // Phase 2 Crackle Energy Aura Rim backing
+  if (b.phase === 2 && !b.dying) {
+    ctx.save();
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    ctx.globalAlpha = 0.24 + Math.sin(worldTime * 12) * 0.1;
+    ctx.translate(-1.8, -1.4);
+    ctx.scale(1.03, 1.02);
+    drawSelectedRig();
+    ctx.restore();
+  }
+
+  drawSelectedRig();
+
+  // Hurt / Stagger flash highlight overlay
+  if ((isHurtFlash || (isStaggered && Math.floor(worldTime * 16) % 2 === 0)) && !b.dying) {
+    ctx.save();
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    ctx.globalAlpha = isStaggered ? 0.36 : noWhite ? 0.42 : 0.56;
+    drawSelectedRig();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 function getBossVisualColors(kind: BossKind, phase: 1 | 2): {
   depth: string;
   rim: string;
@@ -51,13 +1158,13 @@ function getBossVisualColors(kind: BossKind, phase: 1 | 2): {
         core: phase === 2 ? '#fde047' : '#67e8f9',
         accent: '#c084fc',
       };
-    case 'crystal_tyrant':
+    case 'vorthak_core':
       return {
-        depth: phase === 2 ? '#36081a' : '#082640',
-        rim: phase === 2 ? '#fb7185' : '#67e8f9',
-        trim: phase === 2 ? '#fde047' : '#38bdf8',
-        core: '#ffffff',
-        accent: '#e0f2fe',
+        depth: '#1b0d30',
+        rim: phase === 2 ? '#f472b6' : '#c084fc',
+        trim: phase === 2 ? '#22d3ee' : '#a855f7',
+        core: '#67e8f9',
+        accent: '#f0abfc',
       };
     case 'yggdrasil':
       return {
@@ -163,29 +1270,29 @@ function getBossVisualColors(kind: BossKind, phase: 1 | 2): {
         core: '#f97316',
         accent: '#ef4444',
       };
-    case 'nightmare_ducal':
+    case 'seraphiel_fallen':
       return {
-        depth: '#240529',
-        rim: '#e879f9',
+        depth: '#1e0829',
+        rim: '#fde047',
+        trim: phase === 2 ? '#e879f9' : '#c084fc',
+        core: '#f0abfc',
+        accent: '#fbbf24',
+      };
+    case 'malgrath_abyssblade':
+      return {
+        depth: '#0b0814',
+        rim: '#c084fc',
         trim: phase === 2 ? '#f43f5e' : '#a855f7',
-        core: '#fda4af',
-        accent: '#c084fc',
+        core: '#e879f9',
+        accent: '#f43f5e',
       };
-    case 'obsidian_monarch':
+    case 'drakthar_hydra':
       return {
-        depth: '#061a21',
-        rim: '#2dd4bf',
-        trim: phase === 2 ? '#f43f5e' : '#14b8a6',
-        core: '#fb923c',
-        accent: '#e11d48',
-      };
-    case 'inferno_overlord':
-      return {
-        depth: '#360409',
+        depth: '#2b0408',
         rim: '#fb923c',
-        trim: phase === 2 ? '#fde047' : '#dc2626',
-        core: '#f97316',
-        accent: '#fb7185',
+        trim: phase === 2 ? '#fde047' : '#ef4444',
+        core: '#fbbf24',
+        accent: '#f97316',
       };
     case 'hell_emperor':
       return {
@@ -224,9 +1331,9 @@ function isHellBossKind(kind: BossKind): boolean {
     kind === 'magma_colossus' ||
     kind === 'chain_sovereign' ||
     kind === 'hellforge_titan' ||
-    kind === 'nightmare_ducal' ||
-    kind === 'obsidian_monarch' ||
-    kind === 'inferno_overlord' ||
+    kind === 'seraphiel_fallen' ||
+    kind === 'malgrath_abyssblade' ||
+    kind === 'drakthar_hydra' ||
     kind === 'hell_emperor'
   );
 }
@@ -254,7 +1361,7 @@ export function renderBoss25D(
     b.kind === 'malakor' ||
     b.kind === 'timekeeper' ||
     b.kind === 'void_serpent_lord' ||
-    b.kind === 'nightmare_ducal';
+    b.kind === 'seraphiel_fallen';
   const isTitan =
     b.kind === 'yggdrasil' ||
     b.kind === 'chimera' ||
@@ -264,18 +1371,19 @@ export function renderBoss25D(
     b.kind === 'brimstone_warden' ||
     b.kind === 'magma_colossus' ||
     b.kind === 'hellforge_titan' ||
-    b.kind === 'obsidian_monarch';
+    b.kind === 'vorthak_core' ||
+    b.kind === 'malgrath_abyssblade' ||
+    b.kind === 'drakthar_hydra';
   const hasCape =
     b.phase === 2 ||
     b.kind === 'malakor' ||
     b.kind === 'hell_emperor' ||
     b.kind === 'dread_captain' ||
     b.kind === 'crimson_archfiend' ||
-    b.kind === 'inferno_overlord' ||
     b.kind === 'ash_reaper' ||
-    b.kind === 'obsidian_monarch' ||
     b.kind === 'chain_sovereign' ||
-    b.kind === 'nightmare_ducal';
+    b.kind === 'seraphiel_fallen' ||
+    b.kind === 'malgrath_abyssblade';
 
   const sprFrame = getBossSpriteFrame(b, worldTime);
   const baseSpr = getBossSprite(b.kind, sprFrame, b.facing, b.phase);
@@ -315,7 +1423,18 @@ export function renderBoss25D(
     scaleY = 1.05 - Math.sin(worldTime * 18) * 0.035;
   }
 
-  const drawSize = isTitan ? 76 : b.kind === 'malakor' || b.kind === 'hell_emperor' ? 84 : 68;
+  const drawSize =
+    b.kind === 'drakthar_hydra'
+      ? 92
+      : b.kind === 'vorthak_core'
+      ? 86
+      : b.kind === 'malgrath_abyssblade' || b.kind === 'malakor' || b.kind === 'hell_emperor'
+      ? 84
+      : b.kind === 'seraphiel_fallen'
+      ? 82
+      : isTitan
+      ? 76
+      : 68;
   const fullW = drawSize * (ext.canvas.width / (ext.srcW * ext.scale));
   const fullH = drawSize * (ext.canvas.height / (ext.srcH * ext.scale));
   const padRatioX = ext.pad / ext.canvas.width;
@@ -488,78 +1607,83 @@ export function renderBoss25D(
     ctx.restore();
   }
 
-  ctx.drawImage(ext.canvas, spriteX, spriteY, fullW, fullH);
-
-  // Glowing Boss Visor / Eye Flare aligned to facing direction
-  if (!b.dying && !isStaggered) {
-    ctx.save();
-    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
-    const eyeX = b.facing * (isTitan ? 8.5 : 7);
-    const eyeY = -drawSize * (b.kind === 'malakor' || b.kind === 'hell_emperor' ? 0.68 : 0.64);
-    const streak = b.state === 'charge' || b.state === 'slam' ? 14 : b.phase === 2 ? 9.5 : 6;
-    ctx.strokeStyle = pal.core;
-    ctx.globalAlpha = b.phase === 2 ? 0.88 : 0.68;
-    ctx.lineWidth = b.phase === 2 ? 2.1 : 1.5;
-    ctx.beginPath();
-    ctx.moveTo(eyeX - b.facing * 2, eyeY);
-    ctx.lineTo(eyeX + b.facing * streak, eyeY - 1.2);
-    ctx.stroke();
-    ctx.fillStyle = noWhite ? '#fde047' : '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(eyeX, eyeY - 2);
-    ctx.lineTo(eyeX + 2, eyeY);
-    ctx.lineTo(eyeX, eyeY + 2);
-    ctx.lineTo(eyeX - 2, eyeY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Hurt / Stagger Emissive Flash Mask matching exact bespoke boss silhouette (amber/crimson in Hell, never white)
   const isHurtFlash = b.hurtTimer > 0 && Math.floor(worldTime * 30) % 2 === 0;
-  if ((isHurtFlash || (isStaggered && Math.floor(worldTime * 16) % 2 === 0)) && !b.dying) {
-    const flashSil = getTintedSpriteSilhouette(
-      extKey,
-      baseSpr,
-      isStaggered ? '#fde047' : noWhite ? '#fb923c' : '#ffffff',
-      b.facing
-    );
-    ctx.save();
-    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
-    ctx.globalAlpha = isStaggered ? 0.36 : noWhite ? 0.52 : 0.65;
-    ctx.drawImage(
-      flashSil,
-      spriteX + fullW * padRatioX,
-      spriteY + fullH * padRatioY,
-      drawSize,
-      drawSize
-    );
-    ctx.restore();
-  }
 
-  // Phase 2 Crackle Energy Aura Rim + Rising Ember Flare around extruded silhouette
-  if (b.phase === 2 && !b.dying) {
-    const p2Sil = getTintedSpriteSilhouette(extKey, baseSpr, pal.trim, b.facing);
-    const p2Core = getTintedSpriteSilhouette(extKey, baseSpr, pal.accent, b.facing);
-    ctx.save();
-    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
-    ctx.globalAlpha = 0.28 + Math.sin(worldTime * 12) * 0.14;
-    ctx.drawImage(
-      p2Sil,
-      spriteX + fullW * padRatioX - 2.0,
-      spriteY + fullH * padRatioY - 1.6,
-      drawSize + 4,
-      drawSize + 3.2
-    );
-    ctx.globalAlpha = 0.18 + Math.cos(worldTime * 15) * 0.08;
-    ctx.drawImage(
-      p2Core,
-      spriteX + fullW * padRatioX + 1.2,
-      spriteY + fullH * padRatioY - 1.0,
-      drawSize - 2.4,
-      drawSize + 2.0
-    );
-    ctx.restore();
+  if (isSovereignRigBoss(b.kind)) {
+    renderSovereignBossRig(ctx, b, drawSize, worldTime, pal, noWhite, isHurtFlash, isStaggered);
+  } else {
+    ctx.drawImage(ext.canvas, spriteX, spriteY, fullW, fullH);
+
+    // Glowing Boss Visor / Eye Flare aligned to facing direction
+    if (!b.dying && !isStaggered) {
+      ctx.save();
+      ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+      const eyeX = b.facing * (isTitan ? 8.5 : 7);
+      const eyeY = -drawSize * (b.kind === 'malakor' || b.kind === 'hell_emperor' ? 0.68 : 0.64);
+      const streak = b.state === 'charge' || b.state === 'slam' ? 14 : b.phase === 2 ? 9.5 : 6;
+      ctx.strokeStyle = pal.core;
+      ctx.globalAlpha = b.phase === 2 ? 0.88 : 0.68;
+      ctx.lineWidth = b.phase === 2 ? 2.1 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(eyeX - b.facing * 2, eyeY);
+      ctx.lineTo(eyeX + b.facing * streak, eyeY - 1.2);
+      ctx.stroke();
+      ctx.fillStyle = noWhite ? '#fde047' : '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(eyeX, eyeY - 2);
+      ctx.lineTo(eyeX + 2, eyeY);
+      ctx.lineTo(eyeX, eyeY + 2);
+      ctx.lineTo(eyeX - 2, eyeY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Hurt / Stagger Emissive Flash Mask matching exact bespoke boss silhouette (amber/crimson in Hell, never white)
+    if ((isHurtFlash || (isStaggered && Math.floor(worldTime * 16) % 2 === 0)) && !b.dying) {
+      const flashSil = getTintedSpriteSilhouette(
+        extKey,
+        baseSpr,
+        isStaggered ? '#fde047' : noWhite ? '#fb923c' : '#ffffff',
+        b.facing
+      );
+      ctx.save();
+      ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+      ctx.globalAlpha = isStaggered ? 0.36 : noWhite ? 0.52 : 0.65;
+      ctx.drawImage(
+        flashSil,
+        spriteX + fullW * padRatioX,
+        spriteY + fullH * padRatioY,
+        drawSize,
+        drawSize
+      );
+      ctx.restore();
+    }
+
+    // Phase 2 Crackle Energy Aura Rim + Rising Ember Flare around extruded silhouette
+    if (b.phase === 2 && !b.dying) {
+      const p2Sil = getTintedSpriteSilhouette(extKey, baseSpr, pal.trim, b.facing);
+      const p2Core = getTintedSpriteSilhouette(extKey, baseSpr, pal.accent, b.facing);
+      ctx.save();
+      ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+      ctx.globalAlpha = 0.28 + Math.sin(worldTime * 12) * 0.14;
+      ctx.drawImage(
+        p2Sil,
+        spriteX + fullW * padRatioX - 2.0,
+        spriteY + fullH * padRatioY - 1.6,
+        drawSize + 4,
+        drawSize + 3.2
+      );
+      ctx.globalAlpha = 0.18 + Math.cos(worldTime * 15) * 0.08;
+      ctx.drawImage(
+        p2Core,
+        spriteX + fullW * padRatioX + 1.2,
+        spriteY + fullH * padRatioY - 1.0,
+        drawSize - 2.4,
+        drawSize + 2.0
+      );
+      ctx.restore();
+    }
   }
 
   // Dynamic 2.5D Boss Cleave Shockwave during Charge / Slam attacks
@@ -666,14 +1790,34 @@ export function renderBoss25D(
     ctx.rotate(worldTime * (b.phase === 2 ? 3.2 : 2.1));
     const br = drawSize * 0.46;
     ctx.strokeStyle = noWhite ? pal.core : pal.trim;
-    ctx.globalAlpha = 0.62 + Math.sin(worldTime * 18) * 0.22;
-    ctx.lineWidth = 1.7;
+    ctx.globalAlpha = 0.66 + Math.sin(worldTime * 18) * 0.22;
+    ctx.lineWidth = 1.85;
     ctx.beginPath();
     ctx.moveTo(0, -br);
     ctx.lineTo(br, 0);
     ctx.lineTo(0, br);
     ctx.lineTo(-br, 0);
     ctx.closePath();
+    ctx.stroke();
+
+    // Outer counter-pulsing diamond bracket tips for razor-clear dodge timing
+    const br2 = br * (1.16 + Math.sin(worldTime * 20) * 0.08);
+    ctx.strokeStyle = pal.accent;
+    ctx.globalAlpha = 0.52;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-4, -br2);
+    ctx.lineTo(0, -br2 - 4);
+    ctx.lineTo(4, -br2);
+    ctx.moveTo(br2, -4);
+    ctx.lineTo(br2 + 4, 0);
+    ctx.lineTo(br2, 4);
+    ctx.moveTo(-4, br2);
+    ctx.lineTo(0, br2 + 4);
+    ctx.lineTo(4, br2);
+    ctx.moveTo(-br2, -4);
+    ctx.lineTo(-br2 - 4, 0);
+    ctx.lineTo(-br2, 4);
     ctx.stroke();
     ctx.restore();
 
@@ -949,9 +2093,14 @@ export function renderBoss25DAfterimage(
 ): void {
   const noWhite = isHellBossKind(b.kind);
   const pal = getBossVisualColors(b.kind, b.phase);
-  const sprFrame = getBossSpriteFrame(b, worldTime);
-  const baseSpr = getBossSprite(b.kind, sprFrame, img.facing, b.phase);
-  const sil = getTintedSpriteSilhouette(`boss_${b.kind}_p${b.phase}_f${sprFrame}`, baseSpr, pal.trim, img.facing);
+  const rigBoss = isSovereignRigBoss(b.kind);
+  const sil = rigBoss
+    ? null
+    : (() => {
+        const sprFrame = getBossSpriteFrame(b, worldTime);
+        const baseSpr = getBossSprite(b.kind, sprFrame, img.facing, b.phase);
+        return getTintedSpriteSilhouette(`boss_${b.kind}_p${b.phase}_f${sprFrame}`, baseSpr, pal.trim, img.facing);
+      })();
 
   const isTitan =
     b.kind === 'yggdrasil' ||
@@ -962,8 +2111,23 @@ export function renderBoss25DAfterimage(
     b.kind === 'brimstone_warden' ||
     b.kind === 'magma_colossus' ||
     b.kind === 'hellforge_titan' ||
-    b.kind === 'obsidian_monarch';
-  const drawSize = isTitan ? 76 : b.kind === 'malakor' || b.kind === 'hell_emperor' ? 78 : 68;
+    b.kind === 'vorthak_core' ||
+    b.kind === 'malgrath_abyssblade' ||
+    b.kind === 'drakthar_hydra';
+  const drawSize =
+    b.kind === 'drakthar_hydra'
+      ? 92
+      : b.kind === 'vorthak_core'
+      ? 86
+      : b.kind === 'malgrath_abyssblade'
+      ? 84
+      : b.kind === 'seraphiel_fallen'
+      ? 82
+      : isTitan
+      ? 76
+      : b.kind === 'malakor' || b.kind === 'hell_emperor'
+      ? 78
+      : 68;
   const cx = img.x + b.w / 2;
   const footY = img.y + b.h;
   const anchorYRatio =
@@ -972,13 +2136,27 @@ export function renderBoss25DAfterimage(
     b.kind === 'malakor' ||
     b.kind === 'timekeeper' ||
     b.kind === 'void_serpent_lord' ||
-    b.kind === 'nightmare_ducal'
+    b.kind === 'seraphiel_fallen'
       ? 0.88
       : 0.905;
 
   ctx.save();
-  ctx.globalAlpha = Math.max(0, img.alpha * 0.45);
+  ctx.globalAlpha = Math.max(0, img.alpha * (isSovereignRigBoss(b.kind) ? 0.36 : 0.45));
   ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
-  ctx.drawImage(sil, cx - drawSize * 0.5, footY - drawSize * anchorYRatio, drawSize, drawSize);
+  if (rigBoss) {
+    ctx.translate(cx, footY);
+    renderSovereignBossRig(
+      ctx,
+      { ...b, facing: img.facing, dying: false, hurtTimer: 0, staggerTimer: 0 },
+      drawSize,
+      worldTime,
+      pal,
+      noWhite,
+      false,
+      false
+    );
+  } else if (sil) {
+    ctx.drawImage(sil, cx - drawSize * 0.5, footY - drawSize * anchorYRatio, drawSize, drawSize);
+  }
   ctx.restore();
 }

@@ -253,6 +253,64 @@ export function getPhaseShaderProfile(theme: WorldTheme, phase: 1 | 2): PhaseSha
         isHell: false,
         shaderStyle: 'ocean_storm',
       };
+    case 'arena_0':
+    case 'arena_7':
+    case 'arena_9':
+      return {
+        primaryGlow: theme === 'arena_7' ? '#f59e0b' : '#38bdf8',
+        secondaryGlow: '#fde047',
+        accentRim: '#fef08a',
+        specHighlight: '#fefce8',
+        mistTop: 'rgba(56, 189, 248, 0)',
+        mistBottom: 'rgba(14, 116, 144, 0.22)',
+        vignetteEdge: 'rgba(6, 12, 28, 0.3)',
+        godRayColorA: 'rgba(254, 240, 138, 0.14)',
+        godRayColorB: 'rgba(125, 211, 252, 0.12)',
+        platformPulseA: 'rgba(254, 240, 138, 0.72)',
+        platformPulseB: 'rgba(56, 189, 248, 0.65)',
+        heatHazeColor: 'rgba(125, 211, 252, 0.1)',
+        isHell: false,
+        shaderStyle: 'celestial',
+      };
+    case 'arena_1':
+    case 'arena_6':
+    case 'arena_8':
+      return {
+        primaryGlow: theme === 'arena_1' ? '#f472b6' : '#c084fc',
+        secondaryGlow: '#fbbf24',
+        accentRim: '#f5d0fe',
+        specHighlight: '#fdf4ff',
+        mistTop: 'rgba(192, 132, 252, 0)',
+        mistBottom: 'rgba(88, 28, 135, 0.24)',
+        vignetteEdge: 'rgba(12, 6, 24, 0.34)',
+        godRayColorA: 'rgba(244, 114, 182, 0.12)',
+        godRayColorB: 'rgba(192, 132, 252, 0.11)',
+        platformPulseA: 'rgba(244, 114, 182, 0.68)',
+        platformPulseB: 'rgba(192, 132, 252, 0.6)',
+        heatHazeColor: 'rgba(232, 121, 249, 0.11)',
+        isHell: false,
+        shaderStyle: 'alchemy',
+      };
+    case 'arena_2':
+    case 'arena_3':
+    case 'arena_4':
+    case 'arena_5':
+      return {
+        primaryGlow: '#2dd4bf',
+        secondaryGlow: theme === 'arena_5' ? '#fbbf24' : '#38bdf8',
+        accentRim: '#99f6e4',
+        specHighlight: '#ecfeff',
+        mistTop: 'rgba(45, 212, 191, 0)',
+        mistBottom: 'rgba(15, 118, 110, 0.24)',
+        vignetteEdge: 'rgba(4, 14, 22, 0.32)',
+        godRayColorA: 'rgba(45, 212, 191, 0.12)',
+        godRayColorB: 'rgba(56, 189, 248, 0.1)',
+        platformPulseA: 'rgba(94, 234, 212, 0.7)',
+        platformPulseB: 'rgba(56, 189, 248, 0.62)',
+        heatHazeColor: 'rgba(45, 212, 191, 0.1)',
+        isHell: false,
+        shaderStyle: 'crystal',
+      };
     default:
       // secret
       return {
@@ -294,21 +352,21 @@ export function renderWorldSkyShader(
 
   // 1. Dynamic horizon energy wash breathing with time
   const pulse = 0.86 + 0.14 * Math.sin(t * 1.45);
-  const horizonBand = ctx.createLinearGradient(0, targetH * 0.42, 0, targetH);
+  const horizonBand = ctx.createLinearGradient(0, targetH * 0.4, 0, targetH);
   horizonBand.addColorStop(0, 'rgba(0,0,0,0)');
-  horizonBand.addColorStop(0.55, sp.heatHazeColor);
+  horizonBand.addColorStop(0.52, sp.heatHazeColor);
   horizonBand.addColorStop(1, pal.horizonGlow);
   ctx.globalAlpha = pulse;
   ctx.fillStyle = horizonBand;
-  ctx.fillRect(0, targetH * 0.42, targetW, targetH * 0.58);
+  ctx.fillRect(0, targetH * 0.4, targetW, targetH * 0.6);
 
-  // 2. Phase-matched undulating atmospheric sky bands (aurora / nebula / sulfur currents)
+  // 2. Phase-matched undulating atmospheric sky bands (aurora / nebula / solar haze / sulfur currents)
   if (!sp.isHell) {
     ctx.globalCompositeOperation = 'lighter';
     for (let b = 0; b < 3; b++) {
-      const yBase = targetH * (0.16 + b * 0.11);
+      const yBase = targetH * (0.14 + b * 0.11);
       ctx.strokeStyle = b % 2 === 0 ? sp.godRayColorA : sp.godRayColorB;
-      ctx.lineWidth = targetH * (0.045 - b * 0.008);
+      ctx.lineWidth = targetH * (0.048 - b * 0.008);
       ctx.lineCap = 'round';
       ctx.beginPath();
       for (let x = 0; x <= targetW; x += 64) {
@@ -318,12 +376,42 @@ export function renderWorldSkyShader(
       }
       ctx.stroke();
     }
+
+    // Biome-specific high-sky shimmer accents
+    if (sp.shaderStyle === 'celestial' || sp.shaderStyle === 'alchemy' || sp.shaderStyle === 'crystal') {
+      const neb = ctx.createRadialGradient(
+        targetW * 0.72,
+        targetH * 0.24,
+        12,
+        targetW * 0.72,
+        targetH * 0.24,
+        targetW * 0.42
+      );
+      neb.addColorStop(0, sp.godRayColorB);
+      neb.addColorStop(0.6, sp.godRayColorA);
+      neb.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = neb;
+      ctx.fillRect(0, 0, targetW, targetH * 0.68);
+    } else if (sp.shaderStyle === 'solar') {
+      const solarFlare = ctx.createRadialGradient(
+        targetW * 0.76,
+        targetH * 0.26,
+        10,
+        targetW * 0.76,
+        targetH * 0.26,
+        targetW * 0.36
+      );
+      solarFlare.addColorStop(0, 'rgba(254, 240, 138, 0.16)');
+      solarFlare.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = solarFlare;
+      ctx.fillRect(0, 0, targetW, targetH * 0.65);
+    }
   } else {
     // Phase 2 Hell: turbulent rising thermal & abyssal shear ribbons (NO pure white, NO circular halos)
     for (let b = 0; b < 3; b++) {
-      const yBase = targetH * (0.2 + b * 0.14);
+      const yBase = targetH * (0.18 + b * 0.14);
       ctx.strokeStyle = b === 1 ? sp.godRayColorB : sp.godRayColorA;
-      ctx.lineWidth = targetH * 0.038;
+      ctx.lineWidth = targetH * 0.04;
       ctx.beginPath();
       for (let x = 0; x <= targetW; x += 56) {
         const wave =
@@ -346,6 +434,25 @@ export function renderWorldSkyShader(
       ctx.fillStyle = flashGrad;
       ctx.fillRect(0, 0, targetW, targetH * 0.65);
     }
+  }
+
+  // 3. Upper-Sky Atmospheric Starlight / Volcanic Ash Shimmer Motes (ZERO #ffffff in Hell)
+  ctx.globalCompositeOperation = sp.isHell ? 'source-over' : 'lighter';
+  const starCount = sp.isHell ? 14 : 18;
+  for (let s = 0; s < starCount; s++) {
+    const sx = ((s * 241 - camX * (0.06 + (s % 3) * 0.02)) % targetW + targetW) % targetW;
+    const sy = ((s * 97 + (sp.isHell ? -t * 16 : 0)) % (targetH * 0.44) + targetH * 0.44) % (targetH * 0.44);
+    const tw = 0.28 + 0.55 * (0.5 + 0.5 * Math.sin(t * (1.8 + (s % 4) * 0.5) + s * 1.9));
+    ctx.globalAlpha = tw;
+    ctx.fillStyle = s % 3 === 0 ? sp.specHighlight : s % 2 === 0 ? sp.primaryGlow : sp.secondaryGlow;
+    const sz = sp.isHell ? 1.8 : 1.5 + (s % 2) * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - sz);
+    ctx.lineTo(sx + sz * 0.72, sy);
+    ctx.lineTo(sx, sy + sz);
+    ctx.lineTo(sx - sz * 0.72, sy);
+    ctx.closePath();
+    ctx.fill();
   }
 
   ctx.restore();
@@ -394,32 +501,45 @@ export function renderAnimatedPlatformShaders(
       const pulse = 0.5 + 0.5 * sweep;
 
       if (ch === '#') {
-        if (topOpen && pulse > 0.52) {
-          const intensity = (pulse - 0.52) * 2.08;
+        if (topOpen && pulse > 0.48) {
+          const intensity = (pulse - 0.48) * 1.92;
           // Traveling bevel glint on top coping lip
-          ctx.globalAlpha = intensity * (sp.isHell ? 0.52 : 0.45);
+          ctx.globalAlpha = intensity * (sp.isHell ? 0.54 : 0.48);
           ctx.fillStyle = sp.platformPulseA;
           ctx.fillRect(x + 0.5, y + 0.2, tileSize - 1, 1.15);
 
-          // Tiny rune/crystal/lava ember glint on periodic slabs
+          // Biome-tailored micro-detail glint on periodic exposed slabs
           if ((tx + ty) % 3 === 0) {
-            ctx.globalAlpha = intensity * 0.72;
+            ctx.globalAlpha = intensity * 0.74;
             ctx.fillStyle = sp.platformPulseB;
-            ctx.fillRect(x + 5, y + 2.1, 6, 0.9);
+            if (sp.shaderStyle === 'chrono') {
+              // Dual brass gear rivet ticks
+              ctx.fillRect(x + 3.5, y + 2.0, 2, 1.2);
+              ctx.fillRect(x + 10.5, y + 2.0, 2, 1.2);
+            } else if (sp.shaderStyle === 'alchemy' || sp.shaderStyle === 'crystal') {
+              // Arcane hex / crystal node shimmer
+              ctx.fillRect(x + 6, y + 1.8, 4, 1.1);
+              ctx.fillRect(x + 7.4, y + 1.0, 1.2, 2.7);
+            } else if (sp.shaderStyle === 'celestial') {
+              // Starlight diamond glint
+              ctx.fillRect(x + 4, y + 1.8, 8, 0.9);
+            } else {
+              ctx.fillRect(x + 5, y + 2.1, 6, 0.9);
+            }
           }
         }
 
-        // Phase 2 Hell: breathing molten lava cracks along exposed cliff faces & overhangs
+        // Phase 2 Hell: breathing molten lava cracks & fissure embers; Phase 1 caves/alchemy/secret: subtle crystal/rune veins
         if (sp.isHell && (botOpen || (tx * 7 + ty * 13) % 5 === 0)) {
           const lavaBreath = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2.8 + tx * 0.7 + ty * 1.1));
           if (botOpen) {
             // Molten magma bounce glow hugging ceiling undersides
-            ctx.globalAlpha = lavaBreath * 0.34;
+            ctx.globalAlpha = lavaBreath * 0.36;
             ctx.fillStyle = sp.primaryGlow;
             ctx.fillRect(x + 1, y + tileSize - 1.6, tileSize - 2, 1.4);
           }
           if ((tx * 7 + ty * 13) % 5 === 0) {
-            ctx.globalAlpha = lavaBreath * 0.58;
+            ctx.globalAlpha = lavaBreath * 0.6;
             ctx.strokeStyle = sp.secondaryGlow;
             ctx.lineWidth = 0.85;
             ctx.beginPath();
@@ -428,16 +548,21 @@ export function renderAnimatedPlatformShaders(
             ctx.lineTo(x + 11.5, y + 12.5);
             ctx.stroke();
           }
+        } else if (!sp.isHell && (sp.shaderStyle === 'crystal' || sp.shaderStyle === 'alchemy' || sp.shaderStyle === 'plague') && (tx * 5 + ty * 11) % 6 === 0) {
+          const runeBreath = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 2.4 + tx * 0.9 + ty));
+          ctx.globalAlpha = runeBreath * 0.42;
+          ctx.fillStyle = sp.secondaryGlow;
+          ctx.fillRect(x + 6.5, y + 6.5, 3, 2.2);
         }
       } else if (ch === '=') {
         // One-way bridge platform animated shader rim + underside propulsion energy aura
         const bridgeGlow = 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(tx * 0.55 - t * 3.1));
-        ctx.globalAlpha = bridgeGlow * (sp.isHell ? 0.65 : 0.55);
+        ctx.globalAlpha = bridgeGlow * (sp.isHell ? 0.65 : 0.58);
         ctx.fillStyle = sp.platformPulseA;
         ctx.fillRect(x + 1, y + 0.2, tileSize - 2, 1.0);
 
         // Glowing underside energy strip beneath suspended platforms
-        ctx.globalAlpha = bridgeGlow * 0.38;
+        ctx.globalAlpha = bridgeGlow * 0.4;
         ctx.fillStyle = sp.platformPulseB;
         ctx.fillRect(x + 2.5, y + 5.6, tileSize - 5, 1.4);
       }
@@ -468,7 +593,7 @@ export function renderWorldPostShader(
   const sp = getPhaseShaderProfile(theme, phase);
   ctx.save();
 
-  // 1. Foreground Diagonal Volumetric God-Ray / Heat-Shear Shafts
+  // 1. Foreground Diagonal Volumetric God-Ray / Heat-Shear Shafts with inner filament core
   if (!sp.isHell) {
     ctx.globalCompositeOperation = 'lighter';
   }
@@ -477,13 +602,24 @@ export function renderWorldPostShader(
   let idx = 0;
   for (let bx = beamShift - beamPeriod; bx < targetW + beamPeriod; bx += beamPeriod) {
     const breath = 0.72 + 0.28 * Math.sin(t * 1.15 + idx * 1.3);
-    ctx.globalAlpha = breath * (sp.isHell ? 0.55 : 0.75);
+    ctx.globalAlpha = breath * (sp.isHell ? 0.55 : 0.78);
     ctx.fillStyle = idx % 2 === 0 ? sp.godRayColorA : sp.godRayColorB;
     ctx.beginPath();
     ctx.moveTo(bx + targetW * 0.04, 0);
     ctx.lineTo(bx + targetW * 0.14, 0);
     ctx.lineTo(bx + targetW * 0.05, targetH);
     ctx.lineTo(bx - targetW * 0.06, targetH);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner bright ray core filament
+    ctx.globalAlpha = breath * (sp.isHell ? 0.28 : 0.42);
+    ctx.fillStyle = idx % 2 === 0 ? sp.godRayColorB : sp.godRayColorA;
+    ctx.beginPath();
+    ctx.moveTo(bx + targetW * 0.075, 0);
+    ctx.lineTo(bx + targetW * 0.105, 0);
+    ctx.lineTo(bx + targetW * 0.015, targetH);
+    ctx.lineTo(bx - targetW * 0.02, targetH);
     ctx.closePath();
     ctx.fill();
     idx++;
@@ -541,18 +677,24 @@ export function renderWorldPostShader(
     );
   }
 
-  // 4. Phase-Matched Foreground Floating Dust / Thermal Ember Motes
+  // 4. Phase-Matched Foreground Floating Diamond Dust / Thermal Ember Motes
   ctx.globalCompositeOperation = sp.isHell ? 'source-over' : 'lighter';
   const moteCount = sp.isHell ? 22 : 16;
   for (let m = 0; m < moteCount; m++) {
     const prog = (t * (sp.isHell ? 0.16 : 0.09) + m * 0.17) % 1;
     const mx = ((m * 173 - camX * 1.45 + Math.sin(t * 1.3 + m) * 28) % targetW + targetW) % targetW;
     const my = sp.isHell ? targetH - prog * (targetH * 0.72) : targetH * 0.22 + prog * (targetH * 0.68);
-    const alpha = Math.sin(prog * Math.PI) * (sp.isHell ? 0.58 : 0.42);
+    const alpha = Math.sin(prog * Math.PI) * (sp.isHell ? 0.62 : 0.46);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = m % 2 === 0 ? sp.primaryGlow : sp.secondaryGlow;
-    const sz = sp.isHell ? 2.6 + (m % 3) * 1.1 : 2.0 + (m % 2) * 1.2;
-    ctx.fillRect(mx, my, sz, sz);
+    const sz = sp.isHell ? 2.4 + (m % 3) * 0.9 : 1.9 + (m % 2) * 1.0;
+    ctx.beginPath();
+    ctx.moveTo(mx, my - sz);
+    ctx.lineTo(mx + sz * 0.78, my);
+    ctx.lineTo(mx, my + sz);
+    ctx.lineTo(mx - sz * 0.78, my);
+    ctx.closePath();
+    ctx.fill();
   }
 
   // 5. Phase-Matched Cinematic Edge Vignette (deep volcanic frame in Phase 2, soft depth frame in Phase 1)

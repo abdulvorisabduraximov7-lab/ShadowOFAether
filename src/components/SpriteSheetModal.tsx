@@ -3,16 +3,13 @@ import {
   THEME_PALETTES,
   getAetherBeamSprite,
   getAetherShieldSprite,
-  getArmoredDemonSprite,
   getBossSprite,
   getCollectibleSprite,
   getCrystalBurstSprite,
   getEnemySprite,
-  getFlyingDemonSprite,
   getHeroSprite,
   getLightBoltSprite,
   getShadowStepTrailSprite,
-  getSmallImpSprite,
   getSwordSlashSprite,
 } from '../game/sprites';
 import type { WorldTheme } from '../game/types';
@@ -162,89 +159,74 @@ const HERO_ROWS: SheetRow[] = [
 
 const DEMON_ROWS: SheetRow[] = [
   {
-    label: 'Small Imp — Idle',
-    fps: 6,
-    frames: () => Array.from({ length: 4 }, (_, i) => getSmallImpSprite('idle', i, 1)),
-  },
-  {
-    label: 'Small Imp — Walk',
-    fps: 10,
-    frames: () => Array.from({ length: 6 }, (_, i) => getSmallImpSprite('walk', i, 1)),
-  },
-  {
-    label: 'Small Imp — Attack',
+    label: 'Venom Reptile Brute — Toxic Spine Stalk',
     fps: 8,
-    frames: () => Array.from({ length: 4 }, (_, i) => getSmallImpSprite('attack', i, 1)),
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('venom_reptile_brute', i, 1, 'walk')),
   },
   {
-    label: 'Small Imp — Hurt',
-    fps: 6,
-    frames: () => Array.from({ length: 2 }, (_, i) => getSmallImpSprite('hurt', i, 1)),
-  },
-  {
-    label: 'Small Imp — Death',
+    label: 'Crystal Behemoth — Arcane Slam',
     fps: 7,
-    frames: () => Array.from({ length: 4 }, (_, i) => getSmallImpSprite('death', i, 1)),
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('crystal_behemoth', i, 1, 'attack')),
   },
   {
-    label: 'Flying Demon — Fly',
-    fps: 10,
-    frames: () => Array.from({ length: 6 }, (_, i) => getFlyingDemonSprite('fly', i, 1)),
-  },
-  {
-    label: 'Flying Demon — Attack',
-    fps: 8,
-    frames: () => Array.from({ length: 5 }, (_, i) => getFlyingDemonSprite('attack', i, 1)),
-  },
-  {
-    label: 'Flying Demon — Hurt',
-    fps: 6,
-    frames: () => Array.from({ length: 2 }, (_, i) => getFlyingDemonSprite('hurt', i, 1)),
-  },
-  {
-    label: 'Flying Demon — Death',
-    fps: 7,
-    frames: () => Array.from({ length: 4 }, (_, i) => getFlyingDemonSprite('death', i, 1)),
-  },
-  {
-    label: 'Armored Demon — Idle',
-    fps: 5,
-    frames: () => Array.from({ length: 4 }, (_, i) => getArmoredDemonSprite('idle', i, 1)),
-  },
-  {
-    label: 'Armored Demon — Walk',
-    fps: 8,
-    frames: () => Array.from({ length: 6 }, (_, i) => getArmoredDemonSprite('walk', i, 1)),
-  },
-  {
-    label: 'Armored Demon — Attack',
-    fps: 8,
-    frames: () => Array.from({ length: 5 }, (_, i) => getArmoredDemonSprite('attack', i, 1)),
-  },
-  {
-    label: 'Armored Demon — Block',
-    fps: 6,
-    frames: () => Array.from({ length: 3 }, (_, i) => getArmoredDemonSprite('block', i, 1)),
-  },
-  {
-    label: 'Armored Demon — Hurt',
-    fps: 6,
-    frames: () => Array.from({ length: 3 }, (_, i) => getArmoredDemonSprite('hurt', i, 1)),
-  },
-  {
-    label: 'Armored Demon — Death',
-    fps: 7,
-    frames: () => Array.from({ length: 5 }, (_, i) => getArmoredDemonSprite('death', i, 1)),
-  },
-  {
-    label: 'Ember Imp (Fast Rusher) — Walk & Leap',
+    label: 'Bone Reaver — Skeleton Cleaver',
     fps: 9,
-    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('ember_imp', i, 1, 'walk')),
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('bone_reaver', i, 1, 'walk')),
   },
   {
-    label: 'Lantern Wisp (Homing Orb) — Float & Cast',
+    label: 'Abyssal Tendril Horror — Void Lash',
     fps: 8,
-    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('lantern_wisp', i, 1, 'walk')),
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('abyssal_tendril_horror', i, 1, 'attack')),
+  },
+  {
+    label: 'Crimson Wing Imp — Hellish Swoop',
+    fps: 10,
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('crimson_wing_imp', i, 1, 'fly')),
+  },
+  {
+    label: 'Hellfire Hound — Blaze Charge',
+    fps: 10,
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('hellfire_hound', i, 1, 'walk')),
+  },
+  {
+    label: 'Rune Scythe Reaper — Spectral Cleave',
+    fps: 8,
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('rune_scythe_reaper', i, 1, 'attack')),
+  },
+  {
+    label: 'Dread Horn Knight — Infernal Guard',
+    fps: 8,
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('dread_horn_knight', i, 1, 'walk')),
+  },
+  {
+    label: 'Flame Whip Knight — Ember Lash',
+    fps: 9,
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('flame_whip_knight', i, 1, 'attack')),
+  },
+  {
+    label: 'Obsidian Gargoyle — Dive Strike',
+    fps: 9,
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('obsidian_gargoyle', i, 1, 'fly')),
+  },
+  {
+    label: 'Magma Flame Brute — Molten Smash',
+    fps: 7,
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('magma_flame_brute', i, 1, 'attack')),
+  },
+  {
+    label: 'Twin Flame Warlock — Dual Pyromancy',
+    fps: 8,
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('twin_flame_warlock', i, 1, 'attack')),
+  },
+  {
+    label: 'Imp Archer (Abyssal Bowyer) — Walk & Volley',
+    fps: 9,
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('imp_archer', i, 1, 'walk')),
+  },
+  {
+    label: 'Soul Censer Wraith (Spectral Caster) — Float & Cast',
+    fps: 8,
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('soul_censer_wraith', i, 1, 'walk')),
   },
   {
     label: 'Vault Crawler (Ceiling Ambusher) — Drop & Stalk',
@@ -257,9 +239,9 @@ const DEMON_ROWS: SheetRow[] = [
     frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('razor_moth', i, 1, 'attack')),
   },
   {
-    label: 'Bulwark Demon (Shielded Brute) — Guard',
+    label: 'Steel Juggernaut (Ironclad Colossus) — March',
     fps: 7,
-    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('bulwark_demon', i, 1, 'walk')),
+    frames: () => Array.from({ length: 6 }, (_, i) => getEnemySprite('steel_juggernaut', i, 1, 'walk')),
   },
   {
     label: 'Rift Spitter (Portal Turret) — 3-Bolt Burst',
@@ -267,9 +249,9 @@ const DEMON_ROWS: SheetRow[] = [
     frames: () => Array.from({ length: 5 }, (_, i) => getEnemySprite('rift_spitter', i, 1, 'attack')),
   },
   {
-    label: 'Phase Stalker (Shadow Leaper) — Blink Dash',
+    label: 'Shadow Blade Fiend (Blink Assassin) — Blink Dash',
     fps: 9,
-    frames: () => Array.from({ length: 5 }, (_, i) => getEnemySprite('phase_stalker', i, 1, 'attack')),
+    frames: () => Array.from({ length: 5 }, (_, i) => getEnemySprite('shadow_blade_fiend', i, 1, 'attack')),
   },
   {
     label: 'Aether Drainer (MP Leech) — Siphon',
@@ -328,7 +310,7 @@ const MAGIC_ROWS: SheetRow[] = [
 
 const WORLD_ROWS: SheetRow[] = [
   {
-    label: '2-Phase Bosses — Chain Warden, Ruins Sentinel, Portal Keeper & Crystal Tyrant',
+    label: '2-Phase Bosses — Chain Warden, Ruins Sentinel, Portal Keeper & Vorthak, Core Sovereign',
     fps: 4,
     frames: () => [
       getBossSprite('chain_warden', 0, -1, 1),
@@ -336,14 +318,26 @@ const WORLD_ROWS: SheetRow[] = [
       getBossSprite('ruins_sentinel', 0, -1, 1),
       getBossSprite('portal_keeper', 0, -1, 1),
       getBossSprite('portal_keeper', 2, -1, 2),
-      getBossSprite('crystal_tyrant', 0, -1, 1),
-      getBossSprite('crystal_tyrant', 2, -1, 2),
+      getBossSprite('vorthak_core', 0, -1, 1),
+      getBossSprite('vorthak_core', 2, -1, 2),
     ],
   },
   {
-    label: 'Crystal Tyrant — Phase II Corrupted Core Cycle',
+    label: 'Vorthak, Core Sovereign — Phase II Corrupted Core Cycle',
     fps: 7,
-    frames: () => Array.from({ length: 4 }, (_, i) => getBossSprite('crystal_tyrant', i, -1, 2)),
+    frames: () => Array.from({ length: 4 }, (_, i) => getBossSprite('vorthak_core', i, -1, 2)),
+  },
+  {
+    label: 'Hell Overlords — Seraphiel, Malgrath Abyssblade & Drakthar Hydra',
+    fps: 5,
+    frames: () => [
+      getBossSprite('seraphiel_fallen', 0, -1, 1),
+      getBossSprite('seraphiel_fallen', 2, -1, 2),
+      getBossSprite('malgrath_abyssblade', 0, -1, 1),
+      getBossSprite('malgrath_abyssblade', 2, -1, 2),
+      getBossSprite('drakthar_hydra', 0, -1, 1),
+      getBossSprite('drakthar_hydra', 2, -1, 2),
+    ],
   },
   {
     label: 'Aether Collectibles (Shard, Health Orb, Power Orb, Secret Relic)',
@@ -405,7 +399,7 @@ export function SpriteSheetModal({ onClose }: { onClose: () => void }) {
           {(
             [
               ['hero', 'Hero (10 Animations)'],
-              ['demons', 'Demons (11 Archetypes)'],
+              ['demons', 'Demons (20 Archetypes)'],
               ['magic', 'Magic & Blade FX (6 Sets)'],
               ['world', 'Bosses & Environments'],
             ] as Array<[SheetTab, string]>

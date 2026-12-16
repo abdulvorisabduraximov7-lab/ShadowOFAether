@@ -34,110 +34,146 @@ function getEnemyTheme(kind: Enemy['kind']): {
     | 'gunner'
     | 'spitter'
     | 'imp'
-    | 'vaulter';
+    | 'vaulter'
+    | 'archer'
+    | 'censer'
+    | 'whip_knight'
+    | 'tendril'
+    | 'dual_blade'
+    | 'warlock'
+    | 'asset_clean';
 } {
   switch (kind) {
-    case 'flying_imp':
+    case 'imp_archer':
+      return { primary: '#e879f9', accent: '#fde047', archetype: 'archer' };
+    case 'soul_censer_wraith':
+      return { primary: '#67e8f9', accent: '#bae6fd', archetype: 'censer' };
+    case 'venom_reptile_brute':
+      return { primary: '#4ade80', accent: '#bef264', archetype: 'heavy_blade' };
+    case 'steel_juggernaut':
+      return { primary: '#60a5fa', accent: '#f43f5e', archetype: 'shield_knight' };
+    case 'shadow_blade_fiend':
+      return { primary: '#c084fc', accent: '#f0abfc', archetype: 'dual_blade' };
+    case 'crystal_behemoth':
+      return { primary: '#f472b6', accent: '#67e8f9', archetype: 'heavy_blade' };
+    case 'bone_reaver':
+      return { primary: '#f59e0b', accent: '#fef3c7', archetype: 'stalker' };
+    case 'abyssal_tendril_horror':
+      return { primary: '#22d3ee', accent: '#a5f3fc', archetype: 'tendril' };
+    case 'crimson_wing_imp':
+      return { primary: '#e11d48', accent: '#fde047', archetype: 'flyer_wing' };
+    case 'hellfire_hound':
+      return { primary: '#f97316', accent: '#fde047', archetype: 'stalker' };
+    case 'rune_scythe_reaper':
+      return { primary: '#a855f7', accent: '#f0abfc', archetype: 'caster' };
+    case 'flame_whip_knight':
+      return { primary: '#fb923c', accent: '#fde047', archetype: 'whip_knight' };
+    case 'dread_horn_knight':
+      return { primary: '#f43f5e', accent: '#fbbf24', archetype: 'shield_knight' };
+    case 'obsidian_gargoyle':
+      return { primary: '#e11d48', accent: '#fb923c', archetype: 'flyer_wing' };
+    case 'magma_flame_brute':
+      return { primary: '#f97316', accent: '#fde047', archetype: 'heavy_blade' };
+    case 'twin_flame_warlock':
+      return { primary: '#c084fc', accent: '#f0abfc', archetype: 'warlock' };
+
+    // Newly integrated 15 high-detail articulated asset demons (full limbs/VFX rendered in enemies25d.ts)
+    case 'frost_wraith':
+      return { primary: '#38bdf8', accent: '#e0f2fe', archetype: 'asset_clean' };
+    case 'thunder_fiend':
+      return { primary: '#22d3ee', accent: '#fef08a', archetype: 'asset_clean' };
+    case 'sand_reaver':
+      return { primary: '#f59e0b', accent: '#fde047', archetype: 'asset_clean' };
+    case 'swamp_horror':
+      return { primary: '#65a30d', accent: '#a3e635', archetype: 'asset_clean' };
+    case 'soul_leech':
+      return { primary: '#a855f7', accent: '#f0abfc', archetype: 'asset_clean' };
+    case 'crimson_butcher':
+      return { primary: '#ef4444', accent: '#fde047', archetype: 'asset_clean' };
+    case 'spider_queen':
+      return { primary: '#c026d3', accent: '#f0abfc', archetype: 'asset_clean' };
+    case 'plague_doctor':
+      return { primary: '#22c55e', accent: '#bef264', archetype: 'asset_clean' };
+    case 'lava_stalker':
+      return { primary: '#f97316', accent: '#fde047', archetype: 'asset_clean' };
+    case 'phantom_rider':
+      return { primary: '#22d3ee', accent: '#bae6fd', archetype: 'asset_clean' };
+    case 'rune_breaker':
+      return { primary: '#06b6d4', accent: '#a5f3fc', archetype: 'asset_clean' };
+    case 'blood_raven':
+      return { primary: '#e11d48', accent: '#fb7185', archetype: 'asset_clean' };
+    case 'frostfang_beast':
+      return { primary: '#38bdf8', accent: '#e0f2fe', archetype: 'asset_clean' };
+    case 'chaos_mimic':
+      return { primary: '#d946ef', accent: '#f472b6', archetype: 'asset_clean' };
+    case 'obsidian_golem':
+      return { primary: '#ef4444', accent: '#fde047', archetype: 'asset_clean' };
+    case 'star_devourer':
+      return { primary: '#0ea5e9', accent: '#a5f3fc', archetype: 'asset_clean' };
+
     case 'canopy_bat':
     case 'razor_moth':
-    case 'void_valkyrie':
-    case 'prism_seraph':
     case 'harpy_crossbow':
     case 'sea_wraith':
     case 'scarab_swarm':
       return {
         primary:
-          kind === 'void_valkyrie' || kind === 'harpy_crossbow'
+          kind === 'harpy_crossbow'
             ? '#fb7185'
-            : kind === 'prism_seraph'
-            ? '#fde047'
             : kind === 'sea_wraith' || kind === 'razor_moth'
             ? '#38bdf8'
             : kind === 'scarab_swarm'
             ? '#fbbf24'
             : '#c084fc',
-        accent: kind === 'prism_seraph' ? '#67e8f9' : '#ffffff',
+        accent: '#ffffff',
         archetype: 'flyer_wing',
       };
 
-    case 'lantern_wisp':
     case 'portal_fragment':
     case 'sun_pyromancer':
     case 'starlight_wraith':
     case 'spore_eye':
     case 'bell_cursed':
-    case 'necromancer_acolyte':
-    case 'ash_priest':
-    case 'plague_alchemist':
       return {
         primary:
-          kind === 'sun_pyromancer' || kind === 'ash_priest'
+          kind === 'sun_pyromancer'
             ? '#fbbf24'
-            : kind === 'necromancer_acolyte' || kind === 'plague_alchemist' || kind === 'spore_eye'
+            : kind === 'spore_eye'
             ? '#a3e635'
-            : kind === 'lantern_wisp'
-            ? '#34d399'
             : '#c084fc',
         accent: '#fef08a',
         archetype: 'caster',
       };
 
-    case 'armored_demon':
-    case 'bulwark_demon':
-    case 'core_juggernaut':
     case 'astral_templar':
     case 'forest_warden':
-    case 'bio_juggernaut':
-    case 'royal_guard':
-    case 'shield_bearer':
     case 'iron_anchorite':
-    case 'obsidian_guardian':
       return {
         primary:
-          kind === 'astral_templar' || kind === 'royal_guard' || kind === 'obsidian_guardian'
+          kind === 'astral_templar'
             ? '#fde047'
-            : kind === 'core_juggernaut' || kind === 'iron_anchorite'
+            : kind === 'iron_anchorite'
             ? '#fb923c'
-            : kind === 'forest_warden' || kind === 'bio_juggernaut' || kind === 'shield_bearer'
+            : kind === 'forest_warden'
             ? '#34d399'
             : '#fb7185',
         accent: '#67e8f9',
         archetype: 'shield_knight',
       };
 
-    case 'briar_brute':
-    case 'mushroom_brute':
-    case 'storm_slammer':
-    case 'crimson_executioner':
-    case 'sun_spearman':
     case 'automaton':
     case 'failed_homunculus':
       return {
-        primary:
-          kind === 'crimson_executioner'
-            ? '#f43f5e'
-            : kind === 'storm_slammer'
-            ? '#38bdf8'
-            : kind === 'sun_spearman' || kind === 'automaton'
-            ? '#fbbf24'
-            : '#4ade80',
+        primary: kind === 'automaton' ? '#fbbf24' : '#4ade80',
         accent: '#fef08a',
         archetype: 'heavy_blade',
       };
 
-    case 'phase_stalker':
     case 'dark_tracker':
     case 'dual_slasher':
-    case 'crystal_hound':
-    case 'scorpion_stalker':
     case 'aether_drainer':
       return {
-        primary:
-          kind === 'crystal_hound' || kind === 'aether_drainer'
-            ? '#38bdf8'
-            : kind === 'scorpion_stalker'
-            ? '#a3e635'
-            : '#c084fc',
+        primary: kind === 'aether_drainer' ? '#38bdf8' : '#c084fc',
         accent: '#fb7185',
         archetype: 'stalker',
       };
@@ -160,14 +196,8 @@ function getEnemyTheme(kind: Enemy['kind']): {
 
     case 'rift_spitter':
     case 'thorn_weaver':
-    case 'tentacle_horror':
       return {
-        primary:
-          kind === 'thorn_weaver'
-            ? '#34d399'
-            : kind === 'tentacle_horror'
-            ? '#22d3ee'
-            : '#c084fc',
+        primary: kind === 'thorn_weaver' ? '#34d399' : '#c084fc',
         accent: '#ffffff',
         archetype: 'spitter',
       };
@@ -180,34 +210,6 @@ function getEnemyTheme(kind: Enemy['kind']): {
         archetype: 'vaulter',
       };
 
-    case 'hell_imp':
-    case 'blood_gargoyle':
-      return {
-        primary: '#f43f5e',
-        accent: '#fb923c',
-        archetype: 'flyer_wing',
-      };
-    case 'cinder_wraith':
-    case 'inferno_warlock':
-      return {
-        primary: kind === 'inferno_warlock' ? '#c084fc' : '#fb923c',
-        accent: '#fde047',
-        archetype: 'caster',
-      };
-    case 'abyssal_knight':
-    case 'obsidian_colossus':
-      return {
-        primary: '#f43f5e',
-        accent: '#fbbf24',
-        archetype: 'shield_knight',
-      };
-    case 'magma_hound':
-    case 'chain_fiend':
-      return {
-        primary: '#f97316',
-        accent: '#fef08a',
-        archetype: 'stalker',
-      };
     default:
       return {
         primary: '#fb7185',
@@ -237,14 +239,14 @@ export function renderEnemyOverlayHD(
   const atkProg = isAttack ? Math.max(0, Math.min(1, 1 - e.attackTimer / 0.48)) : 0;
   const isHellDemonKind =
     isHellPhase ||
-    e.kind === 'hell_imp' ||
-    e.kind === 'blood_gargoyle' ||
-    e.kind === 'cinder_wraith' ||
-    e.kind === 'inferno_warlock' ||
-    e.kind === 'abyssal_knight' ||
-    e.kind === 'obsidian_colossus' ||
-    e.kind === 'magma_hound' ||
-    e.kind === 'chain_fiend';
+    e.kind === 'crimson_wing_imp' ||
+    e.kind === 'hellfire_hound' ||
+    e.kind === 'rune_scythe_reaper' ||
+    e.kind === 'flame_whip_knight' ||
+    e.kind === 'dread_horn_knight' ||
+    e.kind === 'obsidian_gargoyle' ||
+    e.kind === 'magma_flame_brute' ||
+    e.kind === 'twin_flame_warlock';
 
   ctx.save();
 
@@ -306,6 +308,11 @@ export function renderEnemyOverlayHD(
     ctx.restore();
   }
 
+  if (archetype === 'asset_clean') {
+    ctx.restore();
+    return;
+  }
+
   // 3. Bespoke 2.5D Class & Phase 2 Hell Demon Accents
   ctx.translate(cx, cy + bob);
   ctx.scale(e.facing, 1);
@@ -329,54 +336,70 @@ export function renderEnemyOverlayHD(
     ctx.restore();
   }
 
-  if (e.kind === 'obsidian_colossus' || e.kind === 'abyssal_knight') {
+  if (e.kind === 'dread_horn_knight' || e.kind === 'steel_juggernaut') {
     ctx.save();
     ctx.strokeStyle = primary;
     ctx.globalAlpha = 0.58 + Math.sin(worldTime * 5 + e.id) * 0.18;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(-12, 7.5);
-    ctx.lineTo(0, 2.2);
-    ctx.lineTo(12, 7.5);
-    ctx.lineTo(0, 12);
+    ctx.moveTo(-13, 8.5);
+    ctx.lineTo(0, 2.5);
+    ctx.lineTo(13, 8.5);
+    ctx.lineTo(0, 13.5);
     ctx.closePath();
     ctx.stroke();
 
     ctx.fillStyle = accent;
     ctx.globalAlpha = 0.78;
-    for (const sx of [-6.5, 6.5]) {
+    for (const sx of [-7.5, 7.5]) {
       ctx.beginPath();
-      ctx.moveTo(sx - 2.2, -6);
-      ctx.lineTo(sx, -12.5 - Math.sin(worldTime * 8 + sx) * 1.6);
-      ctx.lineTo(sx + 2.2, -6);
+      ctx.moveTo(sx - 2.2, -7);
+      ctx.lineTo(sx, -13.5 - Math.sin(worldTime * 8 + sx) * 1.6);
+      ctx.lineTo(sx + 2.2, -7);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
-  } else if (e.kind === 'chain_fiend' || e.kind === 'magma_hound') {
+  } else if (e.kind === 'hellfire_hound' || e.kind === 'magma_flame_brute') {
     ctx.save();
     for (let k = 0; k < 3; k++) {
       const a = worldTime * 6.0 + (k * Math.PI * 2) / 3 + e.id;
-      const ex = Math.cos(a) * 11;
-      const ey = Math.sin(a) * 4.4 + 1;
+      const ex = Math.cos(a) * 12;
+      const ey = Math.sin(a) * 4.8 + 1;
       ctx.fillStyle = k === 0 ? '#f97316' : k === 1 ? '#fde047' : '#e11d48';
       ctx.beginPath();
-      ctx.moveTo(ex, ey - 2.3);
-      ctx.lineTo(ex + 1.8, ey);
-      ctx.lineTo(ex, ey + 2.3);
-      ctx.lineTo(ex - 1.8, ey);
+      ctx.moveTo(ex, ey - 2.5);
+      ctx.lineTo(ex + 1.9, ey);
+      ctx.lineTo(ex, ey + 2.5);
+      ctx.lineTo(ex - 1.9, ey);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
-  } else if (e.kind === 'cinder_wraith' || e.kind === 'inferno_warlock') {
+  } else if (e.kind === 'rune_scythe_reaper') {
     ctx.save();
-    ctx.translate(-1, -1);
-    ctx.rotate(worldTime * 2.4 + e.id);
+    ctx.translate(4, -3);
+    ctx.rotate(worldTime * 2.8 + e.id);
     ctx.strokeStyle = primary;
-    ctx.globalAlpha = 0.66;
-    ctx.lineWidth = 1.35;
-    ctx.strokeRect(-7.5, -7.5, 15, 15);
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-8, -8, 16, 16);
+    ctx.restore();
+  } else if (e.kind === 'crystal_behemoth') {
+    ctx.save();
+    for (let c = 0; c < 3; c++) {
+      const ca = worldTime * 3.4 + (c * Math.PI * 2) / 3;
+      const cxp = Math.cos(ca) * 14;
+      const cyp = -4 + Math.sin(ca) * 6;
+      ctx.fillStyle = c === 0 ? '#67e8f9' : '#f472b6';
+      ctx.beginPath();
+      ctx.moveTo(cxp, cyp - 3.2);
+      ctx.lineTo(cxp + 2.2, cyp);
+      ctx.lineTo(cxp, cyp + 3.2);
+      ctx.lineTo(cxp - 2.2, cyp);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -583,6 +606,99 @@ export function renderEnemyOverlayHD(
       ctx.stroke();
     }
     ctx.restore();
+  } else if (archetype === 'archer') {
+    ctx.save();
+    ctx.globalCompositeOperation = isHellDemonKind ? 'source-over' : 'lighter';
+    const pull = isTelegraph ? 4.2 : isAttack ? 0.8 : 2.0;
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(8, -8);
+    ctx.lineTo(12, -2);
+    ctx.lineTo(8, 4);
+    ctx.stroke();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(10 - pull, -2);
+    ctx.lineTo(14.5, -2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (archetype === 'censer') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const swing = Math.sin(worldTime * 5 + e.id) * 3.5;
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(9, -6);
+    ctx.lineTo(12 + swing, 1);
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(12 + swing, -2);
+    ctx.lineTo(14.5 + swing, 1);
+    ctx.lineTo(12 + swing, 4);
+    ctx.lineTo(9.5 + swing, 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else if (archetype === 'whip_knight') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    const wave = Math.sin(worldTime * 11 + e.id) * 4.5;
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(-6, -2);
+    ctx.quadraticCurveTo(-16, 4 + wave, -24, -1 - wave);
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.fillRect(-25, -2.5 - wave, 3.2, 3.2);
+    ctx.restore();
+  } else if (archetype === 'tendril') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 1.5;
+    for (let t = 0; t < 3; t++) {
+      const tw = Math.sin(worldTime * 6.5 + t * 1.4 + e.id) * 4.2;
+      ctx.beginPath();
+      ctx.moveTo(-3, -6 + t * 4);
+      ctx.quadraticCurveTo(-13, -12 + t * 4 + tw, -20, -8 + t * 4 - tw);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (archetype === 'dual_blade') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const sw = isAttack ? -0.9 + atkProg * 2.1 : -0.35 + Math.sin(worldTime * 5 + e.id) * 0.14;
+    ctx.rotate(sw);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(4, -5);
+    ctx.lineTo(17, -1);
+    ctx.moveTo(4, 3);
+    ctx.lineTo(16, 6);
+    ctx.stroke();
+    ctx.restore();
+  } else if (archetype === 'warlock') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    for (const side of [-1, 1]) {
+      const oy = -4 + Math.sin(worldTime * 6 + side + e.id) * 3.2;
+      const ox = side * 13;
+      ctx.fillStyle = side === 1 ? primary : accent;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy - 3.6);
+      ctx.lineTo(ox + 2.4, oy);
+      ctx.lineTo(ox, oy + 3.6);
+      ctx.lineTo(ox - 2.4, oy);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   } else if (archetype === 'imp') {
     // Jagged dorsal spine crests + pulsing ember chest diamond
     ctx.save();
@@ -625,10 +741,10 @@ function getBossPalette(kind: Boss['kind'], phase: 1 | 2): { c1: string; c2: str
     case 'portal_keeper':
     case 'abyssal_weaver':
       return { c1: '#c084fc', c2: '#6d28d9', acc: '#67e8f9' };
-    case 'crystal_tyrant':
+    case 'vorthak_core':
       return phase === 2
-        ? { c1: '#f43f5e', c2: '#38bdf8', acc: '#ffffff' }
-        : { c1: '#67e8f9', c2: '#0284c7', acc: '#e0f2fe' };
+        ? { c1: '#22d3ee', c2: '#e879f9', acc: '#ffffff' }
+        : { c1: '#c084fc', c2: '#22d3ee', acc: '#f0abfc' };
     case 'yggdrasil':
       return { c1: '#34d399', c2: '#a855f7', acc: '#fde047' };
     case 'chimera':
@@ -655,12 +771,12 @@ function getBossPalette(kind: Boss['kind'], phase: 1 | 2): { c1: string; c2: str
       return { c1: '#94a3b8', c2: '#be123c', acc: '#fb923c' };
     case 'hellforge_titan':
       return { c1: '#fde047', c2: '#d97706', acc: '#ea580c' };
-    case 'nightmare_ducal':
-      return { c1: '#e879f9', c2: '#9d174d', acc: '#c084fc' };
-    case 'obsidian_monarch':
-      return { c1: '#2dd4bf', c2: '#e11d48', acc: '#fb923c' };
-    case 'inferno_overlord':
-      return { c1: '#f97316', c2: '#b91c1c', acc: '#fde047' };
+    case 'seraphiel_fallen':
+      return { c1: '#e879f9', c2: '#fbbf24', acc: '#c084fc' };
+    case 'malgrath_abyssblade':
+      return { c1: '#c084fc', c2: '#f43f5e', acc: '#e879f9' };
+    case 'drakthar_hydra':
+      return { c1: '#f97316', c2: '#dc2626', acc: '#fde047' };
     case 'hell_emperor':
       return { c1: '#fde047', c2: '#f43f5e', acc: '#fb923c' };
     case 'malakor':
@@ -689,9 +805,9 @@ export function renderBossOverlayHD(
     b.kind === 'magma_colossus' ||
     b.kind === 'chain_sovereign' ||
     b.kind === 'hellforge_titan' ||
-    b.kind === 'nightmare_ducal' ||
-    b.kind === 'obsidian_monarch' ||
-    b.kind === 'inferno_overlord' ||
+    b.kind === 'seraphiel_fallen' ||
+    b.kind === 'malgrath_abyssblade' ||
+    b.kind === 'drakthar_hydra' ||
     b.kind === 'hell_emperor';
   const { c1, c2, acc: rawAcc } = getBossPalette(b.kind, b.phase);
   const acc = isHellBoss && rawAcc === '#ffffff' ? '#fb923c' : rawAcc;
@@ -1028,19 +1144,25 @@ export function renderBossOverlayHD(
       ctx.fillRect(tx - 1, ty - 2, 2, 4);
     }
     ctx.restore();
-  } else if (b.kind === 'crystal_tyrant') {
-    // Asymmetric orbiting glacier diamond monoliths & prism refraction shards
+  } else if (b.kind === 'vorthak_core') {
+    // Cyan chest reactor lock-on ring + orbiting magenta core nodes
     ctx.save();
-    for (let p = 0; p < 5; p++) {
-      const a = worldTime * 2.5 + (p * Math.PI * 2) / 5;
-      const px = Math.cos(a) * 29;
-      const py = -5 + Math.sin(a) * 16;
-      ctx.fillStyle = p % 2 === 0 ? '#38bdf8' : '#e0f2fe';
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, -10, 14 + Math.sin(worldTime * 6) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let p = 0; p < 4; p++) {
+      const a = worldTime * 2.7 + (p * Math.PI) / 2;
+      const px = Math.cos(a) * 32;
+      const py = -4 + Math.sin(a) * 16;
+      ctx.fillStyle = p % 2 === 0 ? '#e879f9' : '#22d3ee';
       ctx.beginPath();
-      ctx.moveTo(px, py - 6.8);
-      ctx.lineTo(px + 3.4, py);
-      ctx.lineTo(px, py + 6.8);
-      ctx.lineTo(px - 3.4, py);
+      ctx.moveTo(px, py - 5.5);
+      ctx.lineTo(px + 3.6, py);
+      ctx.lineTo(px, py + 5.5);
+      ctx.lineTo(px - 3.6, py);
       ctx.closePath();
       ctx.fill();
     }
@@ -1231,20 +1353,22 @@ export function renderBossOverlayHD(
       ctx.restore();
     }
     ctx.restore();
-  } else if (b.kind === 'nightmare_ducal') {
-    // Writhing shadowed eyeball tentacles & crimson madness diamonds
+  } else if (b.kind === 'seraphiel_fallen') {
+    // Orbiting obsidian-violet flame diamonds & arcane sparks complementing articulated 6-wing rig
     ctx.save();
-    for (let t = 0; t < 4; t++) {
-      const a = worldTime * 1.9 + (t * Math.PI) / 2;
-      const wave = Math.sin(worldTime * 6 + t) * 5.5;
-      ctx.strokeStyle = '#a855f7';
-      ctx.lineWidth = 1.9;
+    for (let s = 0; s < 4; s++) {
+      const a = worldTime * 3.1 + (s * Math.PI) / 2;
+      const sx = Math.cos(a) * 32;
+      const sy = -10 + Math.sin(a) * 14;
+      const fl = Math.sin(worldTime * 14 + s) * 2.0;
+      ctx.fillStyle = s % 2 === 0 ? '#e879f9' : '#c084fc';
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * 10, Math.sin(a) * 8);
-      ctx.lineTo(Math.cos(a) * 30 + wave, Math.sin(a) * 20);
-      ctx.stroke();
-      ctx.fillStyle = '#f43f5e';
-      ctx.fillRect(Math.cos(a) * 30 + wave - 2, Math.sin(a) * 20 - 2, 4, 4);
+      ctx.moveTo(sx, sy - 5.5 + fl);
+      ctx.lineTo(sx + 3.4, sy);
+      ctx.lineTo(sx, sy + 5.5);
+      ctx.lineTo(sx - 3.4, sy);
+      ctx.closePath();
+      ctx.fill();
     }
     ctx.restore();
   } else if (b.kind === 'magma_colossus') {
@@ -1260,18 +1384,18 @@ export function renderBossOverlayHD(
       ctx.fillRect(bx - 1.6, by - 1.6, 3.2, 3.2);
     }
     ctx.restore();
-  } else if (b.kind === 'inferno_overlord') {
-    // Sweeping roaring crown-flame tongues + dorsal magma blades behind Infernal Overlord
+  } else if (b.kind === 'drakthar_hydra') {
+    // Rising 3-head inferno embers & molten sparks complementing articulated bat-wing hydra rig
     ctx.save();
     for (let f = 0; f < 6; f++) {
       const ang = -Math.PI * 0.88 + (f / 5) * Math.PI * 0.76;
-      const dist = 27 + Math.sin(worldTime * 8.5 + f * 1.3) * 3.8;
+      const dist = 35 + Math.sin(worldTime * 8.5 + f * 1.3) * 4.5;
       const fx = Math.cos(ang) * dist;
-      const fy = -5 + Math.sin(ang) * dist;
-      ctx.fillStyle = f % 2 === 0 ? 'rgba(249, 115, 22, 0.82)' : 'rgba(253, 224, 71, 0.74)';
+      const fy = -10 + Math.sin(ang) * dist;
+      ctx.fillStyle = f % 2 === 0 ? 'rgba(249, 115, 22, 0.84)' : 'rgba(253, 224, 71, 0.76)';
       ctx.beginPath();
       ctx.moveTo(fx - 3.6, fy + 3.8);
-      ctx.lineTo(fx, fy - 7.5);
+      ctx.lineTo(fx, fy - 7.8);
       ctx.lineTo(fx + 3.6, fy + 3.8);
       ctx.closePath();
       ctx.fill();
@@ -1294,18 +1418,19 @@ export function renderBossOverlayHD(
       ctx.stroke();
     }
     ctx.restore();
-  } else if (b.kind === 'obsidian_monarch') {
+  } else if (b.kind === 'malgrath_abyssblade') {
+    // Orbiting amethyst greatsword shards & abyssal crescent flare
     ctx.save();
     for (let s = 0; s < 5; s++) {
-      const a = worldTime * 2.5 + (s * Math.PI * 2) / 5;
-      const sx = Math.cos(a) * 29;
-      const sy = -4 + Math.sin(a) * 14.5;
-      ctx.fillStyle = s % 2 === 0 ? '#2dd4bf' : '#f43f5e';
+      const a = worldTime * 2.6 + (s * Math.PI * 2) / 5;
+      const sx = Math.cos(a) * 32;
+      const sy = -4 + Math.sin(a) * 15;
+      ctx.fillStyle = s % 2 === 0 ? '#a855f7' : '#f43f5e';
       ctx.beginPath();
-      ctx.moveTo(sx, sy - 7.2);
-      ctx.lineTo(sx + 3.6, sy);
-      ctx.lineTo(sx, sy + 7.2);
-      ctx.lineTo(sx - 3.6, sy);
+      ctx.moveTo(sx, sy - 7.5);
+      ctx.lineTo(sx + 3.8, sy);
+      ctx.lineTo(sx, sy + 7.5);
+      ctx.lineTo(sx - 3.8, sy);
       ctx.closePath();
       ctx.fill();
     }
@@ -1424,6 +1549,30 @@ export function renderCombatBeamsHD(
 
   ctx.save();
 
+  const drawBeamGlint = (gx: number, gy: number, sz: number, col1: string, col2: string) => {
+    ctx.fillStyle = col1;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - sz);
+    ctx.lineTo(gx + sz * 0.24, gy - sz * 0.24);
+    ctx.lineTo(gx + sz, gy);
+    ctx.lineTo(gx + sz * 0.24, gy + sz * 0.24);
+    ctx.lineTo(gx, gy + sz);
+    ctx.lineTo(gx - sz * 0.24, gy + sz * 0.24);
+    ctx.lineTo(gx - sz, gy);
+    ctx.lineTo(gx - sz * 0.24, gy - sz * 0.24);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = col2;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - sz * 0.45);
+    ctx.lineTo(gx + sz * 0.45, gy);
+    ctx.lineTo(gx, gy + sz * 0.45);
+    ctx.lineTo(gx - sz * 0.45, gy);
+    ctx.closePath();
+    ctx.fill();
+  };
+
   for (const bm of beams) {
     const isDarkBeam = Boolean(bm.coreColor);
     const coreStroke = bm.coreColor ?? '#ffffff';
@@ -1434,10 +1583,20 @@ export function renderCombatBeamsHD(
     if (bm.kind === 'lightning') {
       const dx = bm.x2 - bm.x1;
       const dy = bm.y2 - bm.y1;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const nx = -dy / dist;
+      const ny = dx / dist;
       const segs = 7;
-      // 2.5D Offset Halo
-      ctx.strokeStyle = bm.color;
-      ctx.lineWidth = bm.width * 1.45;
+      let forkX = bm.x1 + dx * 0.45;
+      let forkY = bm.y1 + dy * 0.45;
+
+      // Multi-stop Chromatic 2.5D Lightning Gradient
+      const lGrad = ctx.createLinearGradient(bm.x1, bm.y1, bm.x2, bm.y2);
+      lGrad.addColorStop(0, bm.color);
+      lGrad.addColorStop(0.5, bm.accent);
+      lGrad.addColorStop(1, isDarkBeam ? '#fde047' : '#e879f9');
+      ctx.strokeStyle = lGrad;
+      ctx.lineWidth = bm.width * 1.65;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -1445,45 +1604,83 @@ export function renderCombatBeamsHD(
       for (let i = 1; i < segs; i++) {
         const f = i / segs;
         const jit = Math.sin(bm.id * 13 + i * 7 + worldTime * 42) * 6.5;
-        const nx = -dy / Math.max(1, Math.hypot(dx, dy));
-        const ny = dx / Math.max(1, Math.hypot(dx, dy));
-        ctx.lineTo(bm.x1 + dx * f + nx * jit, bm.y1 + dy * f + ny * jit);
+        const px = bm.x1 + dx * f + nx * jit;
+        const py = bm.y1 + dy * f + ny * jit;
+        if (i === 3) {
+          forkX = px;
+          forkY = py;
+        }
+        ctx.lineTo(px, py);
       }
       ctx.lineTo(bm.x2, bm.y2);
       ctx.stroke();
 
       ctx.strokeStyle = coreStroke;
-      ctx.lineWidth = bm.width * 0.48;
+      ctx.lineWidth = bm.width * 0.52;
       ctx.stroke();
 
-      // Impact 2.5D ground ripple (diamond rift on dark beams, ellipse on light beams)
+      // Secondary forked arc branch mid-bolt
       ctx.strokeStyle = bm.accent;
-      ctx.lineWidth = 1.4;
-      const impR = 8.5 * (1.25 - t * 0.4);
+      ctx.lineWidth = Math.max(1.0, bm.width * 0.46);
+      const branchSide = bm.id % 2 === 0 ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(forkX, forkY);
+      ctx.lineTo(
+        forkX + dx * 0.16 + nx * branchSide * 11,
+        forkY + dy * 0.16 + ny * branchSide * 11
+      );
+      ctx.lineTo(
+        forkX + dx * 0.3 + nx * branchSide * 18,
+        forkY + dy * 0.3 + ny * branchSide * 18
+      );
+      ctx.stroke();
+
+      // Star-glint at bolt strike point + 2.5D ground ripple
+      drawBeamGlint(bm.x2, bm.y2, Math.max(4.5, bm.width * 1.4) * t, bm.accent, coreStroke);
+      ctx.strokeStyle = bm.color;
+      ctx.lineWidth = 1.6;
+      const impR = 9.5 * (1.25 - t * 0.4);
       if (isDarkBeam) {
         ctx.beginPath();
-        ctx.moveTo(bm.x2, bm.y2 + 4 - 3.2);
+        ctx.moveTo(bm.x2, bm.y2 + 4 - 3.6);
         ctx.lineTo(bm.x2 + impR, bm.y2 + 4);
-        ctx.lineTo(bm.x2, bm.y2 + 4 + 3.2);
+        ctx.lineTo(bm.x2, bm.y2 + 4 + 3.6);
         ctx.lineTo(bm.x2 - impR, bm.y2 + 4);
         ctx.closePath();
         ctx.stroke();
       } else {
         ctx.beginPath();
-        ctx.ellipse(bm.x2, bm.y2 + 4, impR, 3, 0, 0, Math.PI * 2);
+        ctx.ellipse(bm.x2, bm.y2 + 4, impR, 3.2, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
     } else if (bm.kind === 'sky_beam') {
-      const w = bm.width * (0.55 + 0.55 * t);
-      const grad = ctx.createLinearGradient(bm.x1 - w, bm.y1, bm.x1 + w, bm.y1);
+      const w = bm.width * (0.58 + 0.56 * t);
+      const grad = ctx.createLinearGradient(bm.x1 - w * 1.2, bm.y1, bm.x1 + w * 1.2, bm.y1);
       grad.addColorStop(0, 'rgba(0,0,0,0)');
-      grad.addColorStop(0.5, bm.color);
+      grad.addColorStop(0.25, bm.color);
+      grad.addColorStop(0.5, bm.accent);
+      grad.addColorStop(0.75, isDarkBeam ? '#c084fc' : '#67e8f9');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(bm.x1 - w, bm.y1, w * 2, bm.y2 - bm.y1);
+      ctx.fillRect(bm.x1 - w * 1.2, bm.y1, w * 2.4, bm.y2 - bm.y1);
 
       ctx.fillStyle = coreStroke;
       ctx.fillRect(bm.x1 - w * 0.28, bm.y1, w * 0.56, bm.y2 - bm.y1);
+
+      // Pulsing vertical curl ribbon inside sky_beam
+      ctx.strokeStyle = bm.accent;
+      ctx.lineWidth = Math.max(1.2, w * 0.18);
+      ctx.beginPath();
+      const segs = 8;
+      for (let s = 0; s <= segs; s++) {
+        const sy = bm.y1 + ((bm.y2 - bm.y1) * s) / segs;
+        const sx = bm.x1 + Math.sin(worldTime * 22 + s * 1.15 + bm.id) * w * 0.45;
+        if (s === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+
+      drawBeamGlint(bm.x1, bm.y2 - 2, Math.max(6, w * 0.9) * t, bm.accent, coreStroke);
 
       // Double 2.5D Ground Impact Perspective Crests (jagged diamond seals for dark beams)
       if (isDarkBeam) {
@@ -1491,9 +1688,9 @@ export function renderCombatBeamsHD(
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(bm.x1, bm.y2 - 5.6);
-        ctx.lineTo(bm.x1 + w * 1.7, bm.y2);
+        ctx.lineTo(bm.x1 + w * 1.75, bm.y2);
         ctx.lineTo(bm.x1, bm.y2 + 5.6);
-        ctx.lineTo(bm.x1 - w * 1.7, bm.y2);
+        ctx.lineTo(bm.x1 - w * 1.75, bm.y2);
         ctx.closePath();
         ctx.stroke();
 
@@ -1508,19 +1705,23 @@ export function renderCombatBeamsHD(
         ctx.stroke();
       } else {
         ctx.strokeStyle = bm.accent;
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.ellipse(bm.x1, bm.y2, w * 1.65, 5.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(bm.x1, bm.y2, w * 1.7, 5.4, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.strokeStyle = coreStroke;
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
-        ctx.ellipse(bm.x1, bm.y2, w * 0.9, 2.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(bm.x1, bm.y2, w * 0.95, 2.9, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
     } else if (bm.kind === 'drain_tether') {
-      ctx.strokeStyle = bm.color;
-      ctx.lineWidth = bm.width * 1.2;
+      const tGrad = ctx.createLinearGradient(bm.x1, bm.y1, bm.x2, bm.y2);
+      tGrad.addColorStop(0, bm.color);
+      tGrad.addColorStop(0.5, bm.accent);
+      tGrad.addColorStop(1, isDarkBeam ? '#f43f5e' : '#67e8f9');
+      ctx.strokeStyle = tGrad;
+      ctx.lineWidth = bm.width * 1.35;
       ctx.beginPath();
       ctx.moveTo(bm.x1, bm.y1);
       const midX = (bm.x1 + bm.x2) / 2;
@@ -1530,26 +1731,53 @@ export function renderCombatBeamsHD(
       ctx.strokeStyle = coreStroke;
       ctx.lineWidth = bm.width * 0.45;
       ctx.stroke();
+
+      // Animated siphon energy beads flowing along Bezier tether
+      for (let bIdx = 0; bIdx < 5; bIdx++) {
+        const u = (worldTime * 3.4 + bIdx * 0.2 + bm.id * 0.13) % 1;
+        const inv = 1 - u;
+        const bx = inv * inv * bm.x1 + 2 * inv * u * midX + u * u * bm.x2;
+        const by = inv * inv * bm.y1 + 2 * inv * u * midY + u * u * bm.y2;
+        const br = Math.max(1.5, bm.width * 0.72);
+        drawBeamGlint(bx, by, br * 1.4, bIdx % 2 === 0 ? bm.accent : bm.color, coreStroke);
+      }
     } else if (bm.kind === 'echo_slash') {
-      const r = bm.width * (1.2 - t * 0.35);
-      ctx.strokeStyle = bm.color;
-      ctx.lineWidth = 3.0;
-      ctx.beginPath();
-      ctx.moveTo(bm.x1 - r, bm.y1 - r * 0.72);
-      ctx.lineTo(bm.x1 + r, bm.y1 + r * 0.72);
-      ctx.moveTo(bm.x1 + r, bm.y1 - r * 0.72);
-      ctx.lineTo(bm.x1 - r, bm.y1 + r * 0.72);
-      ctx.stroke();
-      ctx.strokeStyle = coreStroke;
-      ctx.lineWidth = 1.3;
-      ctx.stroke();
+      const r = bm.width * (1.28 - t * 0.35);
+      for (const slope of [0.72, -0.72]) {
+        ctx.save();
+        ctx.translate(bm.x1, bm.y1);
+        ctx.rotate(Math.atan2(slope, 1));
+        const eGrad = ctx.createLinearGradient(-r * 1.2, 0, r * 1.2, 0);
+        eGrad.addColorStop(0, bm.color);
+        eGrad.addColorStop(0.5, bm.accent);
+        eGrad.addColorStop(1, isDarkBeam ? '#c084fc' : '#e879f9');
+        ctx.fillStyle = eGrad;
+        ctx.beginPath();
+        ctx.moveTo(-r * 1.22, 0);
+        ctx.lineTo(0, -3.0);
+        ctx.lineTo(r * 1.22, 0);
+        ctx.lineTo(0, 3.0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = coreStroke;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.9, 0);
+        ctx.lineTo(0, -1.15);
+        ctx.lineTo(r * 0.9, 0);
+        ctx.lineTo(0, 1.15);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      drawBeamGlint(bm.x1, bm.y1, r * 0.36, bm.accent, coreStroke);
     } else if (bm.kind === 'nova_ring' || bm.kind === 'vortex_pull') {
       const maxR = bm.width;
       const curR = bm.kind === 'vortex_pull' ? maxR * t : maxR * (1 - t * 0.68);
       if (isDarkBeam) {
         // Dark Abyssal Octagonal Shockwave + Counter-rotating Diamond Frame (ZERO circular ellipses!)
         ctx.strokeStyle = bm.color;
-        ctx.lineWidth = 2.6 * t + 0.8;
+        ctx.lineWidth = 2.8 * t + 0.8;
         ctx.beginPath();
         for (let i = 0; i <= 8; i++) {
           const a = worldTime * 3.2 + (i * Math.PI) / 4;
@@ -1563,7 +1791,7 @@ export function renderCombatBeamsHD(
         ctx.stroke();
 
         ctx.strokeStyle = bm.accent;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         for (let i = 0; i <= 4; i++) {
           const a = -worldTime * 4.5 + (i * Math.PI) / 2;
@@ -1574,41 +1802,47 @@ export function renderCombatBeamsHD(
         }
         ctx.closePath();
         ctx.stroke();
+
+        for (let i = 0; i < 4; i++) {
+          const a = worldTime * 3.2 + (i * Math.PI) / 2;
+          drawBeamGlint(bm.x1 + Math.cos(a) * curR, bm.y1 + Math.sin(a) * curR * 0.48, 3.4 * t, bm.accent, '#fde047');
+        }
       } else {
         ctx.strokeStyle = bm.color;
-        ctx.lineWidth = 2.6 * t + 0.7;
+        ctx.lineWidth = 2.8 * t + 0.8;
         ctx.beginPath();
         ctx.ellipse(bm.x1, bm.y1, curR, curR * 0.45, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.strokeStyle = bm.accent;
-        ctx.lineWidth = 1.3;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.arc(bm.x1, bm.y1, curR * 0.72, worldTime * 5, worldTime * 5 + Math.PI * 1.4);
         ctx.stroke();
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(bm.x1, bm.y1, curR * 0.52, curR * 0.24, 0, 0, Math.PI * 2);
+        ctx.stroke();
       }
     } else if (bm.kind === 'meteor') {
-      ctx.strokeStyle = bm.color;
-      ctx.lineWidth = bm.width * 1.3;
+      const mGrad = ctx.createLinearGradient(bm.x1, bm.y1, bm.x2, bm.y2);
+      mGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      mGrad.addColorStop(0.35, isDarkBeam ? '#c084fc' : '#67e8f9');
+      mGrad.addColorStop(0.65, bm.color);
+      mGrad.addColorStop(1, bm.accent);
+      ctx.strokeStyle = mGrad;
+      ctx.lineWidth = bm.width * 1.6;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(bm.x1, bm.y1);
       ctx.lineTo(bm.x2, bm.y2);
       ctx.stroke();
-      ctx.fillStyle = coreStroke;
-      if (isDarkBeam) {
-        const mr = bm.width * 1.05;
-        ctx.beginPath();
-        ctx.moveTo(bm.x2, bm.y2 - mr);
-        ctx.lineTo(bm.x2 + mr * 0.8, bm.y2);
-        ctx.lineTo(bm.x2, bm.y2 + mr);
-        ctx.lineTo(bm.x2 - mr * 0.8, bm.y2);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(bm.x2, bm.y2, bm.width * 0.9, 0, Math.PI * 2);
-        ctx.fill();
-      }
+
+      ctx.strokeStyle = coreStroke;
+      ctx.lineWidth = Math.max(1.1, bm.width * 0.5);
+      ctx.stroke();
+
+      drawBeamGlint(bm.x2, bm.y2, bm.width * 1.45, bm.accent, coreStroke);
     }
   }
 

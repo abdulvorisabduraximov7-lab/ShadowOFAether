@@ -324,6 +324,31 @@ export interface TranslationBundle {
   ultimateTag: string;
   profileMenuLabel: string;
   openProfileRankBtn: string;
+  online: string;
+  onlineHint: string;
+  arenaTitle: string;
+  arenaSubtitle: string;
+  challengeByNickname: string;
+  nicknameSearchPlaceholder: string;
+  sendChallengeBtn: string;
+  callingYouToDuel: string;
+  acceptBtn: string;
+  declineBtn: string;
+  combatSwordLabel: string;
+  wagerSwordLabel: string;
+  arenaWorldLabel: string;
+  arenaMismatchWarning: string;
+  lockAndAcceptBtn: string;
+  waitingRivalBtn: string;
+  unlockStakeBtn: string;
+  cancelDuelBtn: string;
+  forfeitDuelBtn: string;
+  arenaVictoryTitle: string;
+  arenaDefeatTitle: string;
+  claimWagerBtn: string;
+  wagerClaimedTag: string;
+  suddenDeathTag: string;
+  requireGoogleForArena: string;
 }
 
 type Phase2TranslationExtra = Pick<
@@ -502,7 +527,32 @@ type ExtendedUiKeys =
   | 'needMoreDiamondsRace'
   | 'ultimateTag'
   | 'profileMenuLabel'
-  | 'openProfileRankBtn';
+  | 'openProfileRankBtn'
+  | 'online'
+  | 'onlineHint'
+  | 'arenaTitle'
+  | 'arenaSubtitle'
+  | 'challengeByNickname'
+  | 'nicknameSearchPlaceholder'
+  | 'sendChallengeBtn'
+  | 'callingYouToDuel'
+  | 'acceptBtn'
+  | 'declineBtn'
+  | 'combatSwordLabel'
+  | 'wagerSwordLabel'
+  | 'arenaWorldLabel'
+  | 'arenaMismatchWarning'
+  | 'lockAndAcceptBtn'
+  | 'waitingRivalBtn'
+  | 'unlockStakeBtn'
+  | 'cancelDuelBtn'
+  | 'forfeitDuelBtn'
+  | 'arenaVictoryTitle'
+  | 'arenaDefeatTitle'
+  | 'claimWagerBtn'
+  | 'wagerClaimedTag'
+  | 'suddenDeathTag'
+  | 'requireGoogleForArena';
 
 type ExtendedUiTranslation = Pick<TranslationBundle, ExtendedUiKeys>;
 
@@ -3507,6 +3557,31 @@ const EXTENDED_UI_EN: ExtendedUiTranslation = {
   ultimateTag: 'ULTIMATE',
   profileMenuLabel: 'Profile & Race Menu',
   openProfileRankBtn: 'Profile, ID & Ranks',
+  online: 'Online',
+  onlineHint: '1 vs 1 Arena · Wager Swords',
+  arenaTitle: '1 vs 1 ARENA DUELS',
+  arenaSubtitle: 'Challenge any player by nickname, wager swords & fight across 10 unique arenas.',
+  challengeByNickname: 'Challenge Player by Nickname',
+  nicknameSearchPlaceholder: 'Enter rival exact nickname...',
+  sendChallengeBtn: 'Send Duel Challenge',
+  callingYouToDuel: '{name} is calling you to duel with it.',
+  acceptBtn: 'Accept',
+  declineBtn: 'Decline',
+  combatSwordLabel: 'Combat Sword',
+  wagerSwordLabel: 'Staked Sword (Winner Takes All)',
+  arenaWorldLabel: 'Choose Arena World (Both Must Agree)',
+  arenaMismatchWarning: 'Both fighters must choose the exact same Arena World before entering!',
+  lockAndAcceptBtn: 'Accept & Lock Stakes',
+  waitingRivalBtn: 'Locked · Waiting for Rival...',
+  unlockStakeBtn: 'Unlock & Refund Stake',
+  cancelDuelBtn: 'Cancel Duel',
+  forfeitDuelBtn: 'Forfeit Duel',
+  arenaVictoryTitle: 'ARENA VICTORY',
+  arenaDefeatTitle: 'ARENA DEFEAT',
+  claimWagerBtn: 'Claim Both Wagered Swords',
+  wagerClaimedTag: 'Spoils Claimed',
+  suddenDeathTag: 'SUDDEN DEATH · NEXT HIT WINS',
+  requireGoogleForArena: 'Sign in with Google to challenge players and wager swords in 1 vs 1 Arena!',
 };
 
 const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>> = {
@@ -3674,6 +3749,31 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     ultimateTag: 'ULTA',
     profileMenuLabel: 'Profil va Race Menyusi',
     openProfileRankBtn: 'Profil, ID va Ranglar',
+    online: 'Online',
+    onlineHint: '1 vs 1 Arena · Qilich Tikish',
+    arenaTitle: '1 vs 1 ARENA JANGI',
+    arenaSubtitle: 'Istalgan o‘yinchini nikneymi bilan duelga chaqiring, qilich tiking va 10 ta maxsus arenada urushing.',
+    challengeByNickname: 'Nikneym orqali Duelga Chaqirish',
+    nicknameSearchPlaceholder: 'Raqibning aniq nikneymni yozing...',
+    sendChallengeBtn: 'Duelga Chaqirish',
+    callingYouToDuel: '{name} is calling you to duel with it.',
+    acceptBtn: 'Accept',
+    declineBtn: 'Decline',
+    combatSwordLabel: 'Jang Qilichi',
+    wagerSwordLabel: 'Tikilgan Qilich (Yutgan Ikkalasini Oladi)',
+    arenaWorldLabel: 'Arena Dunyosini Tanlang (Ikkalangiz Bir Xil Tanlang)',
+    arenaMismatchWarning: 'Ikkala o‘yinchi ham bir xil Arena Dunyosini tanlamaguncha jangga kirib bo‘lmaydi!',
+    lockAndAcceptBtn: 'Accept va Qilichni Tikish',
+    waitingRivalBtn: 'Tasdiqlandi · Raqib Kutilmoqda...',
+    unlockStakeBtn: 'Qilichni Qaytarib Olish',
+    cancelDuelBtn: 'Duelni Bekor Qilish',
+    forfeitDuelBtn: 'Taslim Bo‘lish',
+    arenaVictoryTitle: 'ARENA G‘ALABASI',
+    arenaDefeatTitle: 'ARENA MAG‘LUBIYATI',
+    claimWagerBtn: 'Ikkala Qilichni Olish',
+    wagerClaimedTag: 'Sovrinlar Olindi',
+    suddenDeathTag: 'SO‘NGGI ZARBA HAL QILADI',
+    requireGoogleForArena: '1 vs 1 Arena dueliga kirish va qilich tikish uchun Google akkount bilan kiring!',
   },
   ru: {
     bestiary: 'Бестиарий',
@@ -3838,6 +3938,31 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     ultimateTag: 'УЛЬТА',
     profileMenuLabel: 'Меню Профиля и Расы',
     openProfileRankBtn: 'Профиль, ID и Ранги',
+    online: 'Online',
+    onlineHint: '1 vs 1 Арена · Ставки Мечами',
+    arenaTitle: 'АРЕНА 1 НА 1',
+    arenaSubtitle: 'Вызывайте игроков по нику, ставьте мечи на кон и сражайтесь на 10 уникальных аренах.',
+    challengeByNickname: 'Вызвать игрока по нику',
+    nicknameSearchPlaceholder: 'Введите точный ник соперника...',
+    sendChallengeBtn: 'Отправить вызов',
+    callingYouToDuel: '{name} is calling you to duel with it.',
+    acceptBtn: 'Accept',
+    declineBtn: 'Decline',
+    combatSwordLabel: 'Боевой меч',
+    wagerSwordLabel: 'Ставка (Победитель забирает оба)',
+    arenaWorldLabel: 'Выберите мир Арены (Нужно согласие обоих)',
+    arenaMismatchWarning: 'Оба игрока должны выбрать один и тот же мир Арены!',
+    lockAndAcceptBtn: 'Подтвердить и поставить меч',
+    waitingRivalBtn: 'Готово · Ожидание соперника...',
+    unlockStakeBtn: 'Снять ставку',
+    cancelDuelBtn: 'Отменить дуэль',
+    forfeitDuelBtn: 'Сдаться',
+    arenaVictoryTitle: 'ПОБЕДА НА АРЕНЕ',
+    arenaDefeatTitle: 'ПОРАЖЕНИЕ НА АРЕНЕ',
+    claimWagerBtn: 'Забрать оба меча',
+    wagerClaimedTag: 'Трофеи получены',
+    suddenDeathTag: 'ВНЕЗАПНАЯ СМЕРТЬ · ДО ПЕРВОГО УДАРА',
+    requireGoogleForArena: 'Войдите через Google, чтобы участвовать в дуэлях 1 на 1 и ставить мечи!',
   },
   tr: {
     bestiary: 'Bestiary',
@@ -4002,6 +4127,31 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     ultimateTag: 'ULTİ',
     profileMenuLabel: 'Profil ve Irk Menüsü',
     openProfileRankBtn: 'Profil, ID ve Rütbe',
+    online: 'Online',
+    onlineHint: '1 vs 1 Arena · Kılıç Bahsi',
+    arenaTitle: '1 vs 1 ARENA DÜELLOSU',
+    arenaSubtitle: 'Herhangi bir oyuncuyu takma adıyla düelloya davet et, kılıç bahse koy ve 10 özel arenada savaş.',
+    challengeByNickname: 'Takma Ad ile Düelloya Davet Et',
+    nicknameSearchPlaceholder: 'Rakibin tam takma adını girin...',
+    sendChallengeBtn: 'Düello Daveti Gönder',
+    callingYouToDuel: '{name} is calling you to duel with it.',
+    acceptBtn: 'Accept',
+    declineBtn: 'Decline',
+    combatSwordLabel: 'Savaş Kılıcı',
+    wagerSwordLabel: 'Bahis Kılıcı (Kazanan İkisini Alır)',
+    arenaWorldLabel: 'Arena Dünyasını Seçin (İkisi Aynı Olmalı)',
+    arenaMismatchWarning: 'Giriş yapmak için iki oyuncu da aynı Arena Dünyasını seçmelidir!',
+    lockAndAcceptBtn: 'Onayla ve Kılıcı Bahse Koy',
+    waitingRivalBtn: 'Hazır · Rakip Bekleniyor...',
+    unlockStakeBtn: 'Bahsi Geri Al',
+    cancelDuelBtn: 'Düelloyu İptal Et',
+    forfeitDuelBtn: 'Pes Et',
+    arenaVictoryTitle: 'ARENA ZAFERİ',
+    arenaDefeatTitle: 'ARENA YENİLGİSİ',
+    claimWagerBtn: 'İki Kılıcı da Al',
+    wagerClaimedTag: 'Ganimet Alındı',
+    suddenDeathTag: 'ANİ ÖLÜM · İLK VURUŞ KAZANIR',
+    requireGoogleForArena: '1 vs 1 Arena düellolarına katılmak için Google hesabıyla giriş yapın!',
   },
 };
 

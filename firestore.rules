@@ -8,7 +8,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function incoming() {
@@ -24,13 +24,19 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true;
     }
 
     function isOwner() {
       return isVerifiedUser()
+        && ('email' in request.auth.token)
         && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'abdulvorisabduraximov7@gmail.com';
+        && (
+          request.auth.token.email == 'abdulvorisabduraximov7@gmail.com'
+          || request.auth.token.email.lower() == 'abdulvorisabduraximov7@gmail.com'
+        );
     }
 
     function hasOwnerRankOnUser(targetUserId) {
@@ -54,6 +60,83 @@ service cloud.firestore {
       return r is string && r in ['angel', 'demon', 'hybrid', 'shadow'];
     }
 
+    function isValidArenaRace(r) {
+      return r is string && r in ['angel', 'demon', 'hybrid', 'shadow', 'none'];
+    }
+
+    function isValidArenaWorldId(w) {
+      return w is string && w in [
+        'arena_0', 'arena_1', 'arena_2', 'arena_3', 'arena_4',
+        'arena_5', 'arena_6', 'arena_7', 'arena_8', 'arena_9'
+      ];
+    }
+
+    function isValidArenaFighterState(st) {
+      return st is map
+        && st.keys().hasOnly([
+          'x', 'y', 'vx', 'vy', 'facing', 'hp', 'maxHp', 'mp', 'maxMp',
+          'slashTimer', 'castTimer', 'hurtTimer', 'dashTimer', 'shadowTimer',
+          'shieldActive', 'angelsGraceTimer', 'demonicFormTimer', 'balanceAuraTimer',
+          'shadowDomainTimer', 'attackStyle', 'seq'
+        ])
+        && st.x is number
+        && st.y is number
+        && st.hp is number
+        && st.maxHp is number;
+    }
+
+    function isValidArenaDuel(data, targetDuelId) {
+      return data.duelId is string
+        && isValidId(data.duelId)
+        && data.duelId == targetDuelId
+        && data.status in ['pending', 'declined', 'cancelled', 'lobby', 'active', 'finished']
+        && data.challengerUid is string
+        && isValidId(data.challengerUid)
+        && data.opponentUid is string
+        && isValidId(data.opponentUid)
+        && data.challengerUid != data.opponentUid
+        && data.challengerNickname is string
+        && data.challengerNickname.size() >= 1
+        && data.challengerNickname.size() <= 20
+        && data.opponentNickname is string
+        && data.opponentNickname.size() >= 1
+        && data.opponentNickname.size() <= 20
+        && isValidArenaRace(data.challengerRace)
+        && isValidArenaRace(data.opponentRace)
+        && data.challengerSwordId is string
+        && data.challengerSwordId.size() <= 64
+        && data.opponentSwordId is string
+        && data.opponentSwordId.size() <= 64
+        && data.challengerStakeSwordId is string
+        && data.challengerStakeSwordId.size() <= 64
+        && data.opponentStakeSwordId is string
+        && data.opponentStakeSwordId.size() <= 64
+        && data.challengerReady is bool
+        && data.opponentReady is bool
+        && data.challengerEscrowed is bool
+        && data.opponentEscrowed is bool
+        && isValidArenaWorldId(data.challengerArenaChoice)
+        && isValidArenaWorldId(data.opponentArenaChoice)
+        && (data.agreedArenaId == '' || isValidArenaWorldId(data.agreedArenaId))
+        && data.startedAtMs is int
+        && data.startedAtMs >= 0
+        && data.durationSec is int
+        && data.durationSec == 180
+        && data.winnerUid is string
+        && (data.winnerUid == '' || data.winnerUid == data.challengerUid || data.winnerUid == data.opponentUid)
+        && data.loserUid is string
+        && (data.loserUid == '' || data.loserUid == data.challengerUid || data.loserUid == data.opponentUid)
+        && data.endReason in ['', 'ko', 'timeout', 'forfeit']
+        && data.challengerRefunded is bool
+        && data.opponentRefunded is bool
+        && data.stakesClaimedByUid is string
+        && (data.stakesClaimedByUid == '' || data.stakesClaimedByUid == data.winnerUid)
+        && isValidArenaFighterState(data.challengerState)
+        && isValidArenaFighterState(data.opponentState)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidSanctuaryRooms(rooms) {
       return rooms is map
         && rooms.keys().hasOnly(['hall', 'armory', 'trophy_vault', 'forge', 'observatory', 'abyss_altar'])
@@ -66,7 +149,8 @@ service cloud.firestore {
     }
 
     function isValidUserProgress(data, targetUserId) {
-      return data.uid is string
+      return ('uid' in data)
+        && data.uid is string
         && isValidId(data.uid)
         && data.uid == targetUserId
         && (!('playerNumericId' in data) || (
@@ -75,25 +159,32 @@ service cloud.firestore {
           && data.playerNumericId <= 999999999
           && (data.playerNumericId != 1 || isOwner())
         ))
+        && ('displayName' in data)
         && data.displayName is string
         && data.displayName.size() <= 80
         && (!('nickname' in data) || (data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 20))
         && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && ('diamonds' in data)
         && data.diamonds is int
         && data.diamonds >= 0
         && data.diamonds <= 9999999
         && (!('lifetimeDiamonds' in data) || (data.lifetimeDiamonds is int && data.lifetimeDiamonds >= 0 && data.lifetimeDiamonds <= 99999999))
+        && ('ownedSwords' in data)
         && data.ownedSwords is list
         && data.ownedSwords.size() <= 120
         && (data.ownedSwords.size() == 0 || (data.ownedSwords[0] is string && data.ownedSwords[0].size() <= 64))
+        && ('equippedSwordId' in data)
         && data.equippedSwordId is string
         && data.equippedSwordId.size() <= 64
+        && ('levelsCleared' in data)
         && data.levelsCleared is list
         && data.levelsCleared.size() <= 32
         && (data.levelsCleared.size() == 0 || data.levelsCleared[0] is int)
+        && ('relicsFound' in data)
         && data.relicsFound is list
         && data.relicsFound.size() <= 32
         && (data.relicsFound.size() == 0 || data.relicsFound[0] is int)
+        && ('highScore' in data)
         && data.highScore is int
         && data.highScore >= 0
         && data.highScore <= 99999999
@@ -140,7 +231,9 @@ service cloud.firestore {
         && (!('equippedTitle' in data) || (data.equippedTitle is string && data.equippedTitle.size() <= 64))
         && (!('bestComboStreak' in data) || (data.bestComboStreak is int && data.bestComboStreak >= 0 && data.bestComboStreak <= 9999))
         && (!('race' in data) || isValidRace(data.race))
+        && ('createdAt' in data)
         && data.createdAt is timestamp
+        && ('updatedAt' in data)
         && data.updatedAt is timestamp;
     }
 
@@ -211,10 +304,39 @@ service cloud.firestore {
         && data.nickKey is string
         && isValidId(data.nickKey)
         && data.nickKey == targetNickKey
-        && data.nickKey.matches('^nk_[a-zA-Z0-9_\\-]+$')
+        && data.nickKey.matches('^nk_[a-zA-Z0-9_-]+$')
         && data.nickname is string
         && data.nickname.size() >= 1
         && data.nickname.size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportReport(data, targetReportId) {
+      return data.reportId is string
+        && isValidId(data.reportId)
+        && data.reportId == targetReportId
+        && data.senderUid is string
+        && isValidId(data.senderUid)
+        && data.senderName is string
+        && data.senderName.size() >= 1
+        && data.senderName.size() <= 80
+        && data.senderEmail is string
+        && data.senderEmail.size() <= 160
+        && data.category in ['bug', 'balance', 'graphics', 'account', 'suggestion']
+        && data.subject is string
+        && data.subject.size() >= 3
+        && data.subject.size() <= 100
+        && data.message is string
+        && data.message.size() >= 10
+        && data.message.size() <= 1000
+        && data.worldContext is string
+        && data.worldContext.size() <= 160
+        && data.supportEmail is string
+        && data.supportEmail == 'abdulvorisabduraximov7@gmail.com'
+        && data.status in ['open', 'reviewed', 'resolved']
+        && data.ownerNote is string
+        && data.ownerNote.size() <= 300
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -309,8 +431,30 @@ service cloud.firestore {
         && isValidId(userId)
         && (
           (
-            // Self save (non-Owner or Owner): strict validation, immutable uid/createdAt/playerNumericId once valid, no self-grant of grantedOwnerRank
+            // Self save by verified Creator (Owner): full schema validation, immutable createdAt once timestamped, playerNumericId == 1
             userId == request.auth.uid
+            && isOwner()
+            && isValidUserProgress(incoming(), userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'uid', 'playerNumericId', 'displayName', 'nickname', 'email', 'diamonds', 'lifetimeDiamonds',
+              'ownedSwords', 'equippedSwordId', 'levelsCleared', 'relicsFound', 'highScore',
+              'phase2Unlocked', 'slainEnemies', 'defeatedBosses',
+              'highestRankId', 'grantedOwnerRank', 'demonVitalityUnlocked', 'rankScore', 'equippedArmorId', 'ownedArmors',
+              'sanctuaryRooms', 'sanctuaryDecorations', 'unlockedAchievements',
+              'claimedAchievements', 'equippedTitle', 'bestComboStreak', 'race',
+              'createdAt', 'updatedAt'
+            ])
+            && incoming().uid == request.auth.uid
+            && ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt)
+            && (!('playerNumericId' in incoming()) || (incoming().playerNumericId is int && incoming().playerNumericId == 1))
+            && (!('grantedOwnerRank' in incoming()) || incoming().grantedOwnerRank is bool)
+            && incoming().updatedAt == request.time
+          )
+          ||
+          (
+            // Self save by regular verified player: strict validation, immutable uid/createdAt/playerNumericId once valid, no self-grant of grantedOwnerRank
+            userId == request.auth.uid
+            && !isOwner()
             && isValidUserProgress(incoming(), userId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'uid', 'playerNumericId', 'displayName', 'nickname', 'email', 'diamonds', 'lifetimeDiamonds',
@@ -324,18 +468,22 @@ service cloud.firestore {
             && ((!('uid' in existing()) || !(existing().uid is string) || existing().uid != request.auth.uid) ? incoming().uid == request.auth.uid : incoming().uid == existing().uid)
             && ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt)
             && (
-              (!('playerNumericId' in existing()) || !(existing().playerNumericId is int) || existing().playerNumericId < (isOwner() ? 1 : 2))
-              ? (!('playerNumericId' in incoming()) || (incoming().playerNumericId is int && (isOwner() ? incoming().playerNumericId == 1 : incoming().playerNumericId >= 2)))
-              : (incoming().playerNumericId == existing().playerNumericId || (isOwner() && incoming().playerNumericId == 1))
+              !('playerNumericId' in incoming())
+              || (
+                incoming().playerNumericId is int
+                && incoming().playerNumericId >= 2
+                && (
+                  !('playerNumericId' in existing())
+                  || !(existing().playerNumericId is int)
+                  || existing().playerNumericId < 2
+                  || incoming().playerNumericId == existing().playerNumericId
+                )
+              )
             )
             && (
-              isOwner()
-              ? (!('grantedOwnerRank' in incoming()) || incoming().grantedOwnerRank is bool)
-              : (
-                (!('grantedOwnerRank' in existing()) || !(existing().grantedOwnerRank is bool))
-                ? (!('grantedOwnerRank' in incoming()) || incoming().grantedOwnerRank == false)
-                : (incoming().grantedOwnerRank == existing().grantedOwnerRank)
-              )
+              (!('grantedOwnerRank' in existing()) || !(existing().grantedOwnerRank is bool))
+              ? (!('grantedOwnerRank' in incoming()) || incoming().grantedOwnerRank == false)
+              : (incoming().grantedOwnerRank == existing().grantedOwnerRank)
             )
             && incoming().updatedAt == request.time
           )
@@ -344,12 +492,47 @@ service cloud.firestore {
             // Verified Creator can explicitly grant or revoke Owner Rank on any player
             isOwner()
             && incoming().diff(existing()).affectedKeys().hasOnly(['grantedOwnerRank', 'highestRankId', 'updatedAt'])
+            && ('grantedOwnerRank' in incoming())
             && incoming().grantedOwnerRank is bool
+            && ('highestRankId' in incoming())
             && incoming().highestRankId in ['starter', 'novice', 'common', 'advanced', 'hero', 'legendary', 'divine', 'demon', 'owner']
             && (!incoming().grantedOwnerRank || incoming().highestRankId == 'owner')
+            && ('updatedAt' in incoming())
             && incoming().updatedAt == request.time
           )
         );
+
+      allow delete: if false;
+    }
+
+    match /user_races/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (userId == request.auth.uid || isOwner());
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && incoming().keys().hasAll(['uid', 'race', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'race', 'updatedAt'])
+        && incoming().uid is string
+        && isValidId(incoming().uid)
+        && incoming().uid == request.auth.uid
+        && ('race' in incoming())
+        && isValidRace(incoming().race)
+        && ('updatedAt' in incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['race', 'updatedAt'])
+        && ('uid' in existing())
+        && ('uid' in incoming())
+        && incoming().uid == existing().uid
+        && ('race' in incoming())
+        && isValidRace(incoming().race)
+        && ('updatedAt' in incoming())
+        && incoming().updatedAt == request.time;
 
       allow delete: if false;
     }
@@ -446,6 +629,297 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(giftId)
         && (isOwner() || (existing().recipientUid == request.auth.uid && existing().status == 'pending'));
+    }
+
+    match /arena_duels/{duelId} {
+      allow get: if isVerifiedUser()
+        && isValidId(duelId)
+        && (existing().challengerUid == request.auth.uid || existing().opponentUid == request.auth.uid);
+
+      allow list: if isVerifiedUser()
+        && (resource.data.challengerUid == request.auth.uid || resource.data.opponentUid == request.auth.uid)
+        && (request.query.limit == null || request.query.limit <= 50);
+
+      allow create: if isVerifiedUser()
+        && isValidId(duelId)
+        && isValidArenaDuel(incoming(), duelId)
+        && incoming().challengerUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().challengerReady == false
+        && incoming().opponentReady == false
+        && incoming().challengerEscrowed == false
+        && incoming().opponentEscrowed == false
+        && incoming().agreedArenaId == ''
+        && incoming().startedAtMs == 0
+        && incoming().winnerUid == ''
+        && incoming().loserUid == ''
+        && incoming().endReason == ''
+        && incoming().challengerRefunded == false
+        && incoming().opponentRefunded == false
+        && incoming().stakesClaimedByUid == ''
+        && exists(/databases/$(database)/documents/users/$(incoming().opponentUid))
+        && incoming().keys().hasAll([
+          'duelId', 'status',
+          'challengerUid', 'challengerNickname', 'challengerRace', 'challengerRankId',
+          'challengerSwordId', 'challengerStakeSwordId', 'challengerReady', 'challengerEscrowed',
+          'challengerArenaChoice', 'challengerState',
+          'opponentUid', 'opponentNickname', 'opponentRace', 'opponentRankId',
+          'opponentSwordId', 'opponentStakeSwordId', 'opponentReady', 'opponentEscrowed',
+          'opponentArenaChoice', 'opponentState',
+          'agreedArenaId', 'startedAtMs', 'durationSec', 'winnerUid', 'loserUid', 'endReason',
+          'challengerRefunded', 'opponentRefunded', 'stakesClaimedByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'duelId', 'status',
+          'challengerUid', 'challengerNickname', 'challengerRace', 'challengerRankId',
+          'challengerSwordId', 'challengerStakeSwordId', 'challengerReady', 'challengerEscrowed',
+          'challengerArenaChoice', 'challengerState',
+          'opponentUid', 'opponentNickname', 'opponentRace', 'opponentRankId',
+          'opponentSwordId', 'opponentStakeSwordId', 'opponentReady', 'opponentEscrowed',
+          'opponentArenaChoice', 'opponentState',
+          'agreedArenaId', 'startedAtMs', 'durationSec', 'winnerUid', 'loserUid', 'endReason',
+          'challengerRefunded', 'opponentRefunded', 'stakesClaimedByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(duelId)
+        && isValidArenaDuel(incoming(), duelId)
+        && (existing().challengerUid == request.auth.uid || existing().opponentUid == request.auth.uid)
+        && incoming().duelId == existing().duelId
+        && incoming().challengerUid == existing().challengerUid
+        && incoming().opponentUid == existing().opponentUid
+        && incoming().durationSec == existing().durationSec
+        && incoming().createdAt == existing().createdAt
+        && (existing().winnerUid == '' || incoming().winnerUid == existing().winnerUid)
+        && (existing().loserUid == '' || incoming().loserUid == existing().loserUid)
+        && (existing().stakesClaimedByUid == '' || incoming().stakesClaimedByUid == existing().stakesClaimedByUid)
+        && incoming().updatedAt == request.time
+        && (
+          (
+            // Pending invite -> declined by opponent OR cancelled by challenger OR accepted into lobby by opponent
+            existing().status == 'pending'
+            && (
+              (incoming().status == 'declined' && existing().opponentUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+              || (incoming().status == 'cancelled' && existing().challengerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+              || (
+                incoming().status == 'lobby'
+                && existing().opponentUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'opponentRace', 'opponentRankId', 'opponentSwordId', 'opponentStakeSwordId', 'updatedAt'
+                ])
+              )
+            )
+            && incoming().winnerUid == ''
+            && incoming().stakesClaimedByUid == ''
+          )
+          ||
+          (
+            // Lobby configuration: participants can only edit their own loadout/arena/escrow, or launch active duel once agreed
+            existing().status == 'lobby'
+            && incoming().winnerUid == ''
+            && incoming().stakesClaimedByUid == ''
+            && (
+              (
+                incoming().status == 'lobby'
+                && (
+                  (
+                    existing().challengerUid == request.auth.uid
+                    && incoming().diff(existing()).affectedKeys().hasOnly([
+                      'challengerSwordId', 'challengerStakeSwordId', 'challengerArenaChoice',
+                      'challengerReady', 'challengerEscrowed', 'opponentReady', 'updatedAt'
+                    ])
+                    && (!('opponentReady' in incoming().diff(existing()).affectedKeys()) || (incoming().opponentReady == false && !existing().opponentEscrowed))
+                  )
+                  ||
+                  (
+                    existing().opponentUid == request.auth.uid
+                    && incoming().diff(existing()).affectedKeys().hasOnly([
+                      'opponentSwordId', 'opponentStakeSwordId', 'opponentArenaChoice',
+                      'opponentReady', 'opponentEscrowed', 'challengerReady', 'updatedAt'
+                    ])
+                    && (!('challengerReady' in incoming().diff(existing()).affectedKeys()) || (incoming().challengerReady == false && !existing().challengerEscrowed))
+                  )
+                )
+              )
+              ||
+              (
+                incoming().status == 'cancelled'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'challengerReady', 'opponentReady', 'challengerEscrowed', 'opponentEscrowed',
+                  'challengerRefunded', 'opponentRefunded', 'updatedAt'
+                ])
+              )
+              ||
+              (
+                incoming().status == 'active'
+                && incoming().challengerArenaChoice == incoming().opponentArenaChoice
+                && incoming().agreedArenaId == incoming().challengerArenaChoice
+                && incoming().challengerReady == true
+                && incoming().opponentReady == true
+                && incoming().challengerEscrowed == true
+                && incoming().opponentEscrowed == true
+                && incoming().challengerSwordId != ''
+                && incoming().opponentSwordId != ''
+                && incoming().challengerStakeSwordId != ''
+                && incoming().opponentStakeSwordId != ''
+                && incoming().startedAtMs > 0
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'agreedArenaId', 'startedAtMs', 'challengerState', 'opponentState',
+                  'challengerSwordId', 'challengerStakeSwordId', 'challengerReady', 'challengerEscrowed',
+                  'opponentSwordId', 'opponentStakeSwordId', 'opponentReady', 'opponentEscrowed',
+                  'updatedAt'
+                ])
+              )
+            )
+          )
+          ||
+          (
+            // Cancelled lobby refund tracking (participant refunds only their own escrowed sword)
+            existing().status == 'cancelled'
+            && incoming().status == 'cancelled'
+            && (
+              (
+                existing().challengerUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['challengerRefunded', 'challengerEscrowed', 'updatedAt'])
+              )
+              ||
+              (
+                existing().opponentUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['opponentRefunded', 'opponentEscrowed', 'updatedAt'])
+              )
+            )
+          )
+          ||
+          (
+            // Active 1v1 combat state updates OR finishing the match cleanly
+            existing().status == 'active'
+            && (
+              (
+                incoming().status == 'active'
+                && (
+                  (existing().challengerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['challengerState', 'updatedAt']))
+                  || (existing().opponentUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['opponentState', 'updatedAt']))
+                )
+              )
+              ||
+              (
+                incoming().status == 'finished'
+                && (incoming().winnerUid == existing().challengerUid || incoming().winnerUid == existing().opponentUid)
+                && (incoming().loserUid == existing().challengerUid || incoming().loserUid == existing().opponentUid)
+                && incoming().winnerUid != incoming().loserUid
+                && incoming().endReason in ['ko', 'timeout', 'forfeit']
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'winnerUid', 'loserUid', 'endReason', 'challengerState', 'opponentState', 'updatedAt'
+                ])
+              )
+            )
+          )
+          ||
+          (
+            // Finished match: only the verified winner can mark stakes claimed once
+            existing().status == 'finished'
+            && incoming().status == 'finished'
+            && existing().winnerUid == request.auth.uid
+            && existing().stakesClaimedByUid == ''
+            && incoming().stakesClaimedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stakesClaimedByUid', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      match /hits/{hitId} {
+        allow get, list: if isVerifiedUser()
+          && isValidId(duelId)
+          && exists(/databases/$(database)/documents/arena_duels/$(duelId))
+          && (
+            get(/databases/$(database)/documents/arena_duels/$(duelId)).data.challengerUid == request.auth.uid
+            || get(/databases/$(database)/documents/arena_duels/$(duelId)).data.opponentUid == request.auth.uid
+          )
+          && (request.query.limit == null || request.query.limit <= 200);
+
+        allow create: if isVerifiedUser()
+          && isValidId(duelId)
+          && isValidId(hitId)
+          && exists(/databases/$(database)/documents/arena_duels/$(duelId))
+          && get(/databases/$(database)/documents/arena_duels/$(duelId)).data.status == 'active'
+          && incoming().fromUid == request.auth.uid
+          && (
+            (
+              get(/databases/$(database)/documents/arena_duels/$(duelId)).data.challengerUid == request.auth.uid
+              && incoming().toUid == get(/databases/$(database)/documents/arena_duels/$(duelId)).data.opponentUid
+            )
+            ||
+            (
+              get(/databases/$(database)/documents/arena_duels/$(duelId)).data.opponentUid == request.auth.uid
+              && incoming().toUid == get(/databases/$(database)/documents/arena_duels/$(duelId)).data.challengerUid
+            )
+          )
+          && incoming().keys().hasAll(['hitId', 'fromUid', 'toUid', 'damage', 'knockbackX', 'knockbackY', 'fxKind', 'burn', 'slow', 'seq', 'createdAt'])
+          && incoming().keys().hasOnly(['hitId', 'fromUid', 'toUid', 'damage', 'knockbackX', 'knockbackY', 'fxKind', 'burn', 'slow', 'seq', 'createdAt'])
+          && incoming().hitId == hitId
+          && incoming().damage is int
+          && incoming().damage >= 1
+          && incoming().damage <= 600
+          && incoming().knockbackX is number
+          && incoming().knockbackY is number
+          && incoming().fxKind is string
+          && incoming().fxKind.size() <= 48
+          && incoming().burn is bool
+          && incoming().slow is bool
+          && incoming().seq is int
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+    }
+
+    match /support_reports/{reportId} {
+      allow get: if isVerifiedUser()
+        && isValidId(reportId)
+        && (isOwner() || existing().senderUid == request.auth.uid);
+
+      allow list: if isVerifiedUser()
+        && (isOwner() || resource.data.senderUid == request.auth.uid)
+        && (request.query.limit == null || request.query.limit <= 50);
+
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidSupportReport(incoming(), reportId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().ownerNote == ''
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && incoming().keys().hasAll([
+          'reportId', 'senderUid', 'senderName', 'senderEmail', 'category',
+          'subject', 'message', 'worldContext', 'supportEmail', 'status',
+          'ownerNote', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'reportId', 'senderUid', 'senderName', 'senderEmail', 'category',
+          'subject', 'message', 'worldContext', 'supportEmail', 'status',
+          'ownerNote', 'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidSupportReport(incoming(), reportId)
+        && isOwner()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ownerNote', 'updatedAt'])
+        && incoming().reportId == existing().reportId
+        && incoming().senderUid == existing().senderUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(reportId)
+        && (isOwner() || (existing().senderUid == request.auth.uid && existing().status == 'open'));
     }
   }
 }

@@ -76,11 +76,15 @@ export type SoundEffect =
   | 'raceAngelUlt'
   | 'raceDemonSlash'
   | 'raceHellfire'
+  | 'raceDemonDash'
   | 'raceDemonUlt'
   | 'raceDualStrike'
+  | 'raceFusionShield'
+  | 'raceBalanceAura'
   | 'raceFusionUlt'
   | 'raceShadowStrike'
   | 'raceVoidTouch'
+  | 'raceShadowStep'
   | 'raceShadowDomainUlt';
 
 export type MusicTrack = WorldTheme | 'title' | 'boss' | 'boss_p2' | 'victory';
@@ -596,6 +600,146 @@ const TRACKS: Record<
       { lead: NOTE.R, arp: NOTE.G4, bass: NOTE.C3, snare: true, hat: true },
     ],
   },
+  arena_0: {
+    tempoMs: 122,
+    leadWave: 'sawtooth',
+    steps: [
+      { lead: NOTE.A4, arp: NOTE.E4, bass: NOTE.A2, kick: true, hat: true },
+      { lead: NOTE.C5, arp: NOTE.A4, bass: NOTE.A2, hat: true },
+      { lead: NOTE.E5, arp: NOTE.C5, bass: NOTE.E3, kick: true, snare: true, hat: true },
+      { lead: NOTE.D5, arp: NOTE.B4, bass: NOTE.G3, hat: true },
+      { lead: NOTE.C5, arp: NOTE.A4, bass: NOTE.F3, kick: true, hat: true },
+      { lead: NOTE.B4, arp: NOTE.G4, bass: NOTE.E3, hat: true },
+      { lead: NOTE.A4, arp: NOTE.E4, bass: NOTE.D3, kick: true, snare: true, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.E3, hat: true },
+    ],
+  },
+  arena_1: {
+    tempoMs: 128,
+    leadWave: 'square',
+    steps: [
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.E3, kick: true, hat: true },
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.E3, hat: true },
+      { lead: NOTE.B4, arp: NOTE.G4, bass: NOTE.C3, kick: true, snare: true, hat: true },
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.D3, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.E3, kick: true, hat: true },
+      { lead: NOTE.G5, arp: NOTE.D5, bass: NOTE.G3, hat: true },
+      { lead: NOTE.Fs5, arp: NOTE.D5, bass: NOTE.D3, kick: true, snare: true, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.B2, hat: true },
+    ],
+  },
+  arena_2: {
+    tempoMs: 118,
+    leadWave: 'triangle',
+    steps: [
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.D3, kick: true, hat: true },
+      { lead: NOTE.F5, arp: NOTE.C5, bass: NOTE.D3, hat: true },
+      { lead: NOTE.A5, arp: NOTE.E5, bass: NOTE.A3, kick: true, snare: true, hat: true },
+      { lead: NOTE.G5, arp: NOTE.D5, bass: NOTE.G3, hat: true },
+      { lead: NOTE.F5, arp: NOTE.C5, bass: NOTE.F3, kick: true, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.E3, hat: true },
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.D3, kick: true, snare: true, hat: true },
+      { lead: NOTE.C5, arp: NOTE.G4, bass: NOTE.A2, hat: true },
+    ],
+  },
+  arena_3: {
+    tempoMs: 132,
+    leadWave: 'sawtooth',
+    steps: [
+      { lead: NOTE.C5, arp: NOTE.G4, bass: NOTE.C3, kick: true, hat: true },
+      { lead: NOTE.Eb5, arp: NOTE.Bb4, bass: NOTE.C3, hat: true },
+      { lead: NOTE.G5, arp: NOTE.D5, bass: NOTE.G3, kick: true, snare: true, hat: true },
+      { lead: NOTE.F5, arp: NOTE.C5, bass: NOTE.F3, hat: true },
+      { lead: NOTE.Eb5, arp: NOTE.Bb4, bass: NOTE.Eb3, kick: true, hat: true },
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.D3, hat: true },
+      { lead: NOTE.C5, arp: NOTE.G4, bass: NOTE.C3, kick: true, snare: true, hat: true },
+      { lead: NOTE.G4, arp: NOTE.D4, bass: NOTE.G2, hat: true },
+    ],
+  },
+  arena_4: {
+    tempoMs: 115,
+    leadWave: 'triangle',
+    steps: [
+      { lead: NOTE.E4, arp: NOTE.B3, bass: NOTE.E3, kick: true, hat: true },
+      { lead: NOTE.G4, arp: NOTE.D4, bass: NOTE.E3, hat: true },
+      { lead: NOTE.B4, arp: NOTE.Fs4, bass: NOTE.B2, kick: true, snare: true, hat: true },
+      { lead: NOTE.A4, arp: NOTE.E4, bass: NOTE.A2, hat: true },
+      { lead: NOTE.G4, arp: NOTE.D4, bass: NOTE.G2, kick: true, hat: true },
+      { lead: NOTE.Fs4, arp: NOTE.Cs4, bass: NOTE.Fs3, hat: true },
+      { lead: NOTE.E4, arp: NOTE.B3, bass: NOTE.E3, kick: true, snare: true, hat: true },
+      { lead: NOTE.B4, arp: NOTE.G4, bass: NOTE.B2, hat: true },
+    ],
+  },
+  arena_5: {
+    tempoMs: 125,
+    leadWave: 'square',
+    steps: [
+      { lead: NOTE.F5, arp: NOTE.C5, bass: NOTE.F3, kick: true, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.F3, hat: true },
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.D3, kick: true, snare: true, hat: true },
+      { lead: NOTE.C5, arp: NOTE.G4, bass: NOTE.C3, hat: true },
+      { lead: NOTE.Bb4, arp: NOTE.F4, bass: NOTE.Bb3, kick: true, hat: true },
+      { lead: NOTE.A4, arp: NOTE.E4, bass: NOTE.A2, hat: true },
+      { lead: NOTE.G4, arp: NOTE.D4, bass: NOTE.G2, kick: true, snare: true, hat: true },
+      { lead: NOTE.C5, arp: NOTE.G4, bass: NOTE.C3, hat: true },
+    ],
+  },
+  arena_6: {
+    tempoMs: 112,
+    leadWave: 'sawtooth',
+    steps: [
+      { lead: NOTE.A4, arp: NOTE.E4, bass: NOTE.A2, kick: true, hat: true },
+      { lead: NOTE.Bb4, arp: NOTE.F4, bass: NOTE.A2, hat: true },
+      { lead: NOTE.Cs5, arp: NOTE.A4, bass: NOTE.D3, kick: true, snare: true, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.E3, hat: true },
+      { lead: NOTE.F5, arp: NOTE.C5, bass: NOTE.F3, kick: true, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.E3, hat: true },
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.D3, kick: true, snare: true, hat: true },
+      { lead: NOTE.Cs5, arp: NOTE.A4, bass: NOTE.A2, hat: true },
+    ],
+  },
+  arena_7: {
+    tempoMs: 130,
+    leadWave: 'sawtooth',
+    steps: [
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.D3, kick: true, hat: true },
+      { lead: NOTE.Eb5, arp: NOTE.Bb4, bass: NOTE.D3, hat: true },
+      { lead: NOTE.G5, arp: NOTE.D5, bass: NOTE.G3, kick: true, snare: true, hat: true },
+      { lead: NOTE.Fs5, arp: NOTE.Cs5, bass: NOTE.D3, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.C3, kick: true, hat: true },
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.Bb3, hat: true },
+      { lead: NOTE.C5, arp: NOTE.G4, bass: NOTE.A2, kick: true, snare: true, hat: true },
+      { lead: NOTE.A4, arp: NOTE.E4, bass: NOTE.D3, hat: true },
+    ],
+  },
+  arena_8: {
+    tempoMs: 120,
+    leadWave: 'triangle',
+    steps: [
+      { lead: NOTE.C5, arp: NOTE.G4, bass: NOTE.C3, kick: true, hat: true },
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.C3, hat: true },
+      { lead: NOTE.G5, arp: NOTE.D5, bass: NOTE.G3, kick: true, snare: true, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.E3, hat: true },
+      { lead: NOTE.F5, arp: NOTE.C5, bass: NOTE.F3, kick: true, hat: true },
+      { lead: NOTE.D5, arp: NOTE.A4, bass: NOTE.D3, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.G3, kick: true, snare: true, hat: true },
+      { lead: NOTE.C5, arp: NOTE.G4, bass: NOTE.C3, hat: true },
+    ],
+  },
+  arena_9: {
+    tempoMs: 110,
+    leadWave: 'sawtooth',
+    steps: [
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.E3, kick: true, hat: true },
+      { lead: NOTE.G5, arp: NOTE.D5, bass: NOTE.E3, hat: true },
+      { lead: NOTE.B5, arp: NOTE.E5, bass: NOTE.B2, kick: true, snare: true, hat: true },
+      { lead: NOTE.A5, arp: NOTE.E5, bass: NOTE.A2, hat: true },
+      { lead: NOTE.G5, arp: NOTE.D5, bass: NOTE.G2, kick: true, hat: true },
+      { lead: NOTE.Fs5, arp: NOTE.D5, bass: NOTE.D3, hat: true },
+      { lead: NOTE.E5, arp: NOTE.B4, bass: NOTE.E3, kick: true, snare: true, hat: true },
+      { lead: NOTE.Ab5, arp: NOTE.E5, bass: NOTE.B2, hat: true },
+    ],
+  },
 };
 
 class ChiptuneAudio {
@@ -617,6 +761,9 @@ class ChiptuneAudio {
   private currentTrack: MusicTrack | null = null;
   private stepIndex = 0;
   private timerId: number | null = null;
+  private activeSfxVoices = 0;
+  private readonly maxSfxVoices = 34;
+  private sfxLastPlayedMs = new Map<SoundEffect, number>();
 
   public unlock(): boolean {
     if (typeof window === 'undefined') return false;
@@ -994,6 +1141,23 @@ class ChiptuneAudio {
     osc.stop(now + duration + 0.02);
   }
 
+  private jitter(spread = 0.06): number {
+    return 1 + (Math.random() * 2 - 1) * spread;
+  }
+
+  private duckMusic(level = 0.48, holdSec = 0.2): void {
+    if (!this.ctx || !this.musicBus || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    try {
+      this.musicBus.gain.cancelScheduledValues(now);
+      this.musicBus.gain.setValueAtTime(Math.max(0.2, this.musicBus.gain.value), now);
+      this.musicBus.gain.linearRampToValueAtTime(level, now + 0.018);
+      this.musicBus.gain.setTargetAtTime(0.92, now + holdSec, 0.14);
+    } catch {
+      // Ignore Web Audio param scheduling errors on edge transitions
+    }
+  }
+
   private playTone(
     freq: number,
     duration: number,
@@ -1004,6 +1168,7 @@ class ChiptuneAudio {
     echoSend = 0
   ): void {
     if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    if (this.activeSfxVoices >= this.maxSfxVoices) return;
     const now = this.ctx.currentTime + delaySec;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -1023,6 +1188,10 @@ class ChiptuneAudio {
       gain.connect(sendG);
       sendG.connect(this.fxEchoSend);
     }
+    this.activeSfxVoices++;
+    osc.onended = () => {
+      this.activeSfxVoices = Math.max(0, this.activeSfxVoices - 1);
+    };
     osc.start(now);
     osc.stop(now + duration + 0.015);
   }
@@ -1045,6 +1214,7 @@ class ChiptuneAudio {
     ) {
       return;
     }
+    if (this.activeSfxVoices >= this.maxSfxVoices) return;
     const now = this.ctx.currentTime + delaySec;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -1069,6 +1239,10 @@ class ChiptuneAudio {
       gain.connect(sendG);
       sendG.connect(this.fxEchoSend);
     }
+    this.activeSfxVoices++;
+    src.onended = () => {
+      this.activeSfxVoices = Math.max(0, this.activeSfxVoices - 1);
+    };
     src.start(now);
     src.stop(now + duration + 0.02);
   }
@@ -1078,40 +1252,81 @@ class ChiptuneAudio {
     this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
 
+    const minIntervalMs =
+      sfx === 'step'
+        ? 90
+        : sfx === 'enemyHit'
+        ? 36
+        : sfx === 'crit'
+        ? 42
+        : sfx === 'shard'
+        ? 32
+        : sfx === 'diamond'
+        ? 38
+        : sfx === 'bossHurt'
+        ? 48
+        : sfx === 'breakBlock'
+        ? 52
+        : sfx === 'lightBolt'
+        ? 42
+        : sfx === 'wardBounce'
+        ? 65
+        : 0;
+    if (minIntervalMs > 0) {
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const prevMs = this.sfxLastPlayedMs.get(sfx) ?? 0;
+      if (nowMs - prevMs < minIntervalMs) return;
+      this.sfxLastPlayedMs.set(sfx, nowMs);
+    }
+
     switch (sfx) {
-      case 'step':
-        this.playNoise(0.032, 620, 'bandpass', 0.02, 280);
-        this.playTone(125, 0.03, 'triangle', 0.016, 78);
+      case 'step': {
+        const j = this.jitter(0.08);
+        this.playNoise(0.032, 620 * j, 'bandpass', 0.02, 280 * j);
+        this.playTone(125 * j, 0.03, 'triangle', 0.016, 78 * j);
         break;
-      case 'land':
-        this.playNoise(0.068, 420, 'lowpass', 0.048, 130);
-        this.playTone(135, 0.075, 'sine', 0.062, 54);
+      }
+      case 'land': {
+        const j = this.jitter(0.07);
+        this.playNoise(0.068, 420 * j, 'lowpass', 0.048, 130 * j);
+        this.playTone(135 * j, 0.075, 'sine', 0.062, 54 * j);
         break;
-      case 'jump':
-        this.playTone(255, 0.11, 'triangle', 0.068, 560);
-        this.playTone(430, 0.09, 'sine', 0.038, 780, 0.015, 0.15);
-        this.playNoise(0.05, 1300, 'bandpass', 0.022, 650);
+      }
+      case 'jump': {
+        const j = this.jitter(0.055);
+        this.playTone(255 * j, 0.11, 'triangle', 0.068, 560 * j);
+        this.playTone(430 * j, 0.09, 'sine', 0.038, 780 * j, 0.015, 0.15);
+        this.playNoise(0.05, 1300 * j, 'bandpass', 0.022, 650 * j);
         break;
-      case 'doubleJump':
-        this.playTone(420, 0.11, 'triangle', 0.068, 860);
-        this.playTone(660, 0.13, 'sine', 0.05, 1120, 0.03, 0.25);
-        this.playNoise(0.06, 2200, 'bandpass', 0.022, 1100);
+      }
+      case 'doubleJump': {
+        const j = this.jitter(0.055);
+        this.playTone(420 * j, 0.11, 'triangle', 0.068, 860 * j);
+        this.playTone(660 * j, 0.13, 'sine', 0.05, 1120 * j, 0.03, 0.25);
+        this.playNoise(0.06, 2200 * j, 'bandpass', 0.022, 1100 * j);
         break;
-      case 'wallJump':
-        this.playNoise(0.045, 920, 'bandpass', 0.036);
-        this.playTone(300, 0.1, 'triangle', 0.055, 670);
+      }
+      case 'wallJump': {
+        const j = this.jitter(0.055);
+        this.playNoise(0.045, 920 * j, 'bandpass', 0.036);
+        this.playTone(300 * j, 0.1, 'triangle', 0.055, 670 * j);
         break;
-      case 'dash':
-        this.playNoise(0.15, 3000, 'bandpass', 0.075, 480, 0, 0.22);
-        this.playTone(520, 0.11, 'sawtooth', 0.044, 155);
-        this.playTone(185, 0.1, 'sine', 0.048, 78);
+      }
+      case 'dash': {
+        const j = this.jitter(0.06);
+        this.playNoise(0.15, 3000 * j, 'bandpass', 0.075, 480 * j, 0, 0.22);
+        this.playTone(520 * j, 0.11, 'sawtooth', 0.044, 155 * j);
+        this.playTone(185 * j, 0.1, 'sine', 0.048, 78 * j);
         break;
-      case 'swordSlash':
-        this.playNoise(0.14, 3800, 'bandpass', 0.088, 620, 0, 0.2);
-        this.playTone(540, 0.09, 'sawtooth', 0.048, 155);
-        this.playTone(1240, 0.12, 'sine', 0.054, 780, 0.01, 0.28);
-        this.playTone(1860, 0.1, 'sine', 0.03, 1280, 0.02);
+      }
+      case 'swordSlash': {
+        const j = this.jitter(0.065);
+        this.playNoise(0.14, 3800 * j, 'bandpass', 0.088, 620 * j, 0, 0.2);
+        this.playTone(540 * j, 0.09, 'sawtooth', 0.048, 155 * j);
+        this.playTone(1240 * j, 0.12, 'sine', 0.054, 780 * j, 0.01, 0.28);
+        this.playTone(1860 * j, 0.1, 'sine', 0.03, 1280 * j, 0.02);
         break;
+      }
       case 'spinSlash':
         this.playNoise(0.24, 3400, 'bandpass', 0.092, 860, 0, 0.28);
         this.playNoise(0.16, 4600, 'bandpass', 0.06, 1250, 0.07, 0.24);
@@ -1154,6 +1369,7 @@ class ChiptuneAudio {
         this.playTone(784, 0.16, 'sine', 0.048, 1174.66, 0.05, 0.32);
         break;
       case 'aetherBurst':
+        this.duckMusic(0.42, 0.3);
         this.playTone(120, 0.45, 'sine', 0.12, 38);
         this.playTone(185, 0.34, 'sawtooth', 0.068, 60);
         this.playNoise(0.36, 2400, 'bandpass', 0.075, 360, 0, 0.35);
@@ -1163,24 +1379,29 @@ class ChiptuneAudio {
         });
         break;
       case 'parry':
+        this.duckMusic(0.44, 0.22);
         this.playTone(1320, 0.2, 'triangle', 0.088, 1760, 0, 0.38);
         this.playTone(1980, 0.26, 'sine', 0.072, 1480, 0.01, 0.42);
         this.playTone(2640, 0.24, 'sine', 0.044, undefined, 0.018, 0.4);
         this.playTone(145, 0.13, 'sine', 0.085, 52);
         this.playNoise(0.09, 4400, 'bandpass', 0.055, 1800);
         break;
-      case 'crit':
-        this.playNoise(0.08, 4200, 'bandpass', 0.052, 1600);
-        this.playTone(987.77, 0.1, 'triangle', 0.068, 1480, 0, 0.28);
-        this.playTone(1975.53, 0.15, 'sine', 0.048, 1318.5, 0.018, 0.32);
+      case 'crit': {
+        const j = this.jitter(0.045);
+        this.playNoise(0.08, 4200 * j, 'bandpass', 0.052, 1600 * j);
+        this.playTone(987.77 * j, 0.1, 'triangle', 0.068, 1480 * j, 0, 0.28);
+        this.playTone(1975.53 * j, 0.15, 'sine', 0.048, 1318.5 * j, 0.018, 0.32);
         break;
+      }
       case 'stagger':
+        this.duckMusic(0.44, 0.24);
         this.playTone(92, 0.3, 'sine', 0.125, 34);
         this.playTone(185, 0.22, 'sawtooth', 0.072, 65);
         this.playNoise(0.24, 2600, 'bandpass', 0.085, 280, 0, 0.28);
         this.playTone(622.25, 0.18, 'triangle', 0.052, 311.13, 0.04, 0.3);
         break;
       case 'plunge':
+        this.duckMusic(0.46, 0.22);
         this.playTone(110, 0.34, 'sine', 0.135, 32);
         this.playTone(165, 0.25, 'sawtooth', 0.072, 50);
         this.playNoise(0.24, 1500, 'lowpass', 0.095, 130, 0, 0.25);
@@ -1205,12 +1426,14 @@ class ChiptuneAudio {
         this.playTone(300, 0.09, 'triangle', 0.065, 145);
         this.playNoise(0.055, 850, 'lowpass', 0.035);
         break;
-      case 'enemyHit':
-        // Crisp flesh/armor impact crunch + blade bite
-        this.playNoise(0.09, 1850, 'bandpass', 0.064, 340);
-        this.playTone(235, 0.1, 'sawtooth', 0.054, 78);
-        this.playTone(108, 0.095, 'sine', 0.07, 46);
+      case 'enemyHit': {
+        // Crisp flesh/armor impact crunch + blade bite with micro-variation
+        const j = this.jitter(0.075);
+        this.playNoise(0.09, 1850 * j, 'bandpass', 0.064, 340 * j);
+        this.playTone(235 * j, 0.1, 'sawtooth', 0.054, 78 * j);
+        this.playTone(108 * j, 0.095, 'sine', 0.07, 46 * j);
         break;
+      }
       case 'enemyDefeat':
         // Dark demon spirit dissolve + crisp Soul-Shard pop
         this.playTone(145, 0.24, 'sawtooth', 0.065, 42);
@@ -1355,12 +1578,14 @@ class ChiptuneAudio {
         this.playTone(92.5, 0.48, 'sine', 0.1, 55);
         this.playNoise(0.45, 2800, 'bandpass', 0.085, 920, 0.03, 0.36);
         break;
-      case 'bossHurt':
+      case 'bossHurt': {
         // Heavy armored boss impact thud (heavier than standard enemyHit)
-        this.playTone(118, 0.14, 'sine', 0.09, 44);
-        this.playTone(220, 0.11, 'sawtooth', 0.056, 86);
-        this.playNoise(0.11, 1600, 'bandpass', 0.068, 360);
+        const j = this.jitter(0.06);
+        this.playTone(118 * j, 0.14, 'sine', 0.09, 44 * j);
+        this.playTone(220 * j, 0.11, 'sawtooth', 0.056, 86 * j);
+        this.playNoise(0.11, 1600 * j, 'bandpass', 0.068, 360 * j);
         break;
+      }
       case 'bossCrumble':
         this.playTone(96, 0.65, 'sine', 0.13, 34);
         this.playTone(146.83, 0.52, 'sawtooth', 0.078, 52);
@@ -1392,6 +1617,7 @@ class ChiptuneAudio {
         });
         break;
       case 'bossPhase2':
+        this.duckMusic(0.38, 0.45);
         this.playNoise(0.5, 1080, 'bandpass', 0.095, 180, 0, 0.35);
         this.playTone(98, 0.54, 'sawtooth', 0.095, 220, 0, 0.32);
         this.playTone(220, 0.42, 'triangle', 0.07, 440, 0.12, 0.36);
@@ -1524,69 +1750,117 @@ class ChiptuneAudio {
         this.playTone(587.33, 0.085, 'triangle', 0.042, 369.99, 0, 0.2);
         break;
       case 'raceHolyStrike':
-        this.playNoise(0.14, 3400, 'bandpass', 0.06, 1200, 0, 0.26);
-        this.playTone(587.33, 0.16, 'triangle', 0.075, 1174.66, 0, 0.34);
-        this.playTone(1760.0, 0.24, 'sine', 0.042, undefined, 0.03, 0.4);
+        // Radiant golden-white blade arc + celestial bell harmonic
+        this.playNoise(0.16, 3800, 'bandpass', 0.068, 1450, 0, 0.28);
+        this.playTone(587.33, 0.19, 'triangle', 0.078, 1174.66, 0, 0.34);
+        this.playTone(1318.51, 0.28, 'sine', 0.048, 1760.0, 0.025, 0.42);
+        this.playTone(2349.32, 0.32, 'sine', 0.026, undefined, 0.04, 0.46);
         break;
       case 'raceHolyHeal':
-        [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((n, idx) => {
-          this.playTone(n, 0.34, 'sine', 0.054, undefined, idx * 0.045, 0.42);
+        // Warm celestial harp & radiant golden choir swell
+        this.playTone(261.63, 0.42, 'sine', 0.055, 523.25, 0, 0.42);
+        [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((n, idx) => {
+          this.playTone(n, 0.38, 'sine', 0.05, undefined, idx * 0.04, 0.44);
         });
         break;
       case 'raceShield':
-        this.playTone(220, 0.14, 'sine', 0.08, 440, 0, 0.3);
-        this.playTone(659.25, 0.22, 'triangle', 0.055, 987.77, 0.02, 0.36);
+        // Divine golden sanctuary dome activation + crystalline shimmer
+        this.playTone(220, 0.18, 'sine', 0.085, 440, 0, 0.32);
+        this.playTone(523.25, 0.28, 'triangle', 0.058, 783.99, 0.02, 0.38);
+        this.playTone(1046.5, 0.36, 'sine', 0.036, 1567.98, 0.04, 0.42);
         break;
       case 'raceAngelUlt':
-        this.playTone(146.83, 0.65, 'sine', 0.11, 73.42);
-        [440, 587.33, 880, 1174.66, 1760].forEach((n, idx) => {
-          this.playTone(n, 0.55, 'triangle', 0.07, undefined, idx * 0.05, 0.45);
-          this.playTone(n * 1.5, 0.45, 'sine', 0.035, undefined, idx * 0.05 + 0.04, 0.48);
+        // Seraphic ascension boom + radiant choir cascade
+        this.playNoise(0.32, 2600, 'bandpass', 0.072, 900, 0, 0.44);
+        this.playTone(146.83, 0.72, 'sine', 0.11, 73.42);
+        [440, 587.33, 880, 1174.66, 1760, 2349.32].forEach((n, idx) => {
+          this.playTone(n, 0.58, 'triangle', 0.068, undefined, idx * 0.045, 0.46);
+          this.playTone(n * 1.5, 0.48, 'sine', 0.034, undefined, idx * 0.045 + 0.035, 0.48);
         });
         break;
       case 'raceDemonSlash':
-        this.playNoise(0.16, 1400, 'bandpass', 0.085, 420, 0, 0.32);
-        this.playTone(130.81, 0.18, 'sawtooth', 0.08, 65.4, 0, 0.3);
-        this.playTone(293.66, 0.14, 'sawtooth', 0.05, 146.83, 0.02, 0.28);
+        // Heavy crimson claw cleave + gritty abyssal snarl
+        this.playNoise(0.18, 1550, 'bandpass', 0.09, 390, 0, 0.34);
+        this.playTone(110.0, 0.22, 'sawtooth', 0.088, 55.0, 0, 0.32);
+        this.playTone(246.94, 0.16, 'sawtooth', 0.055, 110.0, 0.02, 0.3);
         break;
       case 'raceHellfire':
-        this.playNoise(0.32, 900, 'lowpass', 0.10, 260, 0, 0.4);
-        this.playTone(98, 0.38, 'sawtooth', 0.095, 49, 0, 0.38);
-        this.playTone(196, 0.28, 'triangle', 0.06, 98, 0.04, 0.34);
+        // Twin volcanic magma pillar eruption + roaring flame crackle
+        this.playNoise(0.38, 960, 'lowpass', 0.11, 220, 0, 0.42);
+        this.playTone(87.31, 0.42, 'sawtooth', 0.10, 43.65, 0, 0.4);
+        this.playTone(174.61, 0.32, 'triangle', 0.065, 87.31, 0.035, 0.36);
+        this.playNoise(0.24, 2400, 'bandpass', 0.052, 850, 0.06, 0.36);
+        break;
+      case 'raceDemonDash':
+        // Blistering scarlet blitz rush + ferocious slash streak
+        this.playNoise(0.22, 2200, 'bandpass', 0.088, 620, 0, 0.34);
+        this.playTone(196.0, 0.18, 'sawtooth', 0.075, 92.5, 0, 0.3);
+        this.playTone(392.0, 0.14, 'triangle', 0.052, 196.0, 0.025, 0.28);
         break;
       case 'raceDemonUlt':
-        this.playNoise(0.42, 1200, 'bandpass', 0.11, 320, 0, 0.46);
-        this.playTone(73.42, 0.72, 'sawtooth', 0.11, 36.71);
-        [146.83, 220, 293.66, 440].forEach((n, idx) => {
-          this.playTone(n, 0.48, 'sawtooth', 0.06, n * 0.75, idx * 0.05, 0.42);
+        // Abyssal metamorphosis roar + obsidian shockwave
+        this.playNoise(0.46, 1300, 'bandpass', 0.115, 290, 0, 0.48);
+        this.playTone(65.41, 0.78, 'sawtooth', 0.115, 32.7);
+        [130.81, 196.0, 261.63, 392.0].forEach((n, idx) => {
+          this.playTone(n, 0.52, 'sawtooth', 0.062, n * 0.72, idx * 0.048, 0.44);
         });
         break;
       case 'raceDualStrike':
-        this.playNoise(0.14, 2800, 'bandpass', 0.065, 980, 0, 0.28);
-        this.playTone(392.0, 0.16, 'triangle', 0.065, 783.99, 0, 0.32);
-        this.playTone(196.0, 0.18, 'sawtooth', 0.055, 98.0, 0.02, 0.3);
+        // Electric blue plasma snap + violet void harmonic
+        this.playNoise(0.16, 3200, 'bandpass', 0.07, 1100, 0, 0.3);
+        this.playTone(440.0, 0.18, 'triangle', 0.068, 880.0, 0, 0.34);
+        this.playTone(220.0, 0.2, 'sawtooth', 0.052, 110.0, 0.02, 0.32);
+        this.playTone(1318.51, 0.16, 'sine', 0.036, 987.77, 0.03, 0.3);
+        break;
+      case 'raceFusionShield':
+        // Crackling blue-violet lightning dome + balanced plasma hum
+        this.playNoise(0.14, 4200, 'bandpass', 0.052, 1800, 0, 0.28);
+        this.playTone(246.94, 0.22, 'triangle', 0.072, 493.88, 0, 0.34);
+        this.playTone(659.25, 0.28, 'sine', 0.052, 987.77, 0.025, 0.38);
+        this.playTone(1479.98, 0.22, 'sine', 0.028, 1174.66, 0.04, 0.34);
+        break;
+      case 'raceBalanceAura':
+        // Twin blue-violet harmonic overdrive orbs converging
+        [329.63, 440.0, 554.37, 659.25, 880.0].forEach((n, idx) => {
+          this.playTone(n, 0.32, 'triangle', 0.048, undefined, idx * 0.04, 0.4);
+          this.playTone(n * 1.5, 0.26, 'sine', 0.026, undefined, idx * 0.04 + 0.02, 0.38);
+        });
         break;
       case 'raceFusionUlt':
-        this.playNoise(0.36, 3000, 'bandpass', 0.085, 680, 0, 0.44);
-        this.playTone(110, 0.68, 'sine', 0.11, 55);
-        [329.63, 493.88, 659.25, 987.77, 1318.51].forEach((n, idx) => {
-          this.playTone(n, 0.5, 'triangle', 0.065, undefined, idx * 0.045, 0.46);
+        // Colossal electric-blue + neon-violet crystalline burst
+        this.playNoise(0.42, 3400, 'bandpass', 0.092, 740, 0, 0.46);
+        this.playTone(110.0, 0.72, 'sine', 0.115, 55.0);
+        [329.63, 493.88, 659.25, 987.77, 1318.51, 1975.53].forEach((n, idx) => {
+          this.playTone(n, 0.54, 'triangle', 0.062, undefined, idx * 0.042, 0.48);
         });
         break;
       case 'raceShadowStrike':
-        this.playNoise(0.12, 4200, 'highpass', 0.07, 1600, 0, 0.22);
-        this.playTone(311.13, 0.13, 'triangle', 0.06, 155.56, 0, 0.24);
+        // Razor-sharp obsidian slash + hollow dark whisper
+        this.playNoise(0.14, 4400, 'highpass', 0.072, 1650, 0, 0.24);
+        this.playTone(293.66, 0.16, 'triangle', 0.065, 116.54, 0, 0.26);
+        this.playTone(92.5, 0.18, 'sine', 0.055, 58.27, 0.02, 0.28);
         break;
       case 'raceVoidTouch':
-        this.playTone(155.56, 0.28, 'sine', 0.08, 77.78, 0, 0.34);
-        this.playTone(466.16, 0.24, 'triangle', 0.05, 233.08, 0.03, 0.32);
+        // Deep abyssal eclipse pull + metallic shadow chain clink
+        this.playTone(138.59, 0.32, 'sine', 0.088, 69.3, 0, 0.36);
+        this.playTone(466.16, 0.26, 'triangle', 0.052, 233.08, 0.03, 0.34);
+        this.playNoise(0.16, 3600, 'bandpass', 0.045, 2200, 0.04, 0.26);
+        this.playTone(932.33, 0.14, 'sine', 0.025, 622.25, 0.06, 0.24);
+        break;
+      case 'raceShadowStep':
+        // Instant dark blink warp + ghostly phase shift
+        this.playNoise(0.12, 3400, 'bandpass', 0.062, 1100, 0, 0.24);
+        this.playTone(587.33, 0.14, 'sine', 0.056, 196.0, 0, 0.26);
+        this.playTone(146.83, 0.18, 'triangle', 0.06, 73.42, 0.02, 0.28);
         break;
       case 'raceShadowDomainUlt':
-        this.playNoise(0.38, 1800, 'bandpass', 0.08, 420, 0, 0.46);
-        this.playTone(82.41, 0.75, 'sine', 0.12, 41.2);
-        [164.81, 246.94, 329.63, 493.88, 659.25].forEach((n, idx) => {
-          this.playTone(n, 0.54, 'sine', 0.055, n * 0.5, idx * 0.05, 0.45);
+        // Eclipse portal opening + forged chain rattle + void resonance
+        this.playNoise(0.42, 1900, 'bandpass', 0.088, 440, 0, 0.48);
+        this.playTone(73.42, 0.82, 'sine', 0.125, 36.71);
+        [146.83, 220.0, 293.66, 440.0, 659.25].forEach((n, idx) => {
+          this.playTone(n, 0.58, 'sine', 0.055, n * 0.52, idx * 0.048, 0.46);
         });
+        this.playNoise(0.22, 3800, 'bandpass', 0.048, 2400, 0.08, 0.32);
         break;
     }
   }
@@ -1707,7 +1981,7 @@ class ChiptuneAudio {
     this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
 
-    const pitchScale = 1 + Math.min(3, comboStep) * 0.12;
+    const pitchScale = (1 + Math.min(3, comboStep) * 0.12) * this.jitter(0.05);
     const highSlash = rarity === 'demon' || rarity === 'divine' || rarity === 'immortal' || comboStep === 3;
     // Crisp aerodynamic whoosh + steel razor edge + subtle echo tail
     this.playNoise(
@@ -1786,6 +2060,7 @@ class ChiptuneAudio {
     if (this.muted) return;
     this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
+    this.duckMusic(0.4, 0.32);
 
     if (rarity === 'demon') {
       this.playTone(48.99, 0.78, 'sine', 0.18, 24.5);

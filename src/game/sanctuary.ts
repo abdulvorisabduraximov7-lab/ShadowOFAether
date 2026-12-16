@@ -586,7 +586,7 @@ export const BOSS_TROPHIES: BossTrophyDef[] = [
   { bossKind: 'chain_warden', name: 'Chain Warden', realmLabel: 'World 1', phase: 1, accentColor: '#4ade80', tierLabel: 'Sentinel', loreUz: 'Zumrad darvozaning zanjirband qo‘riqchisi.', loreEn: 'Lord of the Overgrown Bastion.' },
   { bossKind: 'ruins_sentinel', name: 'Ruins Sentinel', realmLabel: 'World 2', phase: 1, accentColor: '#fbbf24', tierLabel: 'Colossus', loreUz: 'Quyoshli Zigguratning oltin haykali.', loreEn: 'Solar Colossus of the Ziggurat.' },
   { bossKind: 'portal_keeper', name: 'Portal Keeper', realmLabel: 'World 3', phase: 1, accentColor: '#60a5fa', tierLabel: 'Rift Weaver', loreUz: 'Safiir yoriqlar hukmdori.', loreEn: 'Weaver of the Sapphire Rift.' },
-  { bossKind: 'crystal_tyrant', name: 'Crystal Tyrant', realmLabel: 'World 4', phase: 1, accentColor: '#f43f5e', tierLabel: 'Tyrant', loreUz: 'Qonli tosh qal’asining zolim shohi.', loreEn: 'Supreme Sovereign of Bloodstone.' },
+  { bossKind: 'vorthak_core', name: 'Vorthak, Core Sovereign', realmLabel: 'World 4', phase: 1, accentColor: '#22d3ee', tierLabel: 'Core Sovereign', loreUz: 'Qonli tosh qal’asining kristall yadroli hukmdori.', loreEn: 'Astral Reactor of Bloodstone Keep.' },
   { bossKind: 'yggdrasil', name: 'Yggdrassil', realmLabel: 'World 5', phase: 1, accentColor: '#a855f7', tierLabel: 'Elder Ent', loreUz: 'Qadimiy shom daraxtining ruhi.', loreEn: 'Elder Ent of Twilight.' },
   { bossKind: 'chimera', name: 'Crystal Chimera', realmLabel: 'World 6', phase: 1, accentColor: '#e879f9', tierLabel: 'Abomination', loreUz: 'Alkimyogar laboratoriyasining uch boshli mahluqi.', loreEn: 'Abomination of the Hex Vault.' },
   { bossKind: 'timekeeper', name: 'The Timekeeper', realmLabel: 'World 7', phase: 1, accentColor: '#f59e0b', tierLabel: 'Chronomancer', loreUz: 'Abadiy soat g‘ildiraklari qo‘riqchisi.', loreEn: 'Warden of Eternal Gears.' },
@@ -601,9 +601,9 @@ export const BOSS_TROPHIES: BossTrophyDef[] = [
   { bossKind: 'magma_colossus', name: 'Magma Colossus', realmLabel: 'Hell 5', phase: 2, accentColor: '#fb923c', tierLabel: 'Colossus', loreUz: 'Eritilgan magma devoni.', loreEn: 'Behemoth of Molten Depths.' },
   { bossKind: 'chain_sovereign', name: 'Chain Sovereign', realmLabel: 'Hell 6', phase: 2, accentColor: '#ef4444', tierLabel: 'Sovereign', loreUz: 'Jahannam zanjirlarining shohi.', loreEn: 'Tyrant of Infernal Shackles.' },
   { bossKind: 'hellforge_titan', name: 'Hellforge Titan', realmLabel: 'Hell 7', phase: 2, accentColor: '#f59e0b', tierLabel: 'Titan', loreUz: 'Do‘zax temirxonasi devori.', loreEn: 'Forgemaster of Eternal Flame.' },
-  { bossKind: 'nightmare_ducal', name: 'Nightmare Ducal', realmLabel: 'Hell 8', phase: 2, accentColor: '#c084fc', tierLabel: 'Duke', loreUz: 'Dahshatli tushlar gersogi.', loreEn: 'Archduke of Dread Illusions.' },
-  { bossKind: 'obsidian_monarch', name: 'Obsidian Monarch', realmLabel: 'Hell 9', phase: 2, accentColor: '#f43f5e', tierLabel: 'Monarch', loreUz: 'Qora tosh qal’asining monarxi.', loreEn: 'Emperor of Obsidian Bastion.' },
-  { bossKind: 'inferno_overlord', name: 'Inferno Overlord', realmLabel: 'Hell 10', phase: 2, accentColor: '#fb7185', tierLabel: 'Overlord', loreUz: 'Jahannam olovi sarkardasi.', loreEn: 'Supreme Marshal of the Inferno.' },
+  { bossKind: 'seraphiel_fallen', name: 'Seraphiel, Fallen Seraph', realmLabel: 'Hell 8', phase: 2, accentColor: '#c084fc', tierLabel: 'Fallen Seraph', loreUz: 'Olti qanotli zulmat farishtasi.', loreEn: 'Six-Winged Sovereign of Dread.' },
+  { bossKind: 'malgrath_abyssblade', name: 'Malgrath, Abyssblade', realmLabel: 'Hell 9', phase: 2, accentColor: '#e879f9', tierLabel: 'Abyssblade', loreUz: 'Bo‘shliq qilichli qora monarx.', loreEn: 'Shadow Monarch of the Void Greatsword.' },
+  { bossKind: 'drakthar_hydra', name: 'Drakthar, Tri-Headed Hydra', realmLabel: 'Hell 10', phase: 2, accentColor: '#f97316', tierLabel: 'Pyre Hydra', loreUz: 'Uch boshli jahannam olov ajdahosi.', loreEn: 'Pyre Dragon of the Eternal Inferno.' },
   { bossKind: 'hell_emperor', name: 'Azrathor, Hell Emperor', realmLabel: 'Secret Hell', phase: 2, accentColor: '#ef4444', tierLabel: 'Supreme Emperor', loreUz: 'Qizil Taxtning mutlaq Jahannam Imperatori.', loreEn: 'Supreme Hell Emperor of the Crimson Throne.' },
 ];
 

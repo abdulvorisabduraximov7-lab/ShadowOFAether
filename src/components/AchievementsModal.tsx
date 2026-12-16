@@ -153,6 +153,10 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
       aria-label={t.achievementsTitle}
     >
       <div className="relative w-full max-w-6xl max-h-[94vh] overflow-y-auto aether-scroll rounded-2xl border border-amber-400/40 aaa-glass-panel p-4 sm:p-6 space-y-4 animate-modal-reveal">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/75 to-transparent"
+        />
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
           <div className="flex items-center gap-3">
@@ -171,7 +175,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
                   {claimedCount} {t.claimedLabel}
                 </span>
                 {claimableCount > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 text-[10px] font-extrabold tabular-nums animate-pulse">
+                  <span className="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 text-[10px] font-extrabold tabular-nums shadow-[0_0_12px_rgba(52,211,153,0.65)]">
                     {claimableCount} {t.readyToClaimTag}
                   </span>
                 )}

@@ -33,6 +33,7 @@ import {
   RaceCrownEmblem,
   RacePassiveEmblem,
   RacePortraitArtwork,
+  RaceSkillGlyph,
 } from './RaceCrest';
 import { RankCrest } from './RankCrest';
 
@@ -83,8 +84,10 @@ export const ProfileRankModal: React.FC<ProfileRankModalProps> = ({
   const [copiedId, setCopiedId] = useState(false);
 
   useEffect(() => {
-    setNickDraft(nickname);
-  }, [nickname]);
+    if (!savingNick) {
+      setNickDraft(nickname);
+    }
+  }, [nickname, savingNick]);
 
   const isUz = lang === 'uz';
   const isRu = lang === 'ru';
@@ -276,7 +279,10 @@ export const ProfileRankModal: React.FC<ProfileRankModalProps> = ({
                 type="text"
                 maxLength={20}
                 value={nickDraft}
-                onChange={(e) => setNickDraft(e.target.value.slice(0, 20))}
+                onChange={(e) => {
+                  setNickDraft(e.target.value.slice(0, 20));
+                  if (nickError) setNickError(null);
+                }}
                 placeholder={t.nicknamePlaceholder}
                 className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-slate-900/95 border border-purple-400/35 text-sm font-semibold text-white placeholder-slate-500 focus:outline-none focus:border-purple-300"
               />
@@ -347,18 +353,26 @@ export const ProfileRankModal: React.FC<ProfileRankModalProps> = ({
                 activeTokens
                   ? {
                       borderColor: `${activeTokens.frameStroke}cc`,
-                      boxShadow: `0 12px 36px rgba(0,0,0,0.65), 0 0 28px ${activeTokens.glowRgba.replace('0.5', '0.24')}`,
+                      boxShadow: `0 14px 40px rgba(0,0,0,0.7), 0 0 32px ${activeTokens.glowRgba.replace('0.5', '0.26')}`,
                     }
                   : undefined
               }
             >
+              {activeTokens && (
+                <>
+                  <span aria-hidden="true" className="pointer-events-none absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 rounded-tl-xl" style={{ borderColor: activeTokens.frameHighlight }} />
+                  <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0 w-4 h-4 border-t-2 border-r-2 rounded-tr-xl" style={{ borderColor: activeTokens.frameHighlight }} />
+                  <span aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 w-4 h-4 border-b-2 border-l-2 rounded-bl-xl" style={{ borderColor: activeTokens.frameHighlight }} />
+                  <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 w-4 h-4 border-b-2 border-r-2 rounded-br-xl" style={{ borderColor: activeTokens.frameHighlight }} />
+                </>
+              )}
               <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0 flex-1">
                   {/* Ornate HD Race Portrait Frame with Perched Crown */}
-                  <div className="relative shrink-0 self-start sm:self-center pt-3">
+                  <div className="relative shrink-0 self-start sm:self-center pt-3.5">
                     {selectedRace && (
                       <div className="absolute -top-1 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
-                        <RaceCrownEmblem raceId={selectedRace} className="w-16 h-6" />
+                        <RaceCrownEmblem raceId={selectedRace} className="w-20 h-7" />
                       </div>
                     )}
                     <div
@@ -439,23 +453,31 @@ export const ProfileRankModal: React.FC<ProfileRankModalProps> = ({
                                 key={key}
                                 className={`flex items-center gap-1.5 rounded-md border px-2 py-1 ${
                                   sk.isUltimate
-                                    ? 'bg-amber-950/40 border-amber-400/55'
-                                    : 'bg-slate-950/75 border-white/10'
+                                    ? 'bg-amber-950/45 border-amber-400/65 shadow-[0_0_12px_rgba(251,191,36,0.18)]'
+                                    : 'bg-slate-950/82 border-white/12'
                                 }`}
                               >
                                 <span
                                   className="w-5 h-5 rounded flex items-center justify-center font-mono text-[11px] font-black shrink-0 border"
                                   style={{
                                     color: sk.isUltimate ? '#fef08a' : activeRaceDef.palette.primary,
-                                    borderColor: `${activeRaceDef.palette.primary}75`,
+                                    borderColor: sk.isUltimate ? 'rgba(251,191,36,0.75)' : `${activeRaceDef.palette.primary}75`,
                                     backgroundColor: '#06040f',
                                   }}
                                 >
                                   {key}
                                 </span>
                                 <div className="min-w-0 flex-1">
-                                  <div className="text-[10.5px] font-bold text-white truncate">
-                                    {sk.name}
+                                  <div className="flex items-center gap-1 text-[10.5px] font-bold text-white truncate">
+                                    {selectedRace && (
+                                      <RaceSkillGlyph
+                                        raceId={selectedRace}
+                                        skillKey={key}
+                                        color={sk.isUltimate ? '#fde047' : activeRaceDef.palette.primary}
+                                        size={11}
+                                      />
+                                    )}
+                                    <span className="truncate">{sk.name}</span>
                                   </div>
                                   {sk.isUltimate && (
                                     <div className="text-[8.5px] font-black uppercase text-amber-300">

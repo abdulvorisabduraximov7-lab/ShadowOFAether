@@ -368,6 +368,168 @@
         }
       },
       "required": ["uid", "nickKey", "nickname", "createdAt", "updatedAt"]
+    },
+    "ArenaDuel": {
+      "title": "ArenaDuel",
+      "description": "Real-time 1v1 Online Arena duel room managing challenge invitations, sword/wager selection, mutual arena world agreement, sword escrow, combat state, 180s timer, and winner-takes-all transfer.",
+      "type": "object",
+      "properties": {
+        "duelId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "declined", "cancelled", "lobby", "active", "finished"] },
+        "challengerUid": { "type": "string", "maxLength": 128 },
+        "challengerNickname": { "type": "string", "maxLength": 20 },
+        "challengerRace": { "type": "string", "enum": ["angel", "demon", "hybrid", "shadow", "none"] },
+        "challengerRankId": { "type": "string" },
+        "challengerSwordId": { "type": "string", "maxLength": 64 },
+        "challengerStakeSwordId": { "type": "string", "maxLength": 64 },
+        "challengerReady": { "type": "boolean" },
+        "challengerEscrowed": { "type": "boolean" },
+        "challengerArenaChoice": { "type": "string" },
+        "challengerState": { "type": "object" },
+        "opponentUid": { "type": "string", "maxLength": 128 },
+        "opponentNickname": { "type": "string", "maxLength": 20 },
+        "opponentRace": { "type": "string", "enum": ["angel", "demon", "hybrid", "shadow", "none"] },
+        "opponentRankId": { "type": "string" },
+        "opponentSwordId": { "type": "string", "maxLength": 64 },
+        "opponentStakeSwordId": { "type": "string", "maxLength": 64 },
+        "opponentReady": { "type": "boolean" },
+        "opponentEscrowed": { "type": "boolean" },
+        "opponentArenaChoice": { "type": "string" },
+        "opponentState": { "type": "object" },
+        "agreedArenaId": { "type": "string" },
+        "startedAtMs": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "winnerUid": { "type": "string" },
+        "loserUid": { "type": "string" },
+        "endReason": { "type": "string", "enum": ["", "ko", "timeout", "forfeit"] },
+        "challengerRefunded": { "type": "boolean" },
+        "opponentRefunded": { "type": "boolean" },
+        "stakesClaimedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["duelId", "status", "challengerUid", "opponentUid", "durationSec", "createdAt", "updatedAt"]
+    },
+    "ArenaHit": {
+      "title": "ArenaHit",
+      "description": "Real-time PvP combat hit event emitted by an attacker to the rival in an active ArenaDuel.",
+      "type": "object",
+      "properties": {
+        "hitId": { "type": "string", "maxLength": 128 },
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "damage": { "type": "integer" },
+        "knockbackX": { "type": "number" },
+        "knockbackY": { "type": "number" },
+        "fxKind": { "type": "string", "maxLength": 48 },
+        "burn": { "type": "boolean" },
+        "slow": { "type": "boolean" },
+        "seq": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hitId", "fromUid", "toUid", "damage", "seq", "createdAt"]
+    },
+    "UserRace": {
+      "title": "UserRace",
+      "description": "Dedicated per-account player race persistence record kept across sessions until changed for 1,000 diamonds.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "race": {
+          "type": "string",
+          "enum": ["angel", "demon", "hybrid", "shadow"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "race", "updatedAt"]
+    },
+    "SupportReport": {
+      "title": "SupportReport",
+      "description": "Player-submitted bug report, balance issue, or feedback ticket directed to support email abdulvorisabduraximov7@gmail.com.",
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["bug", "balance", "graphics", "account", "suggestion"]
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1000
+        },
+        "worldContext": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "supportEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "reviewed", "resolved"]
+        },
+        "ownerNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reportId",
+        "senderUid",
+        "senderName",
+        "senderEmail",
+        "category",
+        "subject",
+        "message",
+        "worldContext",
+        "supportEmail",
+        "status",
+        "ownerNote",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -400,6 +562,30 @@
         "$ref": "#/entities/OwnerGift"
       },
       "description": "Owner-dispatched gifts for players to accept or decline in the Owner Gifts menu."
+    },
+    "/arena_duels/{duelId}": {
+      "schema": {
+        "$ref": "#/entities/ArenaDuel"
+      },
+      "description": "1v1 Online Arena duel sessions including invites, pre-duel lobby, sword stakes, mutual arena selection, live combat snapshots, and settlement."
+    },
+    "/arena_duels/{duelId}/hits/{hitId}": {
+      "schema": {
+        "$ref": "#/entities/ArenaHit"
+      },
+      "description": "Per-hit PvP combat packets exchanged during an active 1v1 Arena duel."
+    },
+    "/user_races/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserRace"
+      },
+      "description": "Dedicated verified per-user race persistence document synced alongside users/{userId}."
+    },
+    "/support_reports/{reportId}": {
+      "schema": {
+        "$ref": "#/entities/SupportReport"
+      },
+      "description": "Player bug reports and feedback tickets sent through Settings Support to the game owner (abdulvorisabduraximov7@gmail.com)."
     }
   }
 }

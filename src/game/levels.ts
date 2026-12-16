@@ -205,7 +205,7 @@ export const LEVELS: LevelConfig[] = [
       {
         speaker: 'Lumina',
         portrait: 'spirit',
-        text: 'Steel your heart, Kael. Beyond lies the Bloodstone Citadel and the mighty Crystal Tyrant!',
+        text: 'Steel your heart, Kael. Beyond lies Bloodstone Keep and Vorthak, the Core Sovereign!',
       },
     ],
     boss: {
@@ -249,34 +249,34 @@ export const LEVELS: LevelConfig[] = [
 
   // =========================================================================
   // WORLD 4: BLOODSTONE STRONGHOLD (Corrupted Aether Core)
-  // Exclusive Demons: Aether Drainer (l), Core Juggernaut (j), Void Valkyrie (q)
-  // Boss: Crystal Tyrant (1520 HP, 160 Shield)
+  // Exclusive Demons: Aether Drainer (l), Crystal Behemoth (j), Void Valkyrie (q)
+  // Boss: Vorthak, Core Sovereign (1520 HP, 160 Shield)
   // =========================================================================
   {
     id: 3,
     key: 'stronghold',
     name: 'World 4: Bloodstone Citadel',
-    subtitle: 'Shatter the Crystal Tyrant & Break Into Outer Realms',
+    subtitle: 'Shatter Vorthak, Core Sovereign & Break Into Outer Realms',
     theme: 'stronghold',
     phase: 1,
-    unlockMessage: 'Bloodstone Citadel — Shatter the Crystal Tyrant!',
+    unlockMessage: 'Bloodstone Citadel — Shatter Vorthak, Core Sovereign!',
     introDialogue: [
       {
         speaker: 'Malakor',
         portrait: 'boss',
-        text: 'You dare trespass into my Bloodstone Citadel? My Core Juggernauts and Void Valkyries will tear you apart!',
+        text: 'You dare trespass into my Bloodstone Citadel? My Crystal Behemoths and Void Valkyries will tear you apart!',
       },
       {
         speaker: 'Kael',
         portrait: 'hero',
-        text: 'Even Aether Drainers and your regenerating Crystal Shield cannot stand against my Astral Reaper!',
+        text: 'Even Aether Drainers and Vorthak’s regenerating Core Shield cannot stand against my Astral Reaper!',
       },
     ],
     outroDialogue: [
       {
         speaker: 'Malakor',
         portrait: 'boss',
-        text: 'You shattered my bastion... yet six darker realms stand between you and my Sanctum!',
+        text: 'You shattered my reactor titan... yet six darker realms stand between you and my Sanctum!',
       },
       {
         speaker: 'Lumina',
@@ -285,9 +285,9 @@ export const LEVELS: LevelConfig[] = [
       },
     ],
     boss: {
-      kind: 'crystal_tyrant',
-      name: 'Crystal Tyrant',
-      title: 'Supreme Sovereign of Bloodstone',
+      kind: 'vorthak_core',
+      name: 'Vorthak, Core Sovereign',
+      title: 'Astral Reactor of Bloodstone Keep',
       tx: 196,
       ty: 12,
       hp: 1520,
@@ -729,7 +729,7 @@ export const LEVELS: LevelConfig[] = [
       {
         speaker: 'Lumina',
         portrait: 'spirit',
-        text: 'Golden obelisks blaze in the final outer realm! Gold Gorgons, Obsidian Guardians, Crimson Executioners, and Ash Priests await!',
+        text: 'Golden obelisks blaze in the final outer realm! Gold Gorgons, Obsidian Golems, Crimson Executioners, and Ash Priests await!',
       },
       {
         speaker: 'Kael',
@@ -1328,29 +1328,29 @@ export const LEVELS: LevelConfig[] = [
     id: 18,
     key: 'hell_nightmare',
     name: 'Hell VIII: Nightmare Spire',
-    subtitle: 'Ascend the Violet Horrors & Slay Nightmare Ducal',
+    subtitle: 'Ascend the Violet Horrors & Slay Seraphiel, Fallen Seraph',
     theme: 'hell_nightmare',
     phase: 2,
     unlockedSpell: 'void_cataclysm',
-    unlockMessage: 'Hell Gate VIII Breached — Nightmare Ducal Awakened!',
+    unlockMessage: 'Hell Gate VIII Breached — Seraphiel, Fallen Seraph Awakened!',
     introDialogue: [
       {
         speaker: 'Lumina',
         portrait: 'spirit',
-        text: 'Phantasm flames burn violet in the Nightmare Spire. Time your dodges against Nightmare Ducal!',
+        text: 'Cursed six-winged flames burn violet in the Nightmare Spire. Time your dodges against Seraphiel, Fallen Seraph!',
       },
     ],
     outroDialogue: [
       {
         speaker: 'Kael',
         portrait: 'hero',
-        text: 'Nightmares scatter before our light. Only three sovereigns remain!',
+        text: 'Even a fallen seraph bows before our light. Only three sovereigns remain!',
       },
     ],
     boss: {
-      kind: 'nightmare_ducal',
-      name: 'Nightmare Ducal',
-      title: 'Phantom Duke of Endless Terror',
+      kind: 'seraphiel_fallen',
+      name: 'Seraphiel, Fallen Seraph',
+      title: 'Six-Winged Sovereign of Dread',
       tx: 155,
       ty: 12,
       hp: 20000,
@@ -1392,29 +1392,29 @@ export const LEVELS: LevelConfig[] = [
     id: 19,
     key: 'hell_obsidian',
     name: 'Hell IX: Obsidian Citadel',
-    subtitle: 'Shatter the Black Fortress & Defeat Obsidian Monarch',
+    subtitle: 'Shatter the Black Fortress & Defeat Malgrath, Abyssblade',
     theme: 'hell_obsidian',
     phase: 2,
     unlockedSpell: 'void_cataclysm',
-    unlockMessage: 'Hell Gate IX Breached — Obsidian Monarch Shattered!',
+    unlockMessage: 'Hell Gate IX Breached — Malgrath, Abyssblade Shattered!',
     introDialogue: [
       {
         speaker: 'Lumina',
         portrait: 'spirit',
-        text: 'Armored Abyssal Knights & Obsidian Colossi line the basalt ramparts!',
+        text: 'Armored Dread Horn Knights & Magma Brutes line the basalt ramparts!',
       },
     ],
     outroDialogue: [
       {
         speaker: 'Kael',
         portrait: 'hero',
-        text: 'The black citadel falls! Only the Inferno Storm and the Hell Emperor stand ahead!',
+        text: 'Malgrath’s abyssblade is broken! Only the Inferno Storm and the Hell Emperor stand ahead!',
       },
     ],
     boss: {
-      kind: 'obsidian_monarch',
-      name: 'Obsidian Monarch',
-      title: 'Iron King of Black Basalt',
+      kind: 'malgrath_abyssblade',
+      name: 'Malgrath, Abyssblade',
+      title: 'Shadow Monarch of the Void Greatsword',
       tx: 155,
       ty: 12,
       hp: 23500,
@@ -1456,29 +1456,29 @@ export const LEVELS: LevelConfig[] = [
     id: 20,
     key: 'hell_inferno',
     name: 'Hell X: Inferno Maelstrom',
-    subtitle: 'Braving the Firestorm & Slaying Inferno Overlord',
+    subtitle: 'Braving the Firestorm & Slaying Drakthar, Tri-Headed Hydra',
     theme: 'hell_inferno',
     phase: 2,
     unlockedSpell: 'void_cataclysm',
-    unlockMessage: 'Hell Gate X Breached — Inferno Overlord Vanquished!',
+    unlockMessage: 'Hell Gate X Breached — Drakthar, Tri-Headed Hydra Vanquished!',
     introDialogue: [
       {
         speaker: 'Lumina',
         portrait: 'spirit',
-        text: 'The skies burn molten-gold! Inferno Overlord unleashes relentless meteor storms!',
+        text: 'The skies burn molten-gold! Drakthar, Tri-Headed Hydra unleashes relentless firestorms!',
       },
     ],
     outroDialogue: [
       {
         speaker: 'Kael',
         portrait: 'hero',
-        text: 'The final bastion stands open. Next awaits the Throne of the Hell Emperor!',
+        text: 'The three-headed dragon falls! Next awaits the Throne of the Hell Emperor!',
       },
     ],
     boss: {
-      kind: 'inferno_overlord',
-      name: 'Inferno Overlord',
-      title: 'Harbinger of the Eternal Flame',
+      kind: 'drakthar_hydra',
+      name: 'Drakthar, Tri-Headed Hydra',
+      title: 'Pyre Dragon of the Eternal Inferno',
       tx: 155,
       ty: 12,
       hp: 27500,

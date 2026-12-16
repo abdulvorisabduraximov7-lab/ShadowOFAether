@@ -698,7 +698,7 @@ export const DiamondShopModal: React.FC<DiamondShopModalProps> = ({
             </div>
 
             <div className="relative space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-emerald-400/55 bg-emerald-500/15 text-[11px] font-extrabold tracking-widest text-emerald-200 uppercase">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md border border-emerald-400/55 bg-emerald-500/15 text-[11px] font-extrabold tracking-widest text-emerald-200 uppercase">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>{c.receiptBadge}</span>
               </div>
@@ -797,17 +797,17 @@ export const DiamondShopModal: React.FC<DiamondShopModalProps> = ({
                           active
                         )}`}
                       >
-                        {/* Left Forged Energy Bar */}
+                        {/* Top Forged Specular Edge Highlight */}
                         <span
                           aria-hidden="true"
-                          className={`absolute left-0 top-1.5 bottom-1.5 w-[3.5px] transition-transform duration-200 origin-center ${
+                          className={`pointer-events-none absolute inset-x-0 top-0 h-px transition-opacity duration-200 ${
                             active
                               ? isUltraVip
-                                ? 'scale-y-100 bg-gradient-to-b from-amber-200 via-rose-400 to-purple-500 shadow-[0_0_14px_#f43f5e]'
+                                ? 'opacity-95 bg-gradient-to-r from-amber-200 via-rose-400 to-purple-500'
                                 : isImmortal || pkg.accent === 'gold' || pkg.accent === 'amber'
-                                ? 'scale-y-100 bg-gradient-to-b from-amber-100 via-amber-400 to-cyan-300 shadow-[0_0_12px_#fbbf24]'
-                                : 'scale-y-100 bg-gradient-to-b from-white via-cyan-300 to-sky-400 shadow-[0_0_12px_#38bdf8]'
-                              : 'scale-y-0 bg-slate-500'
+                                ? 'opacity-95 bg-gradient-to-r from-amber-100 via-amber-400 to-cyan-300'
+                                : 'opacity-95 bg-gradient-to-r from-white via-cyan-300 to-sky-400'
+                              : 'opacity-0'
                           }`}
                         />
 

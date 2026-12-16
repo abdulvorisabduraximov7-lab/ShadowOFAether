@@ -1,6 +1,7 @@
 import type { ThemePalette } from './sprites';
 import type { WorldTheme } from './types';
 import { render3DCrystalParticle, render3DFlameCore } from './objects3d';
+import { isArenaTheme, renderArenaBackground25D } from './arenaWorlds';
 
 /**
  * True Volumetric 2.5D Parallax World Backgrounds for all 11 Shadow of Aether worlds.
@@ -906,6 +907,11 @@ export function renderWorldBackground25D(
   worldW: number,
   worldH: number
 ): void {
+  if (isArenaTheme(theme)) {
+    renderArenaBackground25D(ctx, theme, camX, camY, t, pal);
+    return;
+  }
+
   const yFar = clamp(-camY * 0.03, -12, 12);
   const yMid = clamp(-camY * 0.07, -20, 20);
   const yNear = clamp(-camY * 0.11, -28, 28);
@@ -1223,17 +1229,26 @@ export function renderWorldBackground25D(
         '#081b1c',
         'rgba(167, 243, 208, 0.42)'
       );
-      // Swaying hanging emerald vines beneath viaduct arches
-      ctx.strokeStyle = 'rgba(52, 211, 153, 0.48)';
+      // Swaying hanging emerald vines & glowing forest blossom lanterns beneath viaduct arches
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.52)';
       ctx.lineWidth = 1.1;
       for (let v = 0; v < 5; v++) {
         const vx = bx + 26 + v * 36;
         const sway = Math.sin(t * 1.7 + v + i) * 3.5;
+        const vLen = 38 + (v % 2) * 10;
         ctx.beginPath();
         ctx.moveTo(vx, by + 7);
-        ctx.quadraticCurveTo(vx + sway * 0.6, by + 24, vx + sway, by + 38 + (v % 2) * 10);
+        ctx.quadraticCurveTo(vx + sway * 0.6, by + 24, vx + sway, by + vLen);
         ctx.stroke();
+        if (v % 2 === 0) {
+          ctx.fillStyle = 'rgba(190, 242, 100, 0.72)';
+          ctx.beginPath();
+          ctx.arc(vx + sway, by + vLen + 1.5, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
+      // Shrine brazier atop viaduct terrace
+      render3DFlameCore(ctx, bx + 98, by - 5, 3.0, t + i, '#34d399', '#ecfccb');
     }
   } else if (theme === 'ruins') {
     // World 2: Stepped 2.5D Sandstone Ziggurats + Extruded Obelisks + Desert Viaduct
@@ -1658,6 +1673,14 @@ export function renderWorldBackground25D(
         ctx.arc(bX, bY, 1.8 - b * 0.3, 0, Math.PI * 2);
         ctx.fill();
       }
+      // Copper-arcane glowing conduit pipe connecting bays
+      ctx.strokeStyle = 'rgba(232, 121, 249, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(vx + vw * 0.5, vy + 24);
+      ctx.quadraticCurveTo(vx + 56, vy + 40, bx + bayStep, vy + 22);
+      ctx.stroke();
+
       // 2.5D Curved Leviathan Ribcage arch wrapping vaulted lab depth
       ctx.save();
       ctx.strokeStyle = 'rgba(129, 140, 248, 0.24)';
@@ -1725,12 +1748,27 @@ export function renderWorldBackground25D(
       ctx.fill();
     }
 
-    // True 2.5D Extruded Interlocking Brass Gears
+    // True 2.5D Extruded Interlocking Brass Gears + Astral Clock Dial Ring
     for (let i = 0; i < gearSpecs.length; i++) {
       const g = gearSpecs[i];
       const wrapW = worldW + 120;
       const gx = ((g.baseX - camX * g.pSpeed) % wrapW + wrapW) % wrapW - 60;
       const gy = g.y + yMid;
+      if (i % 2 === 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.18)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(gx, gy, g.r + 12, 0, Math.PI * 2);
+        ctx.stroke();
+        // Rotating clock hand inside major dial
+        const handAng = t * g.speed * 0.45 + i;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy);
+        ctx.lineTo(gx + Math.cos(handAng) * (g.r + 9), gy + Math.sin(handAng) * (g.r + 9));
+        ctx.stroke();
+        ctx.restore();
+      }
       drawExtrudedGear25D(
         ctx,
         gx,
@@ -1828,6 +1866,20 @@ export function renderWorldBackground25D(
       const fy = 188 + yMid * 0.65;
       drawExtrudedBox25D(ctx, fx, fy - 56, 36, 66, 9, 6.5, '#132145', '#283d70', '#091129');
       drawExtrudedBox25D(ctx, fx - 5, fy - 64, 46, 8, 9, 6.5, '#1b2c59', '#38bdf8', '#0b1430');
+      if (i % 2 === 1) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const sw = Math.sin(t * 0.9 + i) * 32;
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.14)';
+        ctx.beginPath();
+        ctx.moveTo(fx + 18, fy - 66);
+        ctx.lineTo(fx + 140 + sw, fy - 110);
+        ctx.lineTo(fx + 150 + sw, fy - 82);
+        ctx.closePath();
+        ctx.fill();
+        render3DFlameCore(ctx, fx + 18, fy - 69, 3.2, t + i, '#38bdf8', '#e0f2fe');
+        ctx.restore();
+      }
     }
 
     // Back ocean plane + moonlight specular reflection track
@@ -1985,7 +2037,7 @@ export function renderWorldBackground25D(
         'rgba(255,255,255,0.85)'
       );
 
-      // Foreground 2.5D Sandstone Colonnade Gallery with teal turquoise inlaid trim
+      // Foreground 2.5D Sandstone Colonnade Gallery with teal turquoise inlaid trim + Solar Sky Pillar Beam
       const colX = px + 84;
       drawExtrudedViaduct25D(
         ctx,
@@ -2002,6 +2054,8 @@ export function renderWorldBackground25D(
         '#3d1510',
         'rgba(45, 212, 191, 0.55)'
       );
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.09)';
+      ctx.fillRect(px - 2, 0, 4, by - 128 + capBob);
     }
   } else if (theme === 'secret') {
     // World 11 ('secret'): Celestial Astral Sanctum (ZERO PINK! Gold, ivory marble, cyan starlight; NEVER rendered in hell_*!)
@@ -2073,7 +2127,7 @@ export function renderWorldBackground25D(
       drawExtrudedBox25D(ctx, tx - 3, iy - 26, 36, 4, 4, 3, '#fde047', '#fef9c3', '#ca8a04');
       drawExtrudedPyramid25D(ctx, tx + 15, iy - 38, 17, 17, 12, 4, 3, '#ffffff', '#94a3b8');
 
-      // Cascading starlight waterfall plunging off the island cliff
+      // Cascading starlight waterfall plunging off the island cliff + Golden Astrolabe Ring
       const wfX = ix + iw * 0.72;
       const wfGrad = ctx.createLinearGradient(wfX, iy + 6, wfX, worldH);
       wfGrad.addColorStop(0, 'rgba(224, 242, 254, 0.62)');
@@ -2081,6 +2135,17 @@ export function renderWorldBackground25D(
       wfGrad.addColorStop(1, 'rgba(125, 211, 252, 0)');
       ctx.fillStyle = wfGrad;
       ctx.fillRect(wfX - 3, iy + 6, 6, worldH - iy);
+
+      ctx.save();
+      ctx.translate(tx + 15, iy - 42);
+      ctx.scale(1, 0.38);
+      ctx.rotate(t * 0.4 + idx);
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.42)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -2136,7 +2201,8 @@ export function renderWorldBackground25D(
         }
         drawExtrudedPyramid25D(ctx, bx + 114, by - 58, 26, 28, 58, 7, 4, '#7c2d12', '#1f0904', 'rgba(253, 224, 71, 0.28)');
       } else if (theme === 'hell_ash') {
-        // Hell II: Shattered Cinder Ruins, Cracked Ash Obelisks & Swirling Wind-Ash Streaks
+        // Hell II: Shattered Cinder Viaduct Arches, Cracked Ash Obelisks & Swirling Wind-Ash Streaks
+        drawExtrudedViaduct25D(ctx, bx, 168 + yMid, 148, 56, 3, 6, 4, '#18181b', '#3f3f46', '#09090b', '#0f0f14', 'rgba(251, 146, 60, 0.35)');
         const ah = 98 + (Math.abs(idx * 23) % 34);
         drawExtrudedBox25D(ctx, bx + 14, by - ah, 26, ah, 8, 5, '#27272a', '#71717a', '#09090b', '#fb923c');
         // Glowing fissure rune carved down obelisk
@@ -2145,7 +2211,7 @@ export function renderWorldBackground25D(
         drawExtrudedBox25D(ctx, bx + 64, by - 68, 22, 68, 6, 4, '#3f3f46', '#9ca3af', '#09090b', '#f43f5e');
         render3DFlameCore(ctx, bx + 75, by - 73, 4.6, t + idx, '#f97316', '#fde047', true);
         // Wind-blown drifting cinder wisps
-        ctx.strokeStyle = 'rgba(251, 146, 60, 0.28)';
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.32)';
         ctx.lineWidth = 1.2;
         for (let s = 0; s < 4; s++) {
           const sx = bx + ((t * 58 + s * 38) % 145);
@@ -2189,26 +2255,27 @@ export function renderWorldBackground25D(
           ctx.fillRect(bx + 80 + (lv % 2) * 2.6, 168 + yMid + drop * (worldH - 170), 2, 10);
         }
       } else if (theme === 'hell_void') {
-        // Hell IV: Floating Abyssal Crags + Rotating Dimensional Violet Rift Portals + Lightning
+        // Hell IV: Floating Abyssal Crags + Shattered Void Shards + Rotating Dimensional Violet Rift Portals
         const bob = Math.sin(t * 1.5 + idx * 1.4) * 7;
         drawExtrudedBox25D(ctx, bx + 16, 126 + bob + yMid, 54, 16, 8, 5, '#2e1065', '#9333ea', '#090314', '#d8b4fe');
         drawExtrudedPyramid25D(ctx, bx + 43, 142 + bob + yMid, 24, 24, 30, 6, 4, '#4c1d95', '#090314');
+        draw25DCrystalSpire(ctx, bx + 43, 126 + bob + yMid, 12, 34, -0.08, '#e879f9', '#9333ea', '#1e0842');
         // Rotating Abyssal Portal Rift
         ctx.save();
         ctx.translate(bx + 114, 102 - bob * 0.6 + yMid);
         ctx.rotate(t * 0.65 + idx);
         ctx.fillStyle = '#090212';
         ctx.beginPath();
-        ctx.ellipse(0, 0, 16, 7, 0.25, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 18, 8, 0.25, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#c084fc';
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.ellipse(0, 0, 24, 11, 0.25, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 26, 12, 0.25, 0, Math.PI * 2);
         ctx.stroke();
         ctx.strokeStyle = '#f43f5e';
         ctx.beginPath();
-        ctx.ellipse(0, 0, 16, 7, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 17, 7.5, -0.35, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       } else if (theme === 'hell_magma') {
@@ -2244,7 +2311,8 @@ export function renderWorldBackground25D(
         ctx.ellipse(bx + 62, worldH - gJet, 7, gJet, 0, 0, Math.PI * 2);
         ctx.fill();
       } else if (theme === 'hell_chains') {
-        // Hell VI: Giant Sky-Chains Descending from Orbit + Swinging Iron Smelter Cages + Sparks
+        // Hell VI: Iron Scaffold Towers + Giant Sky-Chains Descending from Orbit + Swinging Iron Smelter Cages
+        drawExtrudedBox25D(ctx, bx + 54, 96 + yMid, 24, 128, 7, 4, '#1e293b', '#475569', '#090c12', '#f97316');
         for (let c = 0; c < 2; c++) {
           const chX = bx + 28 + c * 74;
           const sway = Math.sin(t * 1.35 + idx + c) * 6;
@@ -2301,7 +2369,8 @@ export function renderWorldBackground25D(
         drawExtrudedBox25D(ctx, bx + 106, 110 + yMid, 24, 112, 8, 5, '#452a19', '#f59e0b', '#0f0703', '#fde047');
         render3DFlameCore(ctx, bx + 118, 104 + yMid, 5.4, t + idx, '#f97316', '#fde047', true);
       } else if (theme === 'hell_nightmare') {
-        // Hell VIII: Twisted Violet Nightmare Spires + Floating Blinking Demon Eye-Monoliths
+        // Hell VIII: Twisted Violet Nightmare Arches + Floating Blinking Demon Eye-Monoliths
+        drawExtrudedViaduct25D(ctx, bx + 6, 154 + yMid, 146, 70, 2, 6, 4, '#2e0b38', '#9d174d', '#0d0112', '#1a0321', 'rgba(240, 171, 252, 0.36)');
         const nh = 98 + (Math.abs(idx * 19) % 44);
         drawExtrudedPyramid25D(ctx, bx + 34, by - nh, 22, 22, nh, 7, 4, '#701a75', '#0d0112', '#f0abfc');
         const bob = Math.sin(t * 2 + idx) * 6;
@@ -2314,12 +2383,13 @@ export function renderWorldBackground25D(
         ctx.fillStyle = '#09010e';
         ctx.fillRect(bx + 99.2, 107 + bob + yMid, 1.6, 6);
       } else if (theme === 'hell_obsidian') {
-        // Hell IX: Razor-Sharp Teal-Obsidian Prism Citadels with Pulsing Crimson Laser Conduits
+        // Hell IX: Razor-Sharp Teal-Obsidian Prism Citadels & Faceted Obsidian Bridges with Crimson Conduits
         const oh = 108 + (Math.abs(idx * 29) % 42);
         drawExtrudedBox25D(ctx, bx + 20, by - oh, 28, oh, 9, 5, '#0f766e', '#2dd4bf', '#03080b', '#f43f5e');
         drawExtrudedPyramid25D(ctx, bx + 34, by - oh - 28, 15, 15, 28, 9, 5, '#5eead4', '#042f2e');
         ctx.fillStyle = `rgba(244, 63, 94, ${0.7 + 0.3 * Math.sin(t * 5 + idx)})`;
         ctx.fillRect(bx + 32, by - oh + 8, 3.5, oh - 12);
+        drawExtrudedBox25D(ctx, bx + 48, by - 46, 56, 8, 6, 4, '#0c131a', '#2dd4bf', '#03080b');
         draw25DCrystalSpire(ctx, bx + 104, by - 4, 15, 58, -0.15, '#5eead4', '#0f766e', '#03080b');
       } else if (theme === 'hell_inferno') {
         // Hell X: Erupting Mega-Volcanoes, Roaring Fire Pillars & Molten Shockwaves
@@ -2550,8 +2620,13 @@ export function renderWorldBackground25D(
           : e % 3 === 0
           ? 'rgba(253, 224, 71, 0.72)'
           : 'rgba(249, 115, 22, 0.68)';
+      const es = 1.6 + (e % 2) * 0.9;
       ctx.beginPath();
-      ctx.arc(ex, ey, 1.3 + (e % 2) * 0.8, 0, Math.PI * 2);
+      ctx.moveTo(ex, ey - es);
+      ctx.lineTo(ex + es * 0.72, ey);
+      ctx.lineTo(ex, ey + es);
+      ctx.lineTo(ex - es * 0.72, ey);
+      ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
@@ -2574,7 +2649,7 @@ export function renderWorldBackground25D(
 
   // Theme-colored slanted volumetric light shafts across depth planes
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalCompositeOperation = theme.startsWith('hell_') ? 'source-over' : 'lighter';
   const rayColors =
     theme === 'forest' || theme === 'yggdrasil'
       ? ['rgba(167, 243, 208, 0.11)', 'rgba(192, 132, 252, 0.08)', 'rgba(52, 211, 153, 0.07)']

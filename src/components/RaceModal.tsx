@@ -15,6 +15,7 @@ import {
   RaceCrownEmblem,
   RacePassiveEmblem,
   RacePortraitArtwork,
+  RaceSkillGlyph,
 } from './RaceCrest';
 import { SpinningDiamondIcon } from './SwordArt';
 
@@ -26,7 +27,7 @@ interface RaceModalProps {
   diamonds: number;
   isOwner: boolean;
   equippedSwordId: string;
-  onConfirmRace: (raceId: PlayerRaceId) => void;
+  onConfirmRace: (raceId: PlayerRaceId) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -58,6 +59,8 @@ export const RaceModal: React.FC<RaceModalProps> = ({
   onClose,
 }) => {
   const [inspectedRace, setInspectedRace] = useState<PlayerRaceId>(currentRace ?? 'angel');
+  const [savingRace, setSavingRace] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [activeTabByRace, setActiveTabByRace] = useState<Record<PlayerRaceId, 'passives' | 'skills'>>({
     angel: 'passives',
     demon: 'passives',
@@ -72,9 +75,29 @@ export const RaceModal: React.FC<RaceModalProps> = ({
   const isSameAsEquipped = currentRace === inspectedRace;
   const requiredCost = isOwner ? 0 : currentRace === null ? RACE_UNLOCK_COST : RACE_CHANGE_COST;
   const canAfford = isOwner || diamonds >= requiredCost;
-  const canConfirm = raceUnlocked && !isSameAsEquipped && canAfford;
+  const canConfirm = raceUnlocked && !isSameAsEquipped && canAfford && !savingRace;
 
-  const confirmButtonText = !raceUnlocked
+  const raceSaveErrorText =
+    lang === 'uz'
+      ? 'Irqni saqlashda xatolik yuz berdi. Qayta urinib ko‘ring.'
+      : lang === 'ru'
+      ? 'Не удалось сохранить расу. Попробуйте снова.'
+      : lang === 'tr'
+      ? 'Irk kaydedilemedi. Lütfen tekrar deneyin.'
+      : 'Failed to save race to your account. Please try again.';
+
+  const savingLabelText =
+    lang === 'uz'
+      ? 'Saqlanmoqda...'
+      : lang === 'ru'
+      ? 'Сохранение...'
+      : lang === 'tr'
+      ? 'Kaydediliyor...'
+      : 'Saving...';
+
+  const confirmButtonText = savingRace
+    ? savingLabelText
+    : !raceUnlocked
     ? t.world7RequiredTag
     : isSameAsEquipped
     ? t.selectedBtn
@@ -85,6 +108,79 @@ export const RaceModal: React.FC<RaceModalProps> = ({
     : isOwner
     ? `${t.confirmRaceBtn} (FREE)`
     : t.changeRaceBtn;
+
+  const handleConfirmClick = async () => {
+    if (!canConfirm) return;
+    setSavingRace(true);
+    setSaveError(null);
+    audio.playSfx('rankUp');
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        Promise.resolve(onConfirmRace(inspectedRace)),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 12000);
+        }),
+      ]);
+    } catch (err) {
+      console.error('Race save failed:', err);
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      let detailMsg = rawMsg;
+      try {
+        const parsed = JSON.parse(rawMsg) as { error?: string; operationType?: string; path?: string };
+        if (parsed && typeof parsed.error === 'string') {
+          detailMsg = `${parsed.error}${parsed.operationType ? ` (${parsed.operationType})` : ''}`;
+        }
+      } catch {
+        // plain string error
+      }
+      const lowMsg = detailMsg.toLowerCase();
+      if (rawMsg.includes('INSUFFICIENT_DIAMONDS')) {
+        setSaveError(t.needMoreDiamondsRace);
+      } else if (
+        rawMsg.includes('AUTH_REQUIRED') ||
+        rawMsg.includes('EMAIL_UNVERIFIED') ||
+        lowMsg.includes('unauthenticated')
+      ) {
+        setSaveError(
+          lang === 'uz'
+            ? 'Avval tasdiqlangan Google akkauntga kiring.'
+            : lang === 'ru'
+            ? 'Сначала войдите в подтвержденный Google-аккаунт.'
+            : 'Please sign in with a verified Google account first.'
+        );
+      } else if (
+        lowMsg.includes('firestore_timeout') ||
+        lowMsg.includes('timed out') ||
+        lowMsg.includes('offline') ||
+        lowMsg.includes('unavailable') ||
+        lowMsg.includes('could not reach') ||
+        lowMsg.includes('deadline-exceeded') ||
+        lowMsg.includes('aborted')
+      ) {
+        setSaveError(
+          lang === 'uz'
+            ? 'Server bilan aloqa sekin yoki uzilgan. Qayta urinib ko‘ring.'
+            : lang === 'ru'
+            ? 'Сервер не отвечает или нет сети. Попробуйте снова.'
+            : 'Server connection timed out or offline. Please try again.'
+        );
+      } else if (lowMsg.includes('quota')) {
+        setSaveError(
+          lang === 'uz'
+            ? 'Ma’lumotlar bazasi kunlik limiti tugagan.'
+            : lang === 'ru'
+            ? 'Превышена дневная квота базы данных.'
+            : 'Database daily quota exceeded.'
+        );
+      } else {
+        setSaveError(`${raceSaveErrorText} [${detailMsg.slice(0, 420)}]`);
+      }
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      setSavingRace(false);
+    }
+  };
 
   return (
     <div
@@ -124,11 +220,13 @@ export const RaceModal: React.FC<RaceModalProps> = ({
             </div>
             <button
               type="button"
+              disabled={savingRace}
               onClick={() => {
+                if (savingRace) return;
                 audio.playSfx('uiClose');
                 onClose();
               }}
-              className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-purple-300/35 bg-slate-950/90 text-xs font-semibold text-slate-200 hover:border-purple-300 cursor-pointer"
+              className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-purple-300/35 bg-slate-950/90 text-xs font-semibold text-slate-200 hover:border-purple-300 disabled:opacity-50 cursor-pointer"
             >
               <X className="w-4 h-4" />
               <span>{t.close}</span>
@@ -172,8 +270,9 @@ export const RaceModal: React.FC<RaceModalProps> = ({
               <div
                 key={race.id}
                 onClick={() => {
-                  if (!isSelected) {
+                  if (!isSelected && !savingRace) {
                     audio.playSfx('uiHover');
+                    setSaveError(null);
                     setInspectedRace(race.id);
                   }
                 }}
@@ -251,9 +350,16 @@ export const RaceModal: React.FC<RaceModalProps> = ({
                   </div>
                 </div>
 
-                {/* Ornate Passive Traits / Skills Toggle Divider */}
-                <div className="px-3 pt-2.5">
-                  <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#070410]/95 p-1 border border-white/12">
+                {/* Ornate Gothic Divider & Passive Traits / Skills Switch */}
+                <div className="px-3 pt-2.5 space-y-1.5">
+                  <div className="flex items-center gap-1.5 px-1" aria-hidden="true">
+                    <span className="flex-1 h-px" style={{ background: `linear-gradient(90deg, transparent, ${tokens.frameStroke}95)` }} />
+                    <span className="text-[9px] tracking-[0.22em] font-black uppercase" style={{ color: tokens.frameHighlight }}>
+                      ✦ {activeTab === 'passives' ? t.passiveTraitsLabel : 'Q · F · E · R'} ✦
+                    </span>
+                    <span className="flex-1 h-px" style={{ background: `linear-gradient(270deg, transparent, ${tokens.frameStroke}95)` }} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#06030e]/95 p-1 border border-white/12">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -261,9 +367,9 @@ export const RaceModal: React.FC<RaceModalProps> = ({
                         audio.playSfx('ui');
                         setActiveTabByRace((prev) => ({ ...prev, [race.id]: 'passives' }));
                       }}
-                      className={`py-1 rounded-md text-[10.5px] font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
+                      className={`py-1 rounded-md text-[10.5px] font-extrabold uppercase tracking-wider transition-all cursor-pointer ${
                         activeTab === 'passives'
-                          ? 'bg-purple-500/35 text-white border border-purple-300/55'
+                          ? 'bg-purple-500/35 text-white border border-purple-300/60 shadow-[0_0_10px_rgba(168,85,247,0.3)]'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -276,9 +382,9 @@ export const RaceModal: React.FC<RaceModalProps> = ({
                         audio.playSfx('ui');
                         setActiveTabByRace((prev) => ({ ...prev, [race.id]: 'skills' }));
                       }}
-                      className={`py-1 rounded-md text-[10.5px] font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
+                      className={`py-1 rounded-md text-[10.5px] font-extrabold uppercase tracking-wider transition-all cursor-pointer ${
                         activeTab === 'skills'
-                          ? 'bg-purple-500/35 text-white border border-purple-300/55'
+                          ? 'bg-purple-500/35 text-white border border-purple-300/60 shadow-[0_0_10px_rgba(168,85,247,0.3)]'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -293,14 +399,14 @@ export const RaceModal: React.FC<RaceModalProps> = ({
                     race.passives.map((passive) => (
                       <div
                         key={passive.id}
-                        className="flex items-start gap-2.5 rounded-lg bg-[#070410]/82 border px-2.5 py-2"
-                        style={{ borderColor: `${tokens.frameStroke}40` }}
+                        className="flex items-start gap-2.5 rounded-lg bg-[#070410]/86 border px-2.5 py-2 transition-colors"
+                        style={{ borderColor: `${tokens.frameStroke}48` }}
                       >
                         <div
-                          className="mt-0.5 w-7 h-7 rounded-md bg-slate-950/90 border flex items-center justify-center shrink-0"
+                          className="mt-0.5 w-7 h-7 rounded-md bg-slate-950/95 border flex items-center justify-center shrink-0"
                           style={{
-                            borderColor: `${tokens.frameStroke}75`,
-                            boxShadow: `0 0 12px ${tokens.glowRgba.replace('0.5', '0.28')}`,
+                            borderColor: `${tokens.frameStroke}85`,
+                            boxShadow: `0 0 12px ${tokens.glowRgba.replace('0.5', '0.3')}`,
                           }}
                         >
                           <RacePassiveEmblem icon={passive.icon} color={race.palette.primary} size={18} />
@@ -326,15 +432,15 @@ export const RaceModal: React.FC<RaceModalProps> = ({
                           key={key}
                           className={`flex items-start gap-2 rounded-lg border px-2.5 py-1.5 ${
                             sk.isUltimate
-                              ? 'bg-amber-950/38 border-amber-400/55'
-                              : 'bg-[#070410]/82 border-white/10'
+                              ? 'bg-amber-950/42 border-amber-400/65 shadow-[0_0_14px_rgba(251,191,36,0.16)]'
+                              : 'bg-[#070410]/86 border-white/12'
                           }`}
                         >
                           <span
                             className="mt-0.5 w-6 h-6 rounded-md flex items-center justify-center font-mono text-xs font-black shrink-0 border"
                             style={{
                               color: sk.isUltimate ? '#fef08a' : race.palette.primary,
-                              borderColor: `${race.palette.primary}88`,
+                              borderColor: sk.isUltimate ? 'rgba(251,191,36,0.75)' : `${race.palette.primary}88`,
                               backgroundColor: 'rgba(6, 4, 16, 0.96)',
                             }}
                           >
@@ -342,8 +448,14 @@ export const RaceModal: React.FC<RaceModalProps> = ({
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-xs font-extrabold text-white truncate">
-                                {sk.name}
+                              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-white truncate">
+                                <RaceSkillGlyph
+                                  raceId={race.id}
+                                  skillKey={key}
+                                  color={sk.isUltimate ? '#fde047' : race.palette.primary}
+                                  size={13}
+                                />
+                                <span className="truncate">{sk.name}</span>
                               </span>
                               {sk.isUltimate && (
                                 <span className="px-1.5 py-0.5 rounded bg-amber-400/25 border border-amber-300/65 text-[9px] font-black uppercase text-amber-200 shrink-0">
@@ -367,7 +479,9 @@ export const RaceModal: React.FC<RaceModalProps> = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (savingRace) return;
                       audio.playSfx('ui');
+                      setSaveError(null);
                       setInspectedRace(race.id);
                     }}
                     className={`w-full py-2 rounded-lg font-display text-xs font-black tracking-[0.14em] uppercase border-2 transition-all cursor-pointer ${
@@ -461,14 +575,15 @@ export const RaceModal: React.FC<RaceModalProps> = ({
                 {t.needMoreDiamondsRace}
               </p>
             )}
+            {saveError && (
+              <p className="text-[11px] text-rose-300 font-semibold px-1">
+                {saveError}
+              </p>
+            )}
             <button
               type="button"
               disabled={!canConfirm}
-              onClick={() => {
-                if (!canConfirm) return;
-                audio.playSfx('rankUp');
-                onConfirmRace(inspectedRace);
-              }}
+              onClick={() => void handleConfirmClick()}
               className="aaa-btn-forged w-full py-3 px-4 rounded-xl border-2 border-purple-200/80 bg-[linear-gradient(180deg,#7e22ce_0%,#4c1d95_52%,#3b0764_100%)] hover:brightness-115 disabled:opacity-45 disabled:cursor-not-allowed font-display text-sm font-black uppercase tracking-[0.12em] text-white shadow-[0_0_26px_rgba(168,85,247,0.5)] cursor-pointer"
             >
               {confirmButtonText}

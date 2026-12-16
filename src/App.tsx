@@ -39,6 +39,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sword,
+  Swords,
   Trophy,
   UserCheck,
   Volume2,
@@ -50,6 +51,7 @@ import { AccountModal } from './components/AccountModal';
 import { AchievementsModal } from './components/AchievementsModal';
 import { BestiaryModal } from './components/BestiaryModal';
 import { DiamondShopModal, type DiamondPackage } from './components/DiamondShopModal';
+import { DuelInviteModal } from './components/DuelInviteModal';
 import {
   formatCountdownMs,
   GachaModal,
@@ -57,16 +59,18 @@ import {
 } from './components/GachaModal';
 import { GlobalRankModal } from './components/GlobalRankModal';
 import { IntroCinematic } from './components/IntroCinematic';
+import { OnlineArenaModal } from './components/OnlineArenaModal';
 import { OwnerGiftsModal } from './components/OwnerGiftsModal';
 import { OwnerPanelModal } from './components/OwnerPanelModal';
 import { Phase2IntroCinematic } from './components/Phase2IntroCinematic';
 import { PixelPortrait } from './components/PixelPortrait';
 import { ProfileRankModal } from './components/ProfileRankModal';
-import { RaceCrownEmblem } from './components/RaceCrest';
+import { RaceCrownEmblem, RacePortraitArtwork, RaceSkillGlyph } from './components/RaceCrest';
 import { RaceModal } from './components/RaceModal';
 import { RankCrest } from './components/RankCrest';
 import { SanctuaryModal } from './components/SanctuaryModal';
 import { SpinningDiamondIcon, SwordArt } from './components/SwordArt';
+import { SupportSection } from './components/SupportSection';
 import { SwordsModal } from './components/SwordsModal';
 import {
   OWNER_EMAIL,
@@ -74,18 +78,30 @@ import {
   allocateSequentialPlayerId,
   auth,
   declineOwnerGift,
+  finishArenaDuel,
   formatPlayerId,
   isNicknameTakenError,
   isOwnerAccount,
   loadOrInitUserProgress,
+  publishArenaFighterState,
+  readUserDocQuick,
+  refundCancelledArenaStake,
   saveUserNickname,
   saveUserProgress,
+  saveUserRace,
+  sendArenaHitEvent,
   signInWithGoogleAccount,
   signOutAccount,
+  subscribeArenaDuel,
+  subscribeArenaHits,
   subscribeAuth,
+  subscribeIncomingArenaInvites,
+  subscribeMyActiveArenaDuels,
   subscribeUserPendingGifts,
   syncLeaderboardEntry,
+  type ArenaDuelRecord,
   type OwnerGiftRecord,
+  type UserProgressData,
 } from './firebase';
 import {
   ACHIEVEMENTS,
@@ -146,6 +162,113 @@ import type { BossKind, HudSnapshot, SpellId } from './game/types';
 const GUEST_BESTIARY_KEY = 'soa_bestiary_guest';
 const GUEST_RACE_KEY = 'soa_guest_race';
 const GUEST_WORLD7_KEY = 'soa_guest_world7_unlocked';
+const GUEST_NICKNAME_KEY = 'soa_guest_nickname';
+
+function loadGuestNickname(): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(GUEST_NICKNAME_KEY);
+      if (raw && raw.trim()) {
+        return sanitizeNickname(raw, 'Aether Knight');
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'Aether Knight';
+}
+
+function saveGuestNickname(nick: string): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(GUEST_NICKNAME_KEY, sanitizeNickname(nick, 'Aether Knight'));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+interface PendingRaceMarker {
+  race: PlayerRaceId;
+  fromRace: PlayerRaceId | null;
+  diamonds: number;
+  ts: number;
+}
+
+function loadPendingRaceMarker(uid: string): PendingRaceMarker | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(`soa_race_pending_${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingRaceMarker>;
+    if (!isValidPlayerRace(parsed.race)) return null;
+    return {
+      race: parsed.race,
+      fromRace: isValidPlayerRace(parsed.fromRace) ? parsed.fromRace : null,
+      diamonds: typeof parsed.diamonds === 'number' && Number.isFinite(parsed.diamonds) ? Math.max(0, Math.floor(parsed.diamonds)) : 0,
+      ts: typeof parsed.ts === 'number' ? parsed.ts : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function savePendingRaceMarker(uid: string, marker: PendingRaceMarker): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(`soa_race_pending_${uid}`, JSON.stringify(marker));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearPendingRaceMarker(uid: string): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(`soa_race_pending_${uid}`);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadAccountIdentityCache(uid: string): { nickname?: string; race?: PlayerRaceId | null } | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(`soa_identity_cache_${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { nickname?: unknown; race?: unknown };
+    return {
+      nickname:
+        typeof parsed.nickname === 'string' && parsed.nickname.trim()
+          ? sanitizeNickname(parsed.nickname, 'Aether Knight')
+          : undefined,
+      race: isValidPlayerRace(parsed.race) ? parsed.race : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveAccountIdentityCache(
+  uid: string,
+  data: { nickname: string; race: PlayerRaceId | null }
+): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(
+        `soa_identity_cache_${uid}`,
+        JSON.stringify({
+          nickname: sanitizeNickname(data.nickname, 'Aether Knight'),
+          race: data.race,
+        })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function loadGuestRaceState(): { race: PlayerRaceId | null; world7Cleared: boolean } {
   try {
@@ -267,15 +390,15 @@ function getBossCrestVariant(kind: BossKind, isHellWorld: boolean): BossCrestVar
     kind === 'magma_colossus' ||
     kind === 'chain_sovereign' ||
     kind === 'hellforge_titan' ||
-    kind === 'nightmare_ducal' ||
-    kind === 'obsidian_monarch' ||
-    kind === 'inferno_overlord'
+    kind === 'seraphiel_fallen' ||
+    kind === 'malgrath_abyssblade' ||
+    kind === 'drakthar_hydra'
   ) {
     return 'abyssal';
   }
   if (
     kind === 'timekeeper' ||
-    kind === 'crystal_tyrant' ||
+    kind === 'vorthak_core' ||
     kind === 'portal_keeper' ||
     kind === 'ruins_sentinel' ||
     kind === 'sandstone_golem'
@@ -407,8 +530,14 @@ function BossHudBar({
 
   return (
     <div
-      className={`absolute top-12 left-1/2 -translate-x-1/2 w-[88%] max-w-lg rounded-md px-3.5 py-2 pointer-events-none border backdrop-blur-md transition-colors duration-300 ${frameClass}`}
+      className={`relative overflow-hidden absolute top-12 left-1/2 -translate-x-1/2 w-[88%] max-w-lg rounded-xl px-4 py-2.5 pointer-events-none border backdrop-blur-md transition-colors duration-300 ${frameClass}`}
     >
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent to-transparent ${
+          isHellWorld ? 'via-orange-300/75' : phase2 ? 'via-amber-300/75' : 'via-rose-300/65'
+        }`}
+      />
       <div className="flex items-center justify-between gap-2 mb-1.5">
         <div className="flex items-center gap-2 min-w-0">
           <BossCrest variant={crestVariant} phase2={phase2} isHell={isHellWorld} />
@@ -570,8 +699,12 @@ function ShadowOfAetherApp() {
   const [victoryIndex, setVictoryIndex] = useState(0);
   const [hpHitFlash, setHpHitFlash] = useState(false);
   const [mpHitFlash, setMpHitFlash] = useState(false);
+  const [hpTrailPct, setHpTrailPct] = useState(100);
+  const [mpTrailPct, setMpTrailPct] = useState(100);
   const prevHpRef = useRef<number | null>(null);
   const prevMpRef = useRef<number | null>(null);
+  const prevHpPctRef = useRef(100);
+  const prevMpPctRef = useRef(100);
 
   // Account & Meta Progress (Diamonds, 64 Swords, Cleared Worlds, Relics, Bestiary, Owner Gifts)
   const [accountMode, setAccountMode] = useState<'prompt' | 'google' | 'guest'>('prompt');
@@ -628,6 +761,14 @@ function ShadowOfAetherApp() {
   const [showSanctuaryModal, setShowSanctuaryModal] = useState(false);
   const [showAchievementsModal, setShowAchievementsModal] = useState(false);
   const [showGlobalRankModal, setShowGlobalRankModal] = useState(false);
+  const [showOnlineArenaModal, setShowOnlineArenaModal] = useState(false);
+  const [incomingArenaInvites, setIncomingArenaInvites] = useState<ArenaDuelRecord[]>([]);
+  const [activeArenaDuelId, setActiveArenaDuelId] = useState<string | null>(null);
+  const [activeArenaDuel, setActiveArenaDuel] = useState<ArenaDuelRecord | null>(null);
+  const activeArenaDuelRef = useRef<ArenaDuelRecord | null>(null);
+  activeArenaDuelRef.current = activeArenaDuel;
+  const lastStartedDuelIdRef = useRef<string | null>(null);
+  const refundedCancelledDuelIdsRef = useRef<Set<string>>(new Set());
   const [achievementBanner, setAchievementBanner] = useState<{
     achievement: AchievementDef;
     extraCount: number;
@@ -844,6 +985,30 @@ function ShadowOfAetherApp() {
         }
       }
     );
+    engine.setArenaCallbacks(
+      (duelId, isChallenger, fighterState) => {
+        void publishArenaFighterState(duelId, isChallenger, fighterState);
+      },
+      (duelId, hit) => {
+        const duel = activeArenaDuelRef.current;
+        const myUid = metaRef.current.authUser?.uid;
+        if (!duel || !myUid) return;
+        const rivalUid = duel.challengerUid === myUid ? duel.opponentUid : duel.challengerUid;
+        void sendArenaHitEvent(duelId, myUid, rivalUid, hit);
+      },
+      (result) => {
+        void finishArenaDuel(
+          result.duelId,
+          result.winnerUid,
+          result.loserUid,
+          result.endReason,
+          result.challengerState,
+          result.opponentState
+        ).finally(() => {
+          setShowOnlineArenaModal(true);
+        });
+      }
+    );
     engine.startLoop();
     audio.stopMusic();
 
@@ -974,7 +1139,51 @@ function ShadowOfAetherApp() {
         const loadedClaimedAch = progress.claimedAchievements ?? [];
         const loadedTitle = progress.equippedTitle ?? '';
         const loadedBestCombo = progress.bestComboStreak ?? 0;
-        const loadedRace: PlayerRaceId | null = isValidPlayerRace(progress.race) ? progress.race : null;
+        let loadedRace: PlayerRaceId | null = isValidPlayerRace(progress.race) ? progress.race : null;
+        const pendingRace = loadPendingRaceMarker(user.uid);
+        if (
+          pendingRace &&
+          (loadedRace === null || (pendingRace.fromRace ?? null) === loadedRace) &&
+          pendingRace.race !== loadedRace
+        ) {
+          try {
+            const recoveredDiamonds = ownerAcc
+              ? progress.diamonds
+              : Math.min(progress.diamonds, Math.max(0, pendingRace.diamonds));
+            loadedRace = await saveUserRace(user, pendingRace.race, recoveredDiamonds, {
+              ...progress,
+              nickname: loadedNick,
+              diamonds: recoveredDiamonds,
+              race: pendingRace.race,
+            });
+            progress.diamonds = recoveredDiamonds;
+            progress.race = loadedRace;
+            clearPendingRaceMarker(user.uid);
+          } catch (err) {
+            console.error('Pending race sync error:', err);
+            loadedRace = pendingRace.race;
+          }
+          if (activeUserUid !== user.uid) return;
+        } else if (pendingRace) {
+          clearPendingRaceMarker(user.uid);
+        }
+
+        if (!loadedRace) {
+          const accountCachedRace = loadAccountIdentityCache(user.uid)?.race ?? null;
+          if (accountCachedRace) {
+            loadedRace = accountCachedRace;
+            void saveUserRace(user, accountCachedRace, progress.diamonds, {
+              ...progress,
+              nickname: loadedNick,
+              race: accountCachedRace,
+            }).catch(() => undefined);
+          }
+        }
+
+        saveAccountIdentityCache(user.uid, {
+          nickname: loadedNick,
+          race: loadedRace,
+        });
 
         metaRef.current.playerNumericId = progress.playerNumericId;
         metaRef.current.nickname = loadedNick;
@@ -1049,6 +1258,16 @@ function ShadowOfAetherApp() {
         progressLoadedRef.current = false;
         skipRankToastOnHydrateRef.current = true;
         const ownerAcc = isOwnerAccount(user);
+        const cachedIdentity = loadAccountIdentityCache(user.uid);
+        if (cachedIdentity?.nickname) {
+          metaRef.current.nickname = cachedIdentity.nickname;
+          setNickname(cachedIdentity.nickname);
+        }
+        if (cachedIdentity?.race) {
+          metaRef.current.selectedRace = cachedIdentity.race;
+          setSelectedRace(cachedIdentity.race);
+          engineRef.current?.setRace(cachedIdentity.race);
+        }
         setAuthUser(user);
         setAccountMode('google');
         setShowAccountModal(false);
@@ -1132,6 +1351,142 @@ function ShadowOfAetherApp() {
     return () => unsub();
   }, [accountMode, authUser]);
 
+  const syncArenaInventory = useCallback(
+    (nextOwned: string[], nextEquipped: string) => {
+      metaRef.current.ownedSwords = nextOwned;
+      setOwnedSwords(nextOwned);
+      if (nextEquipped || nextOwned.length === 0) {
+        metaRef.current.equippedSwordId = nextEquipped;
+        setEquippedSwordId(nextEquipped);
+        engineRef.current?.setEquippedSword(nextEquipped);
+      }
+    },
+    []
+  );
+
+  // Live Arena Invites, Active Duels & Cancelled Stake Auto-Refund Subscriptions
+  useEffect(() => {
+    if (accountMode !== 'google' || !authUser || !authUser.emailVerified) {
+      setIncomingArenaInvites([]);
+      setActiveArenaDuelId(null);
+      setActiveArenaDuel(null);
+      lastStartedDuelIdRef.current = null;
+      return;
+    }
+
+    const unsubInvites = subscribeIncomingArenaInvites(authUser.uid, (invites) => {
+      setIncomingArenaInvites(invites);
+    });
+
+    const unsubMyDuels = subscribeMyActiveArenaDuels(authUser.uid, (duels) => {
+      // Auto-refund any cancelled duel where this player had escrowed a stake sword
+      for (const d of duels) {
+        if (d.status !== 'cancelled') continue;
+        const isChallenger = d.challengerUid === authUser.uid;
+        const needsRefund = isChallenger
+          ? d.challengerEscrowed && !d.challengerRefunded
+          : d.opponentEscrowed && !d.opponentRefunded;
+        if (needsRefund && !refundedCancelledDuelIdsRef.current.has(d.duelId)) {
+          refundedCancelledDuelIdsRef.current.add(d.duelId);
+          void refundCancelledArenaStake(authUser, d.duelId).then((res) => {
+            if (!isOwnerAccount(authUser) && res.ownedSwords) {
+              syncArenaInventory(res.ownedSwords, res.equippedSwordId ?? '');
+            }
+          });
+        }
+      }
+
+      setActiveArenaDuelId((prevId) => {
+        if (prevId && duels.some((d) => d.duelId === prevId)) return prevId;
+        const priority =
+          duels.find((d) => d.status === 'active') ??
+          duels.find((d) => d.status === 'lobby') ??
+          duels.find(
+            (d) =>
+              d.status === 'finished' &&
+              d.winnerUid === authUser.uid &&
+              d.stakesClaimedByUid === ''
+          );
+        return priority ? priority.duelId : prevId;
+      });
+    });
+
+    return () => {
+      unsubInvites();
+      unsubMyDuels();
+    };
+  }, [accountMode, authUser, syncArenaInventory]);
+
+  // Real-time Arena Duel Lobby & Live Match State Sync
+  useEffect(() => {
+    if (!activeArenaDuelId || accountMode !== 'google' || !authUser) {
+      setActiveArenaDuel(null);
+      return;
+    }
+
+    const unsub = subscribeArenaDuel(activeArenaDuelId, (duel) => {
+      setActiveArenaDuel(duel);
+      if (!duel) return;
+
+      const isChallenger = duel.challengerUid === authUser.uid;
+      if (duel.status === 'active') {
+        const rivalState = isChallenger ? duel.opponentState : duel.challengerState;
+        engineRef.current?.applyRemoteArenaState(rivalState);
+
+        if (lastStartedDuelIdRef.current !== duel.duelId) {
+          lastStartedDuelIdRef.current = duel.duelId;
+          setShowOnlineArenaModal(false);
+          setShowRaceModal(false);
+          setShowSwordsModal(false);
+          setShowGachaModal(false);
+          setShowWorldsModal(false);
+          engineRef.current?.startArenaDuel({
+            duelId: duel.duelId,
+            arenaId: duel.agreedArenaId || duel.challengerArenaChoice,
+            startedAtMs: duel.startedAtMs || Date.now(),
+            localRole: isChallenger ? 'challenger' : 'opponent',
+            localUid: authUser.uid,
+            localNickname: isChallenger ? duel.challengerNickname : duel.opponentNickname,
+            localRankId: isChallenger ? duel.challengerRankId : duel.opponentRankId,
+            localRace: isChallenger ? duel.challengerRace : duel.opponentRace,
+            localSwordId: isChallenger ? duel.challengerSwordId : duel.opponentSwordId,
+            rivalUid: isChallenger ? duel.opponentUid : duel.challengerUid,
+            rivalNickname: isChallenger ? duel.opponentNickname : duel.challengerNickname,
+            rivalRankId: isChallenger ? duel.opponentRankId : duel.challengerRankId,
+            rivalRace: isChallenger ? duel.opponentRace : duel.challengerRace,
+            rivalSwordId: isChallenger ? duel.opponentSwordId : duel.challengerSwordId,
+            challengerStakeSwordId: duel.challengerStakeSwordId,
+            opponentStakeSwordId: duel.opponentStakeSwordId,
+          });
+        }
+      } else if (duel.status === 'finished') {
+        if (lastStartedDuelIdRef.current === duel.duelId) {
+          lastStartedDuelIdRef.current = null;
+          engineRef.current?.exitArenaToMenu();
+          setShowOnlineArenaModal(true);
+        }
+      } else if (duel.status === 'cancelled' || duel.status === 'declined') {
+        if (lastStartedDuelIdRef.current === duel.duelId) {
+          lastStartedDuelIdRef.current = null;
+          engineRef.current?.exitArenaToMenu();
+        }
+      }
+    });
+
+    return () => unsub();
+  }, [activeArenaDuelId, accountMode, authUser]);
+
+  // Real-time Incoming Hit Events Stream during active Arena Duel
+  const activeCombatDuelId =
+    activeArenaDuel && activeArenaDuel.status === 'active' ? activeArenaDuel.duelId : null;
+  useEffect(() => {
+    if (!activeCombatDuelId || !authUser) return;
+    const unsub = subscribeArenaHits(activeCombatDuelId, authUser.uid, (hit) => {
+      engineRef.current?.applyIncomingArenaHit(hit);
+    });
+    return () => unsub();
+  }, [activeCombatDuelId, authUser]);
+
   // Auto-hide "+X" diamond gain badge & starter gift banner
   useEffect(() => {
     if (!diamondGainBadge) return;
@@ -1159,7 +1514,7 @@ function ShadowOfAetherApp() {
 
   // Sync newly cleared worlds, found relics, and high score to Firestore (Google mode only)
   useEffect(() => {
-    if (!hud || accountMode !== 'google' || !authUser || !progressLoadedRef.current) return;
+    if (!hud || hud.arena || accountMode !== 'google' || !authUser || !progressLoadedRef.current) return;
     const mergedLevels = Array.from(new Set([...persistedLevelsCleared, ...hud.levelsCleared]));
     const mergedRelics = Array.from(new Set([...persistedRelicsFound, ...hud.relicsFound]));
     const nextHighScore = Math.max(highScore, hud.score);
@@ -1320,6 +1675,19 @@ function ShadowOfAetherApp() {
         },
       },
       {
+        label: t.online,
+        hint: t.onlineHint,
+        primary: false,
+        badgeCount: incomingArenaInvites.length,
+        isOwnerAction: false,
+        icon: Swords,
+        onClick: () => {
+          audio.unlock();
+          audio.playSfx('ui');
+          setShowOnlineArenaModal(true);
+        },
+      },
+      {
         label: t.gacha,
         hint: t.gachaHint,
         primary: false,
@@ -1445,6 +1813,7 @@ function ShadowOfAetherApp() {
       authUser?.displayName,
       effectivePhase2Unlocked,
       eqSword,
+      incomingArenaInvites.length,
       isOwner,
       pendingGifts.length,
       t,
@@ -1474,6 +1843,8 @@ function ShadowOfAetherApp() {
     showSanctuaryModal ||
     showAchievementsModal ||
     showGlobalRankModal ||
+    showOnlineArenaModal ||
+    (incomingArenaInvites.length > 0 && !hud?.arena) ||
     showHellPhaseModal ||
     accountMode === 'prompt' ||
     giftCelebration !== null ||
@@ -1523,6 +1894,7 @@ function ShadowOfAetherApp() {
       !showSanctuaryModal &&
       !showAchievementsModal &&
       !showGlobalRankModal &&
+      !showOnlineArenaModal &&
       !showHellPhaseModal &&
       !(showAccountModal && accountMode !== 'prompt') &&
       giftCelebration === null &&
@@ -1549,6 +1921,7 @@ function ShadowOfAetherApp() {
         setShowSanctuaryModal(false);
         setShowAchievementsModal(false);
         setShowGlobalRankModal(false);
+        setShowOnlineArenaModal(false);
         if (showHellPhaseModal) {
           setShowHellPhaseModal(false);
           setMenuPhase(2);
@@ -1574,6 +1947,7 @@ function ShadowOfAetherApp() {
     showSanctuaryModal,
     showAchievementsModal,
     showGlobalRankModal,
+    showOnlineArenaModal,
     showHellPhaseModal,
     showAccountModal,
     accountMode,
@@ -1588,17 +1962,31 @@ function ShadowOfAetherApp() {
       setPauseIndex(0);
       return;
     }
+    const totalPauseItems = hud?.arena ? 3 : 5;
     const onPauseKey = (e: KeyboardEvent) => {
       if (e.code === 'ArrowUp' || e.code === 'KeyW') {
         e.preventDefault();
         audio.playSfx('ui');
-        setPauseIndex((prev) => (prev + 4) % 5);
+        setPauseIndex((prev) => (prev + totalPauseItems - 1) % totalPauseItems);
       } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
         e.preventDefault();
         audio.playSfx('ui');
-        setPauseIndex((prev) => (prev + 1) % 5);
+        setPauseIndex((prev) => (prev + 1) % totalPauseItems);
       } else if (e.code === 'Enter') {
         e.preventDefault();
+        if (hud?.arena) {
+          if (pauseIndex === 0) {
+            audio.playSfx('uiClose');
+            engineRef.current?.togglePause();
+          } else if (pauseIndex === 1) {
+            audio.playSfx('ui');
+            setShowControlsModal(true);
+          } else {
+            audio.playSfx('uiClose');
+            engineRef.current?.forfeitArenaDuel();
+          }
+          return;
+        }
         if (pauseIndex === 0) {
           audio.playSfx('uiClose');
           engineRef.current?.togglePause();
@@ -1619,7 +2007,7 @@ function ShadowOfAetherApp() {
     };
     window.addEventListener('keydown', onPauseKey);
     return () => window.removeEventListener('keydown', onPauseKey);
-  }, [isPauseMenuActive, pauseIndex]);
+  }, [isPauseMenuActive, pauseIndex, hud?.arena]);
 
   const isGameOverMenuActive = hud?.gameState === 'GAME_OVER' && !anyModalOpen;
 
@@ -1935,10 +2323,17 @@ function ShadowOfAetherApp() {
     setShowProfileModal(false);
     setShowTopLeftProfileMenu(false);
     setShowRaceModal(false);
+    setShowOnlineArenaModal(false);
+    setIncomingArenaInvites([]);
+    setActiveArenaDuelId(null);
+    setActiveArenaDuel(null);
+    lastStartedDuelIdRef.current = null;
     setPendingGifts([]);
+    const guestNick = loadGuestNickname();
+    metaRef.current.nickname = guestNick;
     setDiamonds(0);
     setLifetimeDiamonds(0);
-    setNickname('Aether Knight');
+    setNickname(guestNick);
     setHighestRankId('starter');
     setGrantedOwnerRank(false);
     setDemonVitalityUnlocked(false);
@@ -1989,6 +2384,7 @@ function ShadowOfAetherApp() {
         levelsCleared: metaRef.current.persistedLevelsCleared,
         relicsFound: metaRef.current.persistedRelicsFound,
         highScore: metaRef.current.highScore,
+        race: metaRef.current.selectedRace ?? undefined,
       });
       const nextLifetime = Math.max(
         metaRef.current.lifetimeDiamonds + Math.max(0, gift.diamondsAmount),
@@ -2047,6 +2443,11 @@ function ShadowOfAetherApp() {
     setShowProfileModal(false);
     setShowTopLeftProfileMenu(false);
     setShowRaceModal(false);
+    setShowOnlineArenaModal(false);
+    setIncomingArenaInvites([]);
+    setActiveArenaDuelId(null);
+    setActiveArenaDuel(null);
+    lastStartedDuelIdRef.current = null;
     setPendingGifts([]);
     metaRef.current.playerNumericId = undefined;
     metaRef.current.nickname = 'Aether Knight';
@@ -2096,6 +2497,11 @@ function ShadowOfAetherApp() {
 
       if (m.accountMode === 'google' && activeAuth) {
         try {
+          window.localStorage.setItem(`soa_nick_pending_${activeAuth.uid}`, cleanNick);
+        } catch {
+          // ignore
+        }
+        try {
           const savedNick = await saveUserNickname(activeAuth, cleanNick, {
             uid: activeAuth.uid,
             playerNumericId: m.playerNumericId,
@@ -2124,6 +2530,10 @@ function ShadowOfAetherApp() {
 
           metaRef.current.nickname = savedNick;
           setNickname(savedNick);
+          saveAccountIdentityCache(activeAuth.uid, {
+            nickname: savedNick,
+            race: metaRef.current.selectedRace,
+          });
 
           try {
             window.localStorage.removeItem(`soa_nick_pending_${activeAuth.uid}`);
@@ -2163,6 +2573,7 @@ function ShadowOfAetherApp() {
       } else {
         metaRef.current.nickname = cleanNick;
         setNickname(cleanNick);
+        saveGuestNickname(cleanNick);
       }
     },
     [authUser, isOwner]
@@ -2419,7 +2830,8 @@ function ShadowOfAetherApp() {
     if (
       hud?.gameState === 'LEVEL_CLEAR' &&
       hud.levelIndex === 6 &&
-      !isOwner
+      !isOwner &&
+      (accountMode !== 'google' || progressLoadedRef.current)
     ) {
       if (accountMode === 'guest' && !guestWorld7Unlocked) {
         setGuestWorld7Unlocked(true);
@@ -2435,18 +2847,123 @@ function ShadowOfAetherApp() {
   }, [hud?.gameState, hud?.levelIndex, selectedRace, isOwner, accountMode, guestWorld7Unlocked]);
 
   const handleConfirmRace = useCallback(
-    (nextRace: PlayerRaceId) => {
+    async (nextRace: PlayerRaceId): Promise<void> => {
       const m = metaRef.current;
-      const ownerAcc = m.accountMode === 'google' && isOwnerAccount(m.authUser);
+      const activeAuth =
+        m.accountMode === 'google' ? (auth.currentUser ?? m.authUser ?? authUser) : null;
+      const ownerAcc = m.accountMode === 'google' && isOwnerAccount(activeAuth);
       const isInitialSelection = m.selectedRace === null;
       const cost = ownerAcc ? 0 : isInitialSelection ? RACE_UNLOCK_COST : RACE_CHANGE_COST;
-      if (!ownerAcc && m.diamonds < cost) return;
+      if (!ownerAcc && m.diamonds < cost) {
+        throw new Error('INSUFFICIENT_DIAMONDS');
+      }
       if (m.selectedRace === nextRace) {
         setShowRaceModal(false);
         return;
       }
 
-      const nextDiamonds = ownerAcc ? m.diamonds : m.diamonds - cost;
+      const prevRace = m.selectedRace;
+      let effectiveDiamonds = m.diamonds;
+      let effectiveRace = prevRace;
+      let nextDiamonds = ownerAcc ? m.diamonds : m.diamonds - cost;
+
+      if (m.accountMode === 'google') {
+        if (!activeAuth) {
+          throw new Error('AUTH_REQUIRED');
+        }
+        if (!activeAuth.emailVerified) {
+          throw new Error('EMAIL_UNVERIFIED');
+        }
+
+        let fallbackProgressData: Partial<UserProgressData> = {
+          uid: activeAuth.uid,
+          playerNumericId: m.playerNumericId,
+          displayName: activeAuth.displayName || 'Aether Knight',
+          nickname: m.nickname,
+          diamonds: nextDiamonds,
+          lifetimeDiamonds: m.lifetimeDiamonds,
+          ownedSwords: m.ownedSwords,
+          equippedSwordId: m.equippedSwordId,
+          levelsCleared: m.persistedLevelsCleared,
+          relicsFound: m.persistedRelicsFound,
+          phase2Unlocked: m.persistedPhase2Unlocked,
+          slainEnemies: m.slainEnemies,
+          defeatedBosses: m.defeatedBosses,
+          highScore: m.highScore,
+          highestRankId: m.highestRankId,
+          demonVitalityUnlocked: m.demonVitalityUnlocked,
+          rankScore: m.rankScore,
+          sanctuaryRooms: m.sanctuaryRooms,
+          sanctuaryDecorations: m.sanctuaryDecorations,
+          unlockedAchievements: m.unlockedAchievements,
+          claimedAchievements: m.claimedAchievements,
+          equippedTitle: m.equippedTitle,
+          bestComboStreak: m.bestComboStreak,
+          race: nextRace,
+        };
+
+        if (!progressLoadedRef.current) {
+          const quickProgress = await readUserDocQuick(activeAuth.uid);
+          if (quickProgress) {
+            effectiveRace = isValidPlayerRace(quickProgress.race) ? quickProgress.race : prevRace;
+            if (effectiveRace === nextRace) {
+              metaRef.current.selectedRace = effectiveRace;
+              setSelectedRace(effectiveRace);
+              engineRef.current?.setRace(effectiveRace);
+              setShowRaceModal(false);
+              return;
+            }
+            const actualCost = ownerAcc
+              ? 0
+              : effectiveRace === null
+              ? RACE_UNLOCK_COST
+              : RACE_CHANGE_COST;
+            effectiveDiamonds =
+              typeof quickProgress.diamonds === 'number' ? quickProgress.diamonds : m.diamonds;
+            if (!ownerAcc && effectiveDiamonds < actualCost) {
+              throw new Error('INSUFFICIENT_DIAMONDS');
+            }
+            nextDiamonds = ownerAcc ? effectiveDiamonds : effectiveDiamonds - actualCost;
+            fallbackProgressData = {
+              ...fallbackProgressData,
+              ...quickProgress,
+              diamonds: nextDiamonds,
+              race: nextRace,
+            };
+          }
+        }
+
+        savePendingRaceMarker(activeAuth.uid, {
+          race: nextRace,
+          fromRace: effectiveRace,
+          diamonds: nextDiamonds,
+          ts: Date.now(),
+        });
+        saveAccountIdentityCache(activeAuth.uid, {
+          nickname: metaRef.current.nickname,
+          race: nextRace,
+        });
+
+        try {
+          await saveUserRace(activeAuth, nextRace, nextDiamonds, fallbackProgressData);
+          clearPendingRaceMarker(activeAuth.uid);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (
+            msg.includes('INSUFFICIENT_DIAMONDS') ||
+            msg.includes('AUTH_REQUIRED') ||
+            msg.includes('EMAIL_UNVERIFIED')
+          ) {
+            clearPendingRaceMarker(activeAuth.uid);
+            throw err;
+          }
+          // Keep the chosen race persisted on the verified account locally while pending cloud sync retries
+          console.warn('Cloud race sync deferred; keeping race on account until changed for 1,000 diamonds:', err);
+        }
+      } else {
+        saveGuestRaceState(nextRace, true);
+      }
+
       metaRef.current.diamonds = nextDiamonds;
       metaRef.current.selectedRace = nextRace;
       if (!ownerAcc) setDiamonds(nextDiamonds);
@@ -2455,14 +2972,38 @@ function ShadowOfAetherApp() {
       audio.unlock();
       audio.playSfx('rankUp');
 
-      if (m.accountMode === 'google') {
-        persistProgress({ diamonds: nextDiamonds, race: nextRace });
-      } else {
-        saveGuestRaceState(nextRace, true);
+      if (m.accountMode === 'google' && activeAuth) {
+        saveAccountIdentityCache(activeAuth.uid, {
+          nickname: metaRef.current.nickname,
+          race: nextRace,
+        });
+        const hasOwnerPriv = ownerAcc || m.grantedOwnerRank;
+        void syncLeaderboardEntry(activeAuth, {
+          playerNumericId: m.playerNumericId,
+          nickname: sanitizeNickname(
+            metaRef.current.nickname,
+            activeAuth.displayName || 'Aether Knight'
+          ),
+          rankId: hasOwnerPriv ? 'owner' : m.highestRankId,
+          rankScore: m.rankScore,
+          equippedTitle: m.equippedTitle,
+          highestSwordRarity: getHighestSwordRarity(
+            ownerAcc ? SWORDS.map((s) => s.id) : m.ownedSwords
+          ),
+          sanctuaryLevel: ownerAcc
+            ? SANCTUARY_ROOMS.reduce((acc, r) => acc + r.maxLevel, 0)
+            : Object.values(m.sanctuaryRooms).reduce((acc, v) => acc + v, 0),
+          achievementsCount: ownerAcc ? ACHIEVEMENTS.length : m.unlockedAchievements.length,
+          isOwnerBadge: hasOwnerPriv,
+          race: nextRace,
+        }).catch((err) => {
+          console.error('Race leaderboard sync error:', err);
+        });
       }
+
       setShowRaceModal(false);
     },
-    [persistProgress]
+    [authUser]
   );
 
   // Track best combo streak from live engine HUD
@@ -2670,8 +3211,35 @@ function ShadowOfAetherApp() {
     onPointerCancel: () => engineRef.current?.setVirtualInput(code, false),
   });
 
-  const hpPct = isOwner ? 100 : hud ? Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100)) : 100;
-  const mpPct = isOwner ? 100 : hud ? Math.max(0, Math.min(100, (hud.mp / hud.maxMp) * 100)) : 100;
+  const effectiveIsOwnerHud = isOwner && !hud?.arena;
+  const hpPct = effectiveIsOwnerHud ? 100 : hud ? Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100)) : 100;
+  const mpPct = effectiveIsOwnerHud ? 100 : hud ? Math.max(0, Math.min(100, (hud.mp / hud.maxMp) * 100)) : 100;
+
+  useEffect(() => {
+    if (hpPct >= prevHpPctRef.current) {
+      prevHpPctRef.current = hpPct;
+      setHpTrailPct(hpPct);
+      return;
+    }
+    prevHpPctRef.current = hpPct;
+    const timer = window.setTimeout(() => {
+      setHpTrailPct(hpPct);
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [hpPct]);
+
+  useEffect(() => {
+    if (mpPct >= prevMpPctRef.current) {
+      prevMpPctRef.current = mpPct;
+      setMpTrailPct(mpPct);
+      return;
+    }
+    prevMpPctRef.current = mpPct;
+    const timer = window.setTimeout(() => {
+      setMpTrailPct(mpPct);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [mpPct]);
 
   const onTitleScreen = !hud || hud.gameState === 'TITLE_MENU';
   const isFullscreenTitle = onTitleScreen && isNativeFullscreen;
@@ -2727,17 +3295,8 @@ function ShadowOfAetherApp() {
               >
                 Shadow of Aether
               </button>
-              <span
-                className={`px-2 py-0.5 rounded border text-[10px] font-bold tracking-wider tabular-nums whitespace-nowrap shrink-0 ${
-                  isHellMenu
-                    ? 'bg-rose-950/80 border-orange-400/50 text-orange-200'
-                    : 'bg-slate-900/90 border-cyan-400/35 text-cyan-200'
-                }`}
-              >
-                v1.0
-              </span>
               {isOwner && (
-                <span className="inline-flex items-center gap-1 text-xs text-amber-300 font-semibold whitespace-nowrap shrink-0">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-400/35 bg-amber-500/10 text-xs text-amber-300 font-semibold whitespace-nowrap shrink-0">
                   <Crown className="w-3.5 h-3.5" />
                   <span>Owner</span>
                 </span>
@@ -2891,8 +3450,180 @@ function ShadowOfAetherApp() {
             }
           />
 
+          {/* Dedicated 1 vs 1 ARENA Top HUD (Modeled after 1v1 PvP Colosseum Reference) */}
+          {hud && hud.gameState !== 'TITLE_MENU' && hud.arena && (() => {
+            const ar = hud.arena;
+            const mins = Math.floor(ar.remainingSec / 60);
+            const secs = ar.remainingSec % 60;
+            const clockStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            const localRaceDef = hud.race ? getRaceDef(hud.race, language) : null;
+            const rivalRaceDef = ar.rivalRace ? getRaceDef(ar.rivalRace, language) : null;
+            const rivalSword = getSwordById(ar.rivalSwordId);
+            const rivalHpPct = Math.max(0, Math.min(100, (ar.rivalHp / Math.max(1, ar.rivalMaxHp)) * 100));
+            const rivalMpPct = Math.max(0, Math.min(100, (ar.rivalMp / Math.max(1, ar.rivalMaxMp)) * 100));
+
+            return (
+              <div
+                aria-label="1 vs 1 Arena HUD"
+                className="absolute top-2.5 inset-x-3 z-20 flex items-start justify-between gap-2 pointer-events-none select-none"
+              >
+                {/* Top-Left: Local Fighter Card */}
+                <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-cyan-300/45 bg-[#080e22]/90 backdrop-blur-md px-2.5 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.7)] max-w-[260px] sm:max-w-[300px]">
+                  <div className="w-11 h-11 rounded-lg overflow-hidden border border-cyan-300/60 shrink-0">
+                    {hud.race ? (
+                      <RacePortraitArtwork raceId={hud.race} compact className="w-full h-full" />
+                    ) : (
+                      <PixelPortrait kind="hero" size={44} />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-extrabold text-white truncate max-w-[110px]">
+                        {ar.localNickname}
+                      </span>
+                      {localRaceDef && (
+                        <span
+                          className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase border"
+                          style={{
+                            color: localRaceDef.palette.primary,
+                            borderColor: localRaceDef.palette.borderHex,
+                            backgroundColor: localRaceDef.palette.darkBg,
+                          }}
+                        >
+                          {localRaceDef.name}
+                        </span>
+                      )}
+                    </div>
+                    {/* HP Bar */}
+                    <div className="space-y-0.5">
+                      <div className="flex items-center justify-between text-[9px] font-bold tabular-nums leading-none">
+                        <span className="text-rose-300">HP</span>
+                        <span className="text-white">{Math.ceil(hud.hp)}/{hud.maxHp}</span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-black/80 border border-rose-500/40 overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-300 transition-all duration-150"
+                          style={{ width: `${Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                    {/* MP Bar */}
+                    <div className="h-1.5 w-full rounded-full bg-black/75 border border-cyan-500/35 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-400 to-sky-300 transition-all duration-150"
+                        style={{ width: `${Math.max(0, Math.min(100, (hud.mp / Math.max(1, hud.maxMp)) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Top-Center: 1 vs 1 ARENA + Timer + Controls */}
+                <div className="pointer-events-auto flex flex-col items-center gap-1">
+                  <div className="rounded-xl border border-amber-300/60 bg-[#0b091c]/92 backdrop-blur-md px-4 py-1.5 text-center shadow-[0_10px_32px_rgba(251,191,36,0.22)]">
+                    <div className="text-[9.5px] font-black uppercase tracking-[0.22em] text-amber-300">
+                      1 vs 1 ARENA
+                    </div>
+                    <div
+                      className={`font-mono text-lg sm:text-xl font-black tabular-nums leading-tight ${
+                        ar.suddenDeath
+                          ? 'text-rose-400 animate-pulse'
+                          : ar.remainingSec <= 30
+                          ? 'text-amber-300'
+                          : 'text-white'
+                      }`}
+                    >
+                      {ar.suddenDeath ? 'SUDDEN DEATH' : clockStr}
+                    </div>
+                    <div className="text-[9.5px] text-cyan-200/90 font-semibold truncate max-w-[160px]">
+                      {ar.arenaName}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleMute}
+                      aria-label={muted ? t.audioTurnOn : t.audioTurnOff}
+                      className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#080d1e]/90 border border-white/15 text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      {muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-sky-400" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleNativeFullscreen}
+                      aria-label={isNativeFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#080d1e]/90 border border-white/15 text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      {isNativeFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.forfeitArenaDuel()}
+                      className="px-2.5 py-1 rounded-lg bg-rose-950/90 hover:bg-rose-900 border border-rose-400/60 text-[10px] font-extrabold uppercase tracking-wider text-rose-100 cursor-pointer"
+                    >
+                      {t.forfeitDuelBtn}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Top-Right: Rival Fighter Card */}
+                <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-rose-400/45 bg-[#150819]/90 backdrop-blur-md px-2.5 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.7)] max-w-[260px] sm:max-w-[300px]">
+                  <div className="min-w-0 flex-1 space-y-1 text-right">
+                    <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                      {rivalRaceDef && ar.rivalRace && (
+                        <span
+                          className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase border"
+                          style={{
+                            color: rivalRaceDef.palette.primary,
+                            borderColor: rivalRaceDef.palette.borderHex,
+                            backgroundColor: rivalRaceDef.palette.darkBg,
+                          }}
+                        >
+                          {rivalRaceDef.name}
+                        </span>
+                      )}
+                      <span className="text-[11px] font-extrabold text-white truncate max-w-[110px]">
+                        {ar.rivalNickname}
+                      </span>
+                    </div>
+                    <div className="space-y-0.5">
+                      <div className="flex items-center justify-between text-[9px] font-bold tabular-nums leading-none">
+                        <span className="text-white">{ar.rivalHp}/{ar.rivalMaxHp}</span>
+                        <span className="text-rose-300">HP</span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-black/80 border border-rose-500/40 overflow-hidden">
+                        <div
+                          className="h-full ml-auto bg-gradient-to-l from-rose-600 via-red-500 to-orange-400 transition-all duration-150"
+                          style={{ width: `${rivalHpPct}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[8.5px] text-amber-200/85 font-semibold truncate max-w-[95px]">
+                        {rivalSword?.name || ''}
+                      </span>
+                      <div className="h-1.5 w-16 rounded-full bg-black/75 border border-cyan-500/35 overflow-hidden shrink-0">
+                        <div
+                          className="h-full ml-auto bg-gradient-to-l from-cyan-400 to-sky-300 transition-all duration-150"
+                          style={{ width: `${rivalMpPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="w-11 h-11 rounded-lg overflow-hidden border border-rose-400/60 shrink-0">
+                    {ar.rivalRace ? (
+                      <RacePortraitArtwork raceId={ar.rivalRace} compact className="w-full h-full" />
+                    ) : (
+                      <PixelPortrait kind="hero" size={44} />
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Compact Floating Top HUD Strip in Fullscreen Play Mode */}
-          {hud && hud.gameState !== 'TITLE_MENU' && (() => {
+          {hud && hud.gameState !== 'TITLE_MENU' && !hud.arena && (() => {
             const isHellHud = hud.phase === 2;
             const comboCritBonus = Math.min(18, Math.floor(hud.combatStreak / 3) * 6);
             return (
@@ -2902,24 +3633,33 @@ function ShadowOfAetherApp() {
               >
                 {/* Left: Realm, Relics, Diamonds & Equipped Sword */}
                 <div
-                  className={`pointer-events-auto inline-flex flex-wrap items-center gap-2 backdrop-blur-sm rounded-full px-3 py-1 text-[11px] text-slate-200 shadow-lg border ${
+                  className={`pointer-events-auto relative overflow-hidden inline-flex flex-wrap items-center gap-2.5 backdrop-blur-md rounded-lg px-3.5 py-1.5 text-[11px] text-slate-200 border ${
                     isHellHud
-                      ? 'bg-[#12040a]/82 border-rose-500/45 shadow-[0_6px_20px_rgba(190,18,60,0.28)]'
-                      : 'bg-slate-950/75 border-amber-500/35'
+                      ? 'aaa-hud-hell-plate border-orange-400/45'
+                      : 'aaa-hud-plate border-cyan-300/30'
                   }`}
                 >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent to-transparent ${
+                      isHellHud ? 'via-orange-300/75' : 'via-cyan-300/65'
+                    }`}
+                  />
                   <Sword
                     className="w-3.5 h-3.5 shrink-0"
                     style={{ color: eqRarityMeta?.color ?? (isHellHud ? '#fb923c' : '#67e8f9') }}
                   />
-                  <span className={`font-semibold truncate max-w-[160px] ${isHellHud ? 'text-orange-300' : 'text-amber-300'}`}>
+                  <span className={`font-display font-bold tracking-wide truncate max-w-[165px] ${isHellHud ? 'text-orange-200' : 'text-amber-200'}`}>
                     {hud.levelName}
                   </span>
-                  <span aria-hidden="true" className="text-slate-600">·</span>
-                  <span className="tabular-nums">
-                    {t.relics} <strong className={isHellHud ? 'text-orange-300' : 'text-amber-300'}>{allRelics.length}/{LEVELS.length}</strong>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <span className="tabular-nums text-slate-300">
+                    {t.relics}{' '}
+                    <strong className={isHellHud ? 'text-orange-300' : 'text-amber-300'}>
+                      {allRelics.length}/{LEVELS.length}
+                    </strong>
                   </span>
-                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span aria-hidden="true" className="text-white/20">·</span>
                   <div className="relative inline-flex items-center gap-1">
                     <SpinningDiamondIcon size={14} />
                     <strong
@@ -2931,7 +3671,7 @@ function ShadowOfAetherApp() {
                     {diamondGainBadge && (
                       <span
                         key={diamondGainBadge.key}
-                        className="absolute -bottom-5 left-0 px-1.5 py-0.2 rounded-full bg-cyan-400 text-slate-950 text-[10px] font-extrabold shadow-[0_0_10px_#67e8f9] animate-diamond-pop pointer-events-none"
+                        className="absolute -bottom-5 left-0 px-1.5 py-0.5 rounded bg-cyan-400 text-slate-950 text-[10px] font-extrabold shadow-[0_0_10px_#67e8f9] animate-diamond-pop pointer-events-none"
                       >
                         +{diamondGainBadge.amount}
                       </span>
@@ -2939,9 +3679,9 @@ function ShadowOfAetherApp() {
                   </div>
                   {eqSword && eqRarityMeta && (
                     <>
-                      <span aria-hidden="true" className="text-slate-600 hidden md:inline">·</span>
+                      <span aria-hidden="true" className="text-white/20 hidden md:inline">·</span>
                       <span
-                        className="hidden md:inline font-bold truncate max-w-[130px]"
+                        className="hidden md:inline font-bold truncate max-w-[135px]"
                         style={{ color: eqRarityMeta.color }}
                       >
                         {eqSword.name}
@@ -2955,11 +3695,11 @@ function ShadowOfAetherApp() {
                   {hud.gameState === 'PLAYING' && hud.combatStreak >= 2 && (
                     <div
                       key={hud.combatStreak}
-                      className={`animate-combo-pop aaa-chamfer-plate pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-extrabold tracking-wider uppercase tabular-nums shadow-lg ${
+                      className={`animate-combo-pop aaa-chamfer-plate pointer-events-none inline-flex items-center gap-1.5 px-3 py-1 border text-[11px] font-extrabold tracking-wider uppercase tabular-nums shadow-lg ${
                         hud.finisherReady
                           ? isHellHud
-                            ? 'bg-gradient-to-r from-[#3a0718]/95 via-[#580c24]/95 to-[#240410]/95 border-orange-400/90 text-amber-200 shadow-[0_0_22px_rgba(251,146,60,0.55)] animate-pulse'
-                            : 'bg-gradient-to-r from-[#231144]/95 via-[#3b155f]/95 to-[#160a2c]/95 border-amber-300/90 text-amber-200 shadow-[0_0_22px_rgba(251,191,36,0.55)] animate-pulse'
+                            ? 'bg-gradient-to-r from-[#3a0718]/95 via-[#580c24]/95 to-[#240410]/95 border-orange-400/90 text-amber-200 animate-ult-ready'
+                            : 'bg-gradient-to-r from-[#231144]/95 via-[#3b155f]/95 to-[#160a2c]/95 border-amber-300/90 text-amber-200 animate-ult-ready'
                           : isHellHud || hud.combatStreak >= 10
                           ? 'bg-gradient-to-r from-[#2c0612]/92 to-[#19050e]/92 border-rose-500/75 text-orange-200 shadow-[0_0_16px_rgba(244,63,94,0.35)]'
                           : 'bg-gradient-to-r from-[#0a1d36]/92 to-[#091224]/92 border-amber-400/70 text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.28)]'
@@ -2985,7 +3725,9 @@ function ShadowOfAetherApp() {
                     const isFinisher = isH && hud.finisherReady && hud.gameState === 'PLAYING';
                     const enoughMp = !isK || isOwner || hud.mp >= sp.cost || hud.powerUpSeconds > 0;
                     const cdVal = isK ? (isOwner ? 0 : hud.skillKCooldown) : isG ? hud.skillGCooldown : 0;
+                    const maxCd = isK ? 1.3 : isG ? 0.28 : 1;
                     const onCd = cdVal > 0;
+                    const cdCurtainPct = onCd ? Math.min(100, Math.max(0, (cdVal / maxCd) * 100)) : 0;
                     return (
                       <button
                         key={sp.id}
@@ -2996,37 +3738,44 @@ function ShadowOfAetherApp() {
                           engineRef.current?.castSpellFromUi(sp.id);
                         }}
                         title={isFinisher && hud.finisherName ? `FINISHER: ${hud.finisherName} (${sp.keyHint})` : `${sp.label} (${sp.keyHint})`}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed backdrop-blur-sm ${
+                        className={`aaa-btn-forged relative overflow-hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed backdrop-blur-md ${
                           isG
                             ? onCd
-                              ? 'bg-slate-950/75 border-slate-700 text-slate-500'
+                              ? 'bg-slate-950/80 border-slate-700/80 text-slate-400'
                               : isHellHud
-                              ? 'bg-orange-950/80 hover:bg-orange-900/85 border-amber-400/60 text-amber-200'
-                              : 'bg-amber-950/75 hover:bg-amber-900/85 border-amber-400/60 text-amber-200'
+                              ? 'bg-orange-950/85 hover:bg-orange-900/90 border-amber-400/65 text-amber-200'
+                              : 'bg-amber-950/80 hover:bg-amber-900/90 border-amber-400/65 text-amber-200'
                             : isH
                             ? isFinisher
                               ? isHellHud
-                                ? 'bg-gradient-to-r from-rose-900/95 to-orange-900/95 border-orange-300 text-amber-200 shadow-[0_0_16px_rgba(251,146,60,0.65)] animate-pulse'
-                                : 'bg-gradient-to-r from-amber-900/95 to-fuchsia-900/95 border-amber-300 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.65)] animate-pulse'
+                                ? 'bg-gradient-to-r from-rose-900/95 to-orange-900/95 border-orange-300 text-amber-200 animate-ult-ready'
+                                : 'bg-gradient-to-r from-amber-900/95 to-fuchsia-900/95 border-amber-300 text-amber-200 animate-ult-ready'
                               : isHellHud
-                              ? 'bg-rose-950/80 hover:bg-rose-900/85 border-orange-400/55 text-orange-200 disabled:opacity-45'
-                              : 'bg-cyan-950/75 hover:bg-cyan-900/85 border-cyan-400/55 text-cyan-200 disabled:opacity-45'
+                              ? 'bg-rose-950/85 hover:bg-rose-900/90 border-orange-400/55 text-orange-200 disabled:opacity-45'
+                              : 'bg-cyan-950/80 hover:bg-cyan-900/90 border-cyan-400/55 text-cyan-200 disabled:opacity-45'
                             : enoughMp && !onCd
                             ? isHellHud
-                              ? 'bg-[#2a0715]/85 hover:bg-rose-900/85 border-rose-400/65 text-rose-200'
-                              : 'bg-fuchsia-950/75 hover:bg-fuchsia-900/85 border-fuchsia-400/60 text-fuchsia-200'
-                            : 'bg-slate-950/75 border-slate-700 text-slate-500'
+                              ? 'bg-[#2a0715]/90 hover:bg-rose-900/90 border-rose-400/65 text-rose-200'
+                              : 'bg-fuchsia-950/80 hover:bg-fuchsia-900/90 border-fuchsia-400/65 text-fuchsia-200'
+                            : 'bg-slate-950/80 border-slate-700/80 text-slate-400'
                         }`}
                       >
-                        {isK ? (
-                          <Sparkles className="w-3 h-3" />
-                        ) : isG ? (
-                          <Flame className="w-3 h-3" />
-                        ) : (
-                          <Sword className="w-3 h-3" />
+                        {onCd && (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 bottom-0 bg-slate-950/70 transition-[height] duration-75"
+                            style={{ height: `${cdCurtainPct}%` }}
+                          />
                         )}
-                        <span>{isFinisher ? `${sp.keyHint}★` : sp.keyHint}</span>
-                        {onCd && <span className="text-[10px] tabular-nums">{cdVal.toFixed(1)}s</span>}
+                        {isK ? (
+                          <Sparkles className="relative z-10 w-3 h-3" />
+                        ) : isG ? (
+                          <Flame className="relative z-10 w-3 h-3" />
+                        ) : (
+                          <Sword className="relative z-10 w-3 h-3" />
+                        )}
+                        <span className="relative z-10">{isFinisher ? `${sp.keyHint}★` : sp.keyHint}</span>
+                        {onCd && <span className="relative z-10 text-[10px] tabular-nums text-rose-300">{cdVal.toFixed(1)}s</span>}
                       </button>
                     );
                   })}
@@ -3040,18 +3789,25 @@ function ShadowOfAetherApp() {
                       window.setTimeout(() => engineRef.current?.setVirtualInput('ShiftLeft', false), 60);
                     }}
                     title={`${t.keyDash} (Shift)`}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed backdrop-blur-sm ${
+                    className={`aaa-btn-forged relative overflow-hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed backdrop-blur-md ${
                       hud.shiftDashReady
                         ? isHellHud
-                          ? 'bg-rose-950/80 hover:bg-rose-900/85 border-rose-400/55 text-rose-200'
-                          : 'bg-sky-950/75 hover:bg-sky-900/85 border-sky-400/55 text-sky-200'
-                        : 'bg-slate-950/75 border-slate-700 text-slate-500'
+                          ? 'bg-rose-950/85 hover:bg-rose-900/90 border-rose-400/55 text-rose-200'
+                          : 'bg-sky-950/80 hover:bg-sky-900/90 border-sky-400/55 text-sky-200'
+                        : 'bg-slate-950/80 border-slate-700/80 text-slate-400'
                     }`}
                   >
-                    <Wind className="w-3 h-3" />
-                    <span>Shift</span>
                     {!hud.shiftDashReady && hud.shiftDashCooldown > 0 && (
-                      <span className="text-[10px] tabular-nums">{hud.shiftDashCooldown.toFixed(1)}s</span>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 bg-slate-950/70 transition-[height] duration-75"
+                        style={{ height: `${Math.min(100, Math.max(0, (hud.shiftDashCooldown / 0.42) * 100))}%` }}
+                      />
+                    )}
+                    <Wind className="relative z-10 w-3 h-3" />
+                    <span className="relative z-10">Shift</span>
+                    {!hud.shiftDashReady && hud.shiftDashCooldown > 0 && (
+                      <span className="relative z-10 text-[10px] tabular-nums text-sky-300">{hud.shiftDashCooldown.toFixed(1)}s</span>
                     )}
                   </button>
 
@@ -3059,7 +3815,7 @@ function ShadowOfAetherApp() {
                     type="button"
                     onClick={handleToggleMute}
                     aria-label={muted ? t.audioTurnOn : t.audioTurnOff}
-                    className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-slate-950/80 border border-slate-700/80 text-slate-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer"
+                    className="aaa-btn-forged inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#080d1e]/88 border border-white/15 text-slate-300 hover:text-white hover:border-cyan-400/60 cursor-pointer backdrop-blur-md"
                   >
                     {muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-sky-400" />}
                   </button>
@@ -3068,7 +3824,7 @@ function ShadowOfAetherApp() {
                     type="button"
                     onClick={toggleNativeFullscreen}
                     aria-label={isNativeFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                    className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-slate-950/80 border border-slate-700/80 text-slate-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer"
+                    className="aaa-btn-forged inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#080d1e]/88 border border-white/15 text-slate-300 hover:text-white hover:border-cyan-400/60 cursor-pointer backdrop-blur-md"
                   >
                     {isNativeFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                   </button>
@@ -3077,8 +3833,10 @@ function ShadowOfAetherApp() {
                     <button
                       type="button"
                       onClick={() => engineRef.current?.togglePause()}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-slate-950 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        isHellHud ? 'bg-orange-400 hover:bg-orange-300' : 'bg-amber-400 hover:bg-amber-300'
+                      className={`aaa-btn-forged inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold text-slate-950 rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+                        isHellHud
+                          ? 'bg-gradient-to-b from-orange-300 to-orange-500 border border-amber-200/80'
+                          : 'bg-gradient-to-b from-amber-300 to-amber-500 border border-yellow-200/80'
                       }`}
                     >
                       {hud.gameState === 'PAUSED' ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
@@ -3091,7 +3849,7 @@ function ShadowOfAetherApp() {
           })()}
 
           {/* Active Boss Confrontation Health & Shield Bar */}
-          {hud?.gameState === 'PLAYING' && hud.boss && hud.boss.active && !hud.boss.defeated && (
+          {hud?.gameState === 'PLAYING' && !hud.arena && hud.boss && hud.boss.active && !hud.boss.defeated && (
             <BossHudBar
               boss={hud.boss}
               isHellWorld={hud.phase === 2}
@@ -3127,16 +3885,20 @@ function ShadowOfAetherApp() {
             </div>
           )}
 
-          {/* COMPACT UNOBTRUSIVE BOTTOM-LEFT ROUND GLASS HEALTH & AETHER LIQUID FLASKS */}
-          {hud && (hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED' || hud.gameState === 'CUTSCENE') && (
+          {/* COMPACT UNOBTRUSIVE BOTTOM-LEFT ARCANE GLASS HEALTH & AETHER VIAL HARNESS */}
+          {hud && !hud.arena && (hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED' || hud.gameState === 'CUTSCENE') && (
             <div
               aria-label="Health and Aether Flasks"
-              className="absolute bottom-2 left-2 z-20 flex items-center gap-2 pointer-events-none select-none bg-slate-950/30 backdrop-blur-[2px] rounded-full px-1.5 py-1 border border-white/10"
+              className={`absolute bottom-2.5 left-2.5 z-20 flex items-center gap-3 pointer-events-none select-none backdrop-blur-md rounded-xl px-2.5 py-1.5 border ${
+                hud.phase === 2
+                  ? 'aaa-hud-hell-plate border-orange-400/35'
+                  : 'aaa-hud-plate border-white/15'
+              }`}
             >
               {/* Health Round Glass Flask */}
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-2">
                 <div
-                  className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-full p-[1.5px] bg-gradient-to-b from-amber-300/75 via-amber-600/60 to-amber-950/90 shadow-[0_3px_12px_rgba(225,29,72,0.32)] ${
+                  className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-full p-[1.5px] bg-gradient-to-b from-amber-300/80 via-amber-600/65 to-amber-950/90 shadow-[0_3px_14px_rgba(225,29,72,0.38)] ${
                     hpHitFlash
                       ? 'animate-orb-shake ring-2 ring-rose-400/90'
                       : hpPct <= 28 && hud.hp > 0
@@ -3166,28 +3928,44 @@ function ShadowOfAetherApp() {
                     </div>
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_24%,rgba(255,255,255,0.42)_0%,rgba(255,255,255,0.08)_26%,rgba(0,0,0,0.45)_85%)]"
+                      className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_24%,rgba(255,255,255,0.45)_0%,rgba(255,255,255,0.08)_28%,rgba(0,0,0,0.48)_85%)]"
                     />
                   </div>
                 </div>
 
-                <div className="text-left drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] leading-none">
-                  <div className="text-[8px] font-semibold tracking-wider uppercase text-rose-300/95">
+                <div className="text-left drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] leading-none min-w-[48px]">
+                  <div className="text-[8.5px] font-extrabold tracking-wider uppercase text-rose-300/95">
                     HP
                   </div>
-                  <div className="text-[10px] font-bold tabular-nums text-white mt-0.5">
+                  <div className="text-[11px] font-bold tabular-nums text-white mt-0.5">
                     {isOwner ? '∞/∞' : `${Math.ceil(hud.hp)}/${hud.maxHp}`}
+                  </div>
+                  <div className="relative mt-1 h-1.5 w-14 rounded-full bg-black/70 overflow-hidden border border-rose-500/30">
+                    <div
+                      className="absolute inset-0 origin-left bg-amber-200/80 transition-transform duration-300 ease-out"
+                      style={{
+                        transform: `scaleX(${isOwner ? 1 : Math.max(0, Math.min(1, hpTrailPct / 100))})`,
+                      }}
+                    />
+                    <div
+                      className="absolute inset-0 origin-left bg-gradient-to-r from-rose-500 to-amber-300 transition-transform duration-150 ease-out"
+                      style={{
+                        transform: `scaleX(${isOwner ? 1 : Math.max(0, Math.min(1, hpPct / 100))})`,
+                      }}
+                    />
                   </div>
                 </div>
               </div>
 
+              <span aria-hidden="true" className="w-px h-7 bg-white/12" />
+
               {/* Aether Round Glass Flask */}
-              <div className="flex items-center gap-1 pr-1">
+              <div className="flex items-center gap-2 pr-0.5">
                 <div
-                  className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-full p-[1.5px] ${
+                  className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-full p-[1.5px] ${
                     hud.powerUpSeconds > 0
                       ? 'bg-gradient-to-b from-amber-200 via-amber-400 to-amber-800 shadow-[0_3px_14px_rgba(251,191,36,0.45)]'
-                      : 'bg-gradient-to-b from-cyan-300/75 via-sky-600/60 to-slate-900/90 shadow-[0_3px_12px_rgba(34,211,238,0.3)]'
+                      : 'bg-gradient-to-b from-cyan-300/80 via-sky-600/65 to-slate-900/90 shadow-[0_3px_14px_rgba(34,211,238,0.34)]'
                   } ${mpHitFlash ? 'animate-orb-shake ring-2 ring-cyan-300/90' : ''}`}
                 >
                   <div className="relative w-full h-full rounded-full overflow-hidden bg-[#06101f] shadow-[inset_0_3px_10px_rgba(0,0,0,0.9)]">
@@ -3218,17 +3996,35 @@ function ShadowOfAetherApp() {
                     </div>
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_24%,rgba(255,255,255,0.42)_0%,rgba(255,255,255,0.08)_26%,rgba(0,0,0,0.45)_85%)]"
+                      className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_24%,rgba(255,255,255,0.45)_0%,rgba(255,255,255,0.08)_28%,rgba(0,0,0,0.48)_85%)]"
                     />
                   </div>
                 </div>
 
-                <div className="text-left drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] leading-none">
-                  <div className="text-[8px] font-semibold tracking-wider uppercase text-cyan-300/95">
+                <div className="text-left drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] leading-none min-w-[48px]">
+                  <div className="text-[8.5px] font-extrabold tracking-wider uppercase text-cyan-300/95">
                     {hud.powerUpSeconds > 0 ? `Over ${hud.powerUpSeconds}s` : 'MP'}
                   </div>
-                  <div className="text-[10px] font-bold tabular-nums text-white mt-0.5">
+                  <div className="text-[11px] font-bold tabular-nums text-white mt-0.5">
                     {isOwner ? '∞/∞' : `${Math.floor(hud.mp)}/${hud.maxMp}`}
+                  </div>
+                  <div className="relative mt-1 h-1.5 w-14 rounded-full bg-black/70 overflow-hidden border border-cyan-400/30">
+                    <div
+                      className="absolute inset-0 origin-left bg-sky-200/75 transition-transform duration-250 ease-out"
+                      style={{
+                        transform: `scaleX(${isOwner ? 1 : Math.max(0, Math.min(1, mpTrailPct / 100))})`,
+                      }}
+                    />
+                    <div
+                      className={`absolute inset-0 origin-left transition-transform duration-150 ease-out ${
+                        hud.powerUpSeconds > 0
+                          ? 'bg-gradient-to-r from-amber-300 to-orange-400'
+                          : 'bg-gradient-to-r from-cyan-400 to-indigo-400'
+                      }`}
+                      style={{
+                        transform: `scaleX(${isOwner ? 1 : Math.max(0, Math.min(1, mpPct / 100))})`,
+                      }}
+                    />
                   </div>
                 </div>
               </div>
@@ -3237,7 +4033,8 @@ function ShadowOfAetherApp() {
 
           {/* IN-GAME BOTTOM RACE SKILL BAR (Q / F / E / R [ULT]) */}
           {hud && (hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED') && hud.race && (() => {
-            const raceDef = getRaceDef(hud.race, language);
+            const activeHudRace = hud.race;
+            const raceDef = getRaceDef(activeHudRace, language);
             const keys: RaceSkillKey[] = ['Q', 'F', 'E', 'R'];
             const activeUltSecs =
               hud.race === 'angel'
@@ -3251,16 +4048,19 @@ function ShadowOfAetherApp() {
             return (
               <div
                 aria-label="Race Skills"
-                className={`absolute left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border shadow-[0_8px_28px_rgba(0,0,0,0.68)] pointer-events-auto select-none ${
+                className={`absolute left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#070412]/90 backdrop-blur-md border-2 shadow-[0_10px_32px_rgba(0,0,0,0.75)] pointer-events-auto select-none ${
                   showTouchControls ? 'bottom-16' : 'bottom-2'
                 }`}
-                style={{ borderColor: `${raceDef.palette.borderHex}88` }}
+                style={{
+                  borderColor: `${raceDef.palette.borderHex}99`,
+                  boxShadow: `0 8px 28px rgba(0,0,0,0.72), 0 0 22px ${raceDef.palette.glow}28`,
+                }}
               >
                 <div
-                  className="hidden sm:flex items-center gap-1 pr-1.5 border-r border-white/10 text-[10px] font-black uppercase tracking-wider"
+                  className="hidden sm:flex items-center gap-1.5 pr-2 border-r border-white/12 text-[10px] font-black uppercase tracking-wider"
                   style={{ color: raceDef.palette.primary }}
                 >
-                  <Sparkles className="w-3 h-3" />
+                  <RaceCrownEmblem raceId={hud.race} className="w-6 h-3.5 shrink-0" />
                   <span>{raceDef.name}</span>
                 </div>
                 {keys.map((k) => {
@@ -3274,7 +4074,8 @@ function ShadowOfAetherApp() {
                       ? hud.skillECooldown
                       : hud.skillRCooldown;
                   const onCd = cd > 0;
-                  const enoughMp = isOwner || hud.mp >= skill.mpCost || hud.powerUpSeconds > 0;
+                  const cdPct = onCd ? Math.min(100, Math.max(0, (cd / Math.max(0.1, skill.cooldown)) * 100)) : 0;
+                  const enoughMp = effectiveIsOwnerHud || hud.mp >= skill.mpCost || hud.powerUpSeconds > 0;
                   const isUltActive = k === 'R' && activeUltSecs > 0;
                   const disabled = hud.gameState !== 'PLAYING' || onCd || !enoughMp;
 
@@ -3288,31 +4089,46 @@ function ShadowOfAetherApp() {
                         engineRef.current?.triggerRaceSkill(k);
                       }}
                       title={`${skill.name} (${k})${skill.isUltimate ? ` · ${t.ultimateTag}` : ''} — ${skill.desc}`}
-                      className={`relative flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border text-left transition-all cursor-pointer disabled:cursor-not-allowed ${
+                      className={`aaa-btn-forged relative overflow-hidden flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-left transition-all cursor-pointer disabled:cursor-not-allowed ${
                         isUltActive
-                          ? 'bg-amber-950/90 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.55)] animate-pulse'
+                          ? 'bg-amber-950/92 border-amber-300 animate-ult-ready'
                           : disabled
-                          ? 'bg-slate-900/75 border-slate-700/70 opacity-55'
+                          ? 'bg-slate-950/85 border-slate-700/75 opacity-65'
+                          : skill.isUltimate
+                          ? 'bg-slate-900/95 border-amber-400/60 hover:border-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.22)] active:scale-95'
                           : 'bg-slate-900/95 border-white/20 hover:border-purple-300/80 active:scale-95'
                       }`}
                     >
+                      {onCd && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 bottom-0 bg-slate-950/75 transition-[height] duration-75"
+                          style={{ height: `${cdPct}%` }}
+                        />
+                      )}
                       <span
-                        className="w-5 h-5 rounded flex items-center justify-center font-mono text-[11px] font-black border shrink-0"
+                        className="relative z-10 w-5 h-5 rounded flex items-center justify-center font-mono text-[11px] font-black border shrink-0"
                         style={{
                           color: skill.isUltimate ? '#fef08a' : raceDef.palette.primary,
-                          borderColor: `${raceDef.palette.primary}88`,
-                          backgroundColor: 'rgba(5, 8, 20, 0.92)',
+                          borderColor: skill.isUltimate ? 'rgba(251,191,36,0.75)' : `${raceDef.palette.primary}88`,
+                          backgroundColor: 'rgba(5, 8, 20, 0.94)',
                         }}
                       >
                         {k}
                       </span>
-                      <div className="leading-none min-w-0">
+                      <div className="relative z-10 leading-none min-w-0">
                         <div className="flex items-center gap-1">
+                          <RaceSkillGlyph
+                            raceId={activeHudRace}
+                            skillKey={k}
+                            color={skill.isUltimate ? '#fde047' : raceDef.palette.primary}
+                            size={11}
+                          />
                           <span className="text-[10px] font-extrabold text-white truncate max-w-[74px] hidden md:inline">
                             {skill.name}
                           </span>
                           {skill.isUltimate && (
-                            <span className="px-1 py-0.2 rounded bg-amber-400/20 border border-amber-300/60 text-[8px] font-black uppercase text-amber-200">
+                            <span className="px-1 py-0.2 rounded bg-amber-400/25 border border-amber-300/65 text-[8px] font-black uppercase text-amber-200">
                               ULT
                             </span>
                           )}
@@ -3323,7 +4139,7 @@ function ShadowOfAetherApp() {
                           ) : onCd ? (
                             <span className="text-rose-300">{cd.toFixed(1)}s</span>
                           ) : (
-                            <span className="text-cyan-300">{isOwner ? '∞' : `${skill.mpCost} MP`}</span>
+                            <span className="text-cyan-300">{effectiveIsOwnerHud ? '∞' : `${skill.mpCost} MP`}</span>
                           )}
                         </div>
                       </div>
@@ -3535,8 +4351,8 @@ function ShadowOfAetherApp() {
 
                   <div className="select-none w-fit animate-title-reveal">
                     {isHellMenu && (
-                      <div className="inline-flex items-center gap-1.5 mb-1 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-rose-950/90 via-orange-950/85 to-rose-950/90 border border-orange-400/65 text-[10px] font-extrabold tracking-[0.18em] text-orange-200 uppercase shadow-[0_0_18px_rgba(249,115,22,0.45)]">
-                        <Flame className="w-3 h-3 text-orange-400 animate-pulse" />
+                      <div className="inline-flex items-center gap-1.5 mb-1 px-2.5 py-0.5 rounded-md bg-gradient-to-r from-rose-950/90 via-orange-950/85 to-rose-950/90 border border-orange-400/65 text-[10px] font-extrabold tracking-[0.18em] text-orange-200 uppercase shadow-[0_0_18px_rgba(249,115,22,0.45)]">
+                        <Flame className="w-3 h-3 text-orange-400 drop-shadow-[0_0_6px_rgba(251,146,60,0.85)]" />
                         <span>{t.hellMenuLabel}</span>
                       </div>
                     )}
@@ -3837,16 +4653,16 @@ function ShadowOfAetherApp() {
 
                           <span
                             aria-hidden="true"
-                            className={`absolute left-0 top-1 bottom-1 w-[3.5px] transition-transform duration-200 origin-center ${
+                            className={`pointer-events-none absolute inset-x-0 bottom-0 h-px transition-opacity duration-200 ${
                               isHellMenu
                                 ? active
-                                  ? 'scale-y-100 bg-gradient-to-b from-amber-200 via-orange-500 to-rose-500 shadow-[0_0_14px_#f97316]'
-                                  : 'scale-y-50 bg-gradient-to-b from-orange-400/60 to-rose-600/60'
+                                  ? 'opacity-90 bg-gradient-to-r from-orange-400/85 via-rose-400/60 to-transparent'
+                                  : 'opacity-25 bg-gradient-to-r from-orange-500/40 to-transparent'
                                 : active
                                 ? item.primary
-                                  ? 'scale-y-100 bg-gradient-to-b from-white via-cyan-300 to-sky-400 shadow-[0_0_12px_#38bdf8]'
-                                  : 'scale-y-100 bg-gradient-to-b from-amber-100 via-amber-400 to-amber-200 shadow-[0_0_12px_#fbbf24]'
-                                : 'scale-y-0 bg-slate-500'
+                                  ? 'opacity-90 bg-gradient-to-r from-cyan-300/85 via-sky-400/55 to-transparent'
+                                  : 'opacity-85 bg-gradient-to-r from-amber-300/80 via-yellow-400/45 to-transparent'
+                                : 'opacity-0'
                             }`}
                           />
 
@@ -4000,7 +4816,7 @@ function ShadowOfAetherApp() {
                               {t.achievementsLabel}
                             </span>
                             {unclaimedAchievementCount > 0 && (
-                              <span className="px-1.5 py-0.2 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black animate-pulse">
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 text-[9px] font-black shadow-[0_0_10px_rgba(52,211,153,0.75)] tabular-nums">
                                 {unclaimedAchievementCount}
                               </span>
                             )}
@@ -4092,16 +4908,12 @@ function ShadowOfAetherApp() {
                 </button>
               </div>
 
-              {/* Quiet Unboxed Bottom Controls, Version 1.0 & Progress Whisper */}
+              {/* Quiet Unboxed Bottom Controls & Progress Whisper */}
               <div className="relative z-10 flex items-center justify-between gap-4 text-[10px] sm:text-[11px] text-slate-200/85 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] select-none">
                 <div className="flex items-center gap-2">
                   <span>{t.navigateHint}</span>
                   <span aria-hidden="true" className={isHellMenu ? 'text-orange-400/85' : 'text-cyan-300/75'}>·</span>
                   <span>{t.enterConfirm}</span>
-                  <span aria-hidden="true" className={isHellMenu ? 'text-orange-400/85' : 'text-cyan-300/75'}>·</span>
-                  <span className={isHellMenu ? 'text-orange-200 font-semibold' : 'text-cyan-200 font-semibold'}>
-                    {t.versionLabel}
-                  </span>
                 </div>
                 <div className="hidden sm:flex items-center gap-2 tabular-nums text-slate-300/90">
                   {isHellMenu ? (
@@ -4120,35 +4932,41 @@ function ShadowOfAetherApp() {
             </div>
           )}
 
-          {/* PIXEL CUTSCENE DIALOGUE OVERLAY */}
+          {/* CINEMATIC DARK-FANTASY CUTSCENE DIALOGUE OVERLAY */}
           {hud?.gameState === 'CUTSCENE' && hud.dialogue[hud.dialogueIndex] && (
-            <div className="absolute inset-0 bg-slate-950/55 flex items-end justify-center p-4 sm:p-6">
-              <div className="w-full max-w-3xl bg-[#0e172f]/95 border-2 border-sky-400/70 rounded-lg p-4 sm:p-5 flex items-start gap-4 shadow-xl">
-                <PixelPortrait kind={hud.dialogue[hud.dialogueIndex].portrait} size={64} />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-slate-950/65 flex items-end justify-center p-4 sm:p-6">
+              <div className="relative w-full max-w-3xl aaa-cutscene-frame border border-cyan-300/45 rounded-2xl p-4 sm:p-5 flex items-start gap-4 overflow-hidden animate-modal-reveal">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/80 to-transparent"
+                />
+                <div className="relative shrink-0 rounded-xl p-1 bg-gradient-to-b from-cyan-300/35 to-amber-300/20 border border-cyan-300/45 shadow-[0_0_20px_rgba(34,211,238,0.22)]">
+                  <PixelPortrait kind={hud.dialogue[hud.dialogueIndex].portrait} size={64} />
+                </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <span className="font-pixel text-xs text-amber-300">
+                  <div className="flex items-center justify-between gap-2 mb-1.5 border-b border-white/10 pb-1.5">
+                    <span className="font-display text-xs sm:text-sm font-extrabold tracking-wider uppercase text-amber-200">
                       {hud.dialogue[hud.dialogueIndex].speaker}
                     </span>
-                    <span className="text-[11px] tabular-nums text-slate-400">
+                    <span className="px-2 py-0.5 rounded bg-slate-900/90 border border-white/10 text-[10.5px] font-semibold tabular-nums text-cyan-200">
                       {hud.dialogueIndex + 1} / {hud.dialogue.length}
                     </span>
                   </div>
-                  <p className="text-sm sm:text-base text-slate-100 leading-relaxed mb-3">
+                  <p className="text-sm sm:text-base text-slate-100 leading-relaxed mb-3.5">
                     {hud.dialogue[hud.dialogueIndex].text}
                   </p>
-                  <div className="flex items-center justify-end gap-3">
+                  <div className="flex items-center justify-end gap-2.5">
                     <button
                       type="button"
                       onClick={() => engineRef.current?.skipCutscene()}
-                      className="px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
+                      className="aaa-btn-forged px-3.5 py-1.5 rounded-lg border border-white/12 bg-slate-900/85 text-xs font-semibold text-slate-300 hover:text-white hover:border-cyan-400/50 cursor-pointer"
                     >
                       {t.skip}
                     </button>
                     <button
                       type="button"
                       onClick={() => engineRef.current?.advanceDialogue()}
-                      className="px-4 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded transition-colors cursor-pointer"
+                      className="aaa-btn-forged px-4 py-1.5 rounded-lg border border-amber-200/70 bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 text-xs font-extrabold text-slate-950 shadow-[0_0_18px_rgba(251,191,36,0.35)] cursor-pointer"
                     >
                       {t.continueSpace}
                     </button>
@@ -4159,69 +4977,107 @@ function ShadowOfAetherApp() {
           )}
 
           {/* REVAMPED OBSIDIAN-AETHER ESC PAUSE OVERLAY */}
-          {hud?.gameState === 'PAUSED' && (() => {
+          {hud?.gameState === 'PAUSED' && !(hud.arena && (showOnlineArenaModal || activeArenaDuel?.status === 'finished')) && (() => {
             const currentLvl = LEVELS[hud.levelIndex];
-            const cleanRealmName = hud.levelName.replace(/^World \d+:\s*|^Secret:\s*|^Secret World:\s*/i, '');
-            const realmCode = hud.isSecret ? 'SECRET' : `W${hud.levelIndex + 1}`;
+            const cleanRealmName = hud.arena
+              ? hud.arena.arenaName
+              : hud.levelName.replace(/^World \d+:\s*|^Secret:\s*|^Secret World:\s*/i, '');
+            const realmCode = hud.arena ? 'ARENA' : hud.isSecret ? 'SECRET' : `W${hud.levelIndex + 1}`;
             const relicCollected = currentLvl ? hud.relicsFound.includes(currentLvl.id) : false;
-            const pauseActions = [
-              {
-                label: t.resume,
-                hint: t.continueBattle,
-                primary: true,
-                danger: false,
-                icon: Play,
-                onClick: () => {
-                  audio.playSfx('uiClose');
-                  engineRef.current?.togglePause();
-                },
-              },
-              {
-                label: t.restartRealm,
-                hint: t.restartHint,
-                primary: false,
-                danger: false,
-                icon: RotateCcw,
-                onClick: () => {
-                  audio.playSfx('ui');
-                  engineRef.current?.retryLevel();
-                },
-              },
-              {
-                label: t.selectWorld,
-                hint: `${LEVELS.length} ${t.realms}`,
-                primary: false,
-                danger: false,
-                icon: Compass,
-                onClick: () => {
-                  audio.playSfx('ui');
-                  setWorldModalPhase((hud.phase ?? 1) === 2 ? 2 : activeMenuPhase);
-                  setShowWorldsModal(true);
-                },
-              },
-              {
-                label: t.settings,
-                hint: t.settingsHint,
-                primary: false,
-                danger: false,
-                icon: SlidersHorizontal,
-                onClick: () => {
-                  audio.playSfx('ui');
-                  setShowControlsModal(true);
-                },
-              },
-              {
-                label: t.titleMenu,
-                hint: t.titleMenuHint,
-                primary: false,
-                danger: true,
-                icon: ChevronLeft,
-                onClick: () => {
-                  audio.playSfx('uiClose');
-                  engineRef.current?.returnToTitle();
-                },
-              },
-            ];
+            const pauseActions = hud.arena
+              ? [
+                  {
+                    label: t.resume,
+                    hint: t.continueBattle,
+                    primary: true,
+                    danger: false,
+                    icon: Play,
+                    onClick: () => {
+                      audio.playSfx('uiClose');
+                      engineRef.current?.togglePause();
+                    },
+                  },
+                  {
+                    label: t.settings,
+                    hint: t.settingsHint,
+                    primary: false,
+                    danger: false,
+                    icon: SlidersHorizontal,
+                    onClick: () => {
+                      audio.playSfx('ui');
+                      setShowControlsModal(true);
+                    },
+                  },
+                  {
+                    label: t.forfeitDuelBtn,
+                    hint: 'Surrender duel stakes',
+                    primary: false,
+                    danger: true,
+                    icon: ChevronLeft,
+                    onClick: () => {
+                      audio.playSfx('uiClose');
+                      engineRef.current?.forfeitArenaDuel();
+                    },
+                  },
+                ]
+              : [
+                  {
+                    label: t.resume,
+                    hint: t.continueBattle,
+                    primary: true,
+                    danger: false,
+                    icon: Play,
+                    onClick: () => {
+                      audio.playSfx('uiClose');
+                      engineRef.current?.togglePause();
+                    },
+                  },
+                  {
+                    label: t.restartRealm,
+                    hint: t.restartHint,
+                    primary: false,
+                    danger: false,
+                    icon: RotateCcw,
+                    onClick: () => {
+                      audio.playSfx('ui');
+                      engineRef.current?.retryLevel();
+                    },
+                  },
+                  {
+                    label: t.selectWorld,
+                    hint: `${LEVELS.length} ${t.realms}`,
+                    primary: false,
+                    danger: false,
+                    icon: Compass,
+                    onClick: () => {
+                      audio.playSfx('ui');
+                      setWorldModalPhase((hud.phase ?? 1) === 2 ? 2 : activeMenuPhase);
+                      setShowWorldsModal(true);
+                    },
+                  },
+                  {
+                    label: t.settings,
+                    hint: t.settingsHint,
+                    primary: false,
+                    danger: false,
+                    icon: SlidersHorizontal,
+                    onClick: () => {
+                      audio.playSfx('ui');
+                      setShowControlsModal(true);
+                    },
+                  },
+                  {
+                    label: t.titleMenu,
+                    hint: t.titleMenuHint,
+                    primary: false,
+                    danger: true,
+                    icon: ChevronLeft,
+                    onClick: () => {
+                      audio.playSfx('uiClose');
+                      engineRef.current?.returnToTitle();
+                    },
+                  },
+                ];
 
             const isHellPause = (hud.phase ?? 1) === 2;
             return (
@@ -4303,13 +5159,13 @@ function ShadowOfAetherApp() {
                     <div>
                       <div className="text-slate-400">{t.health}</div>
                       <div className={`font-bold tabular-nums ${hpPct <= 28 ? 'text-rose-400' : 'text-emerald-300'}`}>
-                        {isOwner ? '∞/∞' : `${Math.ceil(hud.hp)}/${hud.maxHp}`}
+                        {effectiveIsOwnerHud ? '∞/∞' : `${Math.ceil(hud.hp)}/${hud.maxHp}`}
                       </div>
                     </div>
                     <div>
                       <div className="text-slate-400">{t.aether}</div>
                       <div className="font-bold text-cyan-300 tabular-nums">
-                        {isOwner ? '∞/∞' : `${Math.floor(hud.mp)}/${hud.maxMp}`}
+                        {effectiveIsOwnerHud ? '∞/∞' : `${Math.floor(hud.mp)}/${hud.maxMp}`}
                       </div>
                     </div>
                     <div>
@@ -4331,7 +5187,7 @@ function ShadowOfAetherApp() {
                   {currentLvl && (
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 px-0.5">
                       <span className="flex items-center gap-1.5 min-w-0 truncate">
-                        <Flame className={`w-3.5 h-3.5 shrink-0 ${hud.boss?.active ? 'text-rose-400 animate-pulse' : 'text-amber-400/80'}`} />
+                        <Flame className={`w-3.5 h-3.5 shrink-0 ${hud.boss?.active ? 'text-rose-400 drop-shadow-[0_0_6px_rgba(244,63,94,0.8)]' : 'text-amber-400/80'}`} />
                         <span className="truncate">
                           {currentLvl.boss ? `${currentLvl.boss.name}` : currentLvl.subtitle}
                         </span>
@@ -4376,14 +5232,14 @@ function ShadowOfAetherApp() {
                           >
                             <span
                               aria-hidden="true"
-                              className={`absolute left-0 top-1 bottom-1 w-[3px] rounded-full transition-transform duration-200 origin-center ${
+                              className={`pointer-events-none absolute inset-x-0 top-0 h-px transition-opacity duration-200 ${
                                 active
                                   ? act.primary
-                                    ? 'scale-y-100 bg-gradient-to-b from-cyan-200 via-sky-400 to-cyan-200 shadow-[0_0_8px_#38bdf8]'
+                                    ? 'opacity-90 bg-gradient-to-r from-cyan-200/85 via-sky-400/60 to-transparent'
                                     : act.danger
-                                    ? 'scale-y-100 bg-gradient-to-b from-rose-200 via-rose-400 to-rose-200 shadow-[0_0_8px_#fb7185]'
-                                    : 'scale-y-100 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-200 shadow-[0_0_8px_#fbbf24]'
-                                  : 'scale-y-0 bg-slate-500'
+                                    ? 'opacity-90 bg-gradient-to-r from-rose-300/85 via-rose-400/55 to-transparent'
+                                    : 'opacity-90 bg-gradient-to-r from-amber-200/85 via-amber-400/55 to-transparent'
+                                  : 'opacity-0'
                               }`}
                             />
 
@@ -4655,12 +5511,12 @@ function ShadowOfAetherApp() {
                           >
                             <span
                               aria-hidden="true"
-                              className={`absolute left-0 top-1 bottom-1 w-[3px] transition-transform duration-200 origin-center ${
+                              className={`pointer-events-none absolute inset-x-0 top-0 h-px transition-opacity duration-200 ${
                                 active
                                   ? act.primary
-                                    ? 'scale-y-100 bg-gradient-to-b from-white via-cyan-300 to-sky-400 shadow-[0_0_10px_#38bdf8]'
-                                    : 'scale-y-100 bg-gradient-to-b from-amber-100 via-amber-400 to-amber-200 shadow-[0_0_10px_#fbbf24]'
-                                  : 'scale-y-0 bg-slate-500'
+                                    ? 'opacity-90 bg-gradient-to-r from-cyan-200/85 via-sky-400/60 to-transparent'
+                                    : 'opacity-90 bg-gradient-to-r from-amber-200/85 via-amber-400/55 to-transparent'
+                                  : 'opacity-0'
                               }`}
                             />
                             {active && (
@@ -4914,14 +5770,14 @@ function ShadowOfAetherApp() {
                           >
                             <span
                               aria-hidden="true"
-                              className={`absolute left-0 top-1 bottom-1 w-[3px] transition-transform duration-200 origin-center ${
+                              className={`pointer-events-none absolute inset-x-0 top-0 h-px transition-opacity duration-200 ${
                                 active
                                   ? act.primary
-                                    ? 'scale-y-100 bg-gradient-to-b from-amber-200 via-amber-400 to-rose-400 shadow-[0_0_10px_#fbbf24]'
+                                    ? 'opacity-90 bg-gradient-to-r from-amber-200/85 via-rose-400/60 to-transparent'
                                     : act.danger
-                                    ? 'scale-y-100 bg-gradient-to-b from-rose-200 via-rose-400 to-rose-500 shadow-[0_0_8px_#fb7185]'
-                                    : 'scale-y-100 bg-gradient-to-b from-cyan-200 via-sky-400 to-cyan-200 shadow-[0_0_8px_#38bdf8]'
-                                  : 'scale-y-0 bg-slate-500'
+                                    ? 'opacity-90 bg-gradient-to-r from-rose-300/85 via-rose-500/55 to-transparent'
+                                    : 'opacity-90 bg-gradient-to-r from-cyan-200/85 via-sky-400/55 to-transparent'
+                                  : 'opacity-0'
                               }`}
                             />
 
@@ -5152,12 +6008,12 @@ function ShadowOfAetherApp() {
                           >
                             <span
                               aria-hidden="true"
-                              className={`absolute left-0 top-1 bottom-1 w-[3px] transition-transform duration-200 origin-center ${
+                              className={`pointer-events-none absolute inset-x-0 top-0 h-px transition-opacity duration-200 ${
                                 active
                                   ? act.primary
-                                    ? 'scale-y-100 bg-gradient-to-b from-amber-100 via-amber-400 to-cyan-300 shadow-[0_0_10px_#fbbf24]'
-                                    : 'scale-y-100 bg-gradient-to-b from-cyan-200 via-sky-400 to-cyan-200 shadow-[0_0_10px_#38bdf8]'
-                                  : 'scale-y-0 bg-slate-500'
+                                    ? 'opacity-90 bg-gradient-to-r from-amber-200/90 via-cyan-300/60 to-transparent'
+                                    : 'opacity-90 bg-gradient-to-r from-cyan-200/85 via-sky-400/55 to-transparent'
+                                  : 'opacity-0'
                               }`}
                             />
                             {active && (
@@ -5242,7 +6098,7 @@ function ShadowOfAetherApp() {
                   {...bindHold('KeyH')}
                   className={`px-2.5 h-10 text-xs font-semibold rounded-lg border ${
                     hud?.finisherReady && hud.gameState === 'PLAYING'
-                      ? 'bg-gradient-to-r from-amber-700/95 to-rose-700/95 border-amber-300 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.6)] animate-pulse'
+                      ? 'bg-gradient-to-r from-amber-700/95 to-rose-700/95 border-amber-300 text-amber-100 animate-ult-ready'
                       : 'bg-cyan-950/85 active:bg-cyan-600 border-cyan-400/55 text-cyan-200'
                   }`}
                 >
@@ -5891,6 +6747,36 @@ function ShadowOfAetherApp() {
               </div>
             )}
 
+            {/* Support & Bug Reporting Service (abdulvorisabduraximov7@gmail.com) */}
+            <SupportSection
+              lang={language}
+              authUser={authUser}
+              isOwner={isOwner}
+              playerName={nickname || authUser?.displayName || 'Aether Knight'}
+              worldContext={`${hud ? `${hud.levelName} (P${hud.phase}, ${hud.gameState})` : 'Title Menu'} · Race: ${selectedRace ?? 'none'} · Lang: ${language.toUpperCase()}`}
+              onOpenAccountModal={() => {
+                setShowLanguagePicker(false);
+                setLanguageSearch('');
+                setShowControlsModal(false);
+                setShowAccountModal(true);
+              }}
+            />
+
+            {/* Support & Bug Reporting Service (abdulvorisabduraximov7@gmail.com) */}
+            <SupportSection
+              lang={language}
+              authUser={authUser}
+              isOwner={isOwner}
+              playerName={nickname || authUser?.displayName || 'Aether Knight'}
+              worldContext={`${hud ? `${hud.levelName} (P${hud.phase}, ${hud.gameState})` : 'Title Menu'} · Race: ${selectedRace ?? 'none'} · Lang: ${language.toUpperCase()}`}
+              onOpenAccountModal={() => {
+                setShowLanguagePicker(false);
+                setLanguageSearch('');
+                setShowControlsModal(false);
+                setShowAccountModal(true);
+              }}
+            />
+
             {/* Keycap Bindings */}
             <div className="space-y-2 text-xs">
               {[
@@ -5950,8 +6836,8 @@ function ShadowOfAetherApp() {
             </div>
 
             <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
-              <span>Shadow of Aether</span>
-              <span className="font-bold text-cyan-200">{t.versionLabel}</span>
+              <span className="font-display tracking-wider uppercase text-slate-300">Shadow of Aether</span>
+              <span className="text-cyan-200/85 font-semibold">{t.settings}</span>
             </div>
           </div>
         </div>
@@ -6142,7 +7028,7 @@ function ShadowOfAetherApp() {
 
             <div className="relative space-y-2">
               <span className="inline-block px-3 py-0.5 rounded-md bg-orange-500/25 border border-orange-300/75 text-[10px] font-extrabold tracking-widest text-orange-200 uppercase">
-                {t.versionLabel} · {t.portalAwakenedBadge}
+                {t.portalAwakenedBadge}
               </span>
               <h3 className="font-display text-xl sm:text-2xl font-extrabold tracking-wider uppercase bg-gradient-to-r from-amber-200 via-orange-300 to-rose-400 bg-clip-text text-transparent drop-shadow-[0_0_20px_rgba(239,68,68,0.75)]">
                 {t.hellPortalTitle}
@@ -6349,6 +7235,56 @@ function ShadowOfAetherApp() {
           onClose={() => setShowGlobalRankModal(false)}
         />
       )}
+
+      {/* Online 1 vs 1 Arena Modal */}
+      {showOnlineArenaModal && (
+        <OnlineArenaModal
+          lang={language}
+          t={t}
+          accountMode={accountMode}
+          authUser={authUser}
+          isOwner={isOwner}
+          myNickname={nickname}
+          myRankId={currentRankId}
+          myRace={selectedRace}
+          ownedSwords={effectiveOwnedSwords}
+          equippedSwordId={equippedSwordId}
+          activeDuel={activeArenaDuel}
+          onSelectDuelId={(duelId) => setActiveArenaDuelId(duelId)}
+          onSyncInventory={syncArenaInventory}
+          onSignInGoogle={handleSignInGoogle}
+          onClose={() => setShowOnlineArenaModal(false)}
+        />
+      )}
+
+      {/* Incoming 1 vs 1 Arena Duel Invitation Popup */}
+      {accountMode === 'google' &&
+        authUser &&
+        incomingArenaInvites.length > 0 &&
+        !hud?.arena && (
+          <DuelInviteModal
+            lang={language}
+            t={t}
+            invite={incomingArenaInvites[0]}
+            isOwner={isOwner}
+            ownedSwords={effectiveOwnedSwords}
+            equippedSwordId={equippedSwordId}
+            myRace={selectedRace}
+            myRankId={currentRankId}
+            onAccepted={(duelId) => {
+              setIncomingArenaInvites((prev) =>
+                prev.filter((inv) => inv.duelId !== duelId)
+              );
+              setActiveArenaDuelId(duelId);
+              setShowOnlineArenaModal(true);
+            }}
+            onDeclined={(duelId) => {
+              setIncomingArenaInvites((prev) =>
+                prev.filter((inv) => inv.duelId !== duelId)
+              );
+            }}
+          />
+        )}
 
       {/* Google Account / Guest Modal */}
       {!showIntro && !showPhase2Intro && (showAccountModal || accountMode === 'prompt') && (

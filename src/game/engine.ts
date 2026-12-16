@@ -14,6 +14,8 @@ import {
   renderHeroKael25DFrontGauntlet,
 } from './hero25d';
 import { LEVELS } from './levels';
+import { getArenaWorldById, type ArenaWorldDef } from './arenaWorlds';
+import type { ArenaDuelRace, ArenaFighterState, ArenaHitRecord } from '../firebase';
 import {
   render3DBreakableCrystal,
   render3DCrystalParticle,
@@ -51,6 +53,14 @@ import {
   renderShieldPulseRings25D,
 } from './vfx25d';
 import {
+  clearParticlePoolRecycle,
+  expandChromaticPalette,
+  renderNiagaraParticles25D,
+  spawnNiagaraBurst,
+  updateNiagaraParticles,
+  type VfxEmitterUserParams,
+} from './vfxPipeline';
+import {
   renderBoxExtrusion25D,
   renderCollectible25D,
   renderGroundShadow25D,
@@ -73,6 +83,7 @@ import {
 } from './sprites';
 import type {
   ArenaHazard,
+  ArenaWorldTheme,
   Boss,
   BossKind,
   BreakableBlock,
@@ -137,6 +148,7 @@ export class ShadowOfAetherEngine {
 
   private rafId = 0;
   private lastTime = 0;
+  private frameAccumulator = 0;
   private hudSyncTimer = 0;
 
   private gameState: GameState = 'TITLE_MENU';
@@ -191,14 +203,22 @@ export class ShadowOfAetherEngine {
 
   private keys = new Set<string>();
   private virtualKeys = new Set<string>();
+  private gamepadKeys = new Set<string>();
+  private prevGamepadPause = false;
+  private prevGamepadAdvance = false;
   private prevJumpDown = false;
   private jumpQueued = false;
+  private attackBufferTimer = 0;
+  private dashBufferTimer = 0;
+  private oneWayDropTimer = 0;
   private prevHDown = false;
   private prevGDown = false;
   private prevKDown = false;
   private prevShiftDown = false;
   private finisherToggle = false;
   private footstepTimer = 0;
+  private camKickX = 0;
+  private camKickY = 0;
   private prevShadowStepActive = false;
   private nextEntityId = 1;
   private worldTime = 0;
@@ -253,6 +273,70 @@ export class ShadowOfAetherEngine {
   private readonly staticChunkLogicalW = 512;
   private staticSpecialTiles: Array<{ tx: number; ty: number; ch: string }> = [];
 
+  // 1v1 PvP Online Arena Mode state
+  private arenaMode = false;
+  private arenaMeta: {
+    duelId: string;
+    arenaDef: ArenaWorldDef;
+    localRole: 'challenger' | 'opponent';
+    localUid: string;
+    localNickname: string;
+    localRankId: string;
+    rivalUid: string;
+    rivalNickname: string;
+    rivalRace: PlayerRaceId | null;
+    rivalRankId: string;
+    rivalSwordId: string;
+    challengerStakeSwordId: string;
+    opponentStakeSwordId: string;
+  } | null = null;
+  private arenaRival:
+    | (ArenaFighterState & {
+        animTime: number;
+        burnTimer: number;
+        burnDps: number;
+        slowTimer: number;
+        voidMarkedTimer: number;
+        slashAnimTimer: number;
+        afterimages: Array<{ x: number; y: number; facing: 1 | -1; alpha: number; tint: string }>;
+      })
+    | null = null;
+  private arenaRivalTarget: { x: number; y: number; vx: number; vy: number } | null = null;
+  private arenaStartedAtMs = 0;
+  private arenaFallbackElapsed = 0;
+  private arenaEnded = false;
+  private arenaSuddenDeath = false;
+  private arenaRivalHurtCooldown = 0;
+  private arenaSyncTimer = 0;
+  private arenaBurnTickTimer = 0;
+  private arenaSeq = 1;
+  private arenaHitSeq = 1;
+  private onArenaStatePublishCallback?: (
+    duelId: string,
+    isChallenger: boolean,
+    state: ArenaFighterState
+  ) => void;
+  private onArenaHitEmitCallback?: (
+    duelId: string,
+    hit: {
+      damage: number;
+      knockbackX: number;
+      knockbackY: number;
+      fxKind: string;
+      burn: boolean;
+      slow: boolean;
+      seq: number;
+    }
+  ) => void;
+  private onArenaMatchEndCallback?: (result: {
+    duelId: string;
+    winnerUid: string;
+    loserUid: string;
+    endReason: 'ko' | 'timeout' | 'forfeit';
+    challengerState: ArenaFighterState;
+    opponentState: ArenaFighterState;
+  }) => void;
+
   constructor(canvas: HTMLCanvasElement, onHudUpdate: (hud: HudSnapshot) => void) {
     this.canvas = canvas;
     const context =
@@ -286,12 +370,28 @@ export class ShadowOfAetherEngine {
   }
 
   public startLoop(): void {
+    const FIXED_DT = 1 / 60;
     this.lastTime = performance.now();
+    this.frameAccumulator = 0;
     const tick = (now: number) => {
-      const rawDt = (now - this.lastTime) / 1000;
+      let rawDt = Math.max(0, Math.min((now - this.lastTime) / 1000, 0.08));
       this.lastTime = now;
-      const dt = Math.min(rawDt, 0.033);
-      this.update(dt);
+      // Snap slight 60Hz/120Hz rAF cadence jitter so physics ticks lock smoothly without 0/2 beat stutter
+      if (Math.abs(rawDt - FIXED_DT) < 0.0018) {
+        rawDt = FIXED_DT;
+      } else if (Math.abs(rawDt - FIXED_DT * 0.5) < 0.0011) {
+        rawDt = FIXED_DT * 0.5;
+      }
+      this.frameAccumulator += rawDt;
+      let steps = 0;
+      while (this.frameAccumulator >= FIXED_DT && steps < 4) {
+        this.update(FIXED_DT);
+        this.frameAccumulator -= FIXED_DT;
+        steps++;
+      }
+      if (steps >= 4 && this.frameAccumulator > FIXED_DT) {
+        this.frameAccumulator = 0;
+      }
       this.render();
       this.rafId = requestAnimationFrame(tick);
     };
@@ -301,6 +401,7 @@ export class ShadowOfAetherEngine {
   public destroy(): void {
     cancelAnimationFrame(this.rafId);
     this.unbindInput();
+    clearParticlePoolRecycle(this.particles);
     audio.stopMusic();
   }
 
@@ -443,10 +544,19 @@ export class ShadowOfAetherEngine {
   public togglePause(): void {
     if (this.gameState === 'PLAYING') {
       this.gameState = 'PAUSED';
+      this.keys.clear();
+      this.virtualKeys.clear();
+      this.gamepadKeys.clear();
+      this.jumpQueued = false;
+      this.attackBufferTimer = 0;
+      this.dashBufferTimer = 0;
+      this.frameAccumulator = 0;
       audio.playSfx('ui');
       this.emitHud();
     } else if (this.gameState === 'PAUSED') {
       this.gameState = 'PLAYING';
+      this.lastTime = performance.now();
+      this.frameAccumulator = 0;
       audio.playSfx('ui');
       this.emitHud();
     }
@@ -574,15 +684,463 @@ export class ShadowOfAetherEngine {
 
   public returnToTitle(): void {
     audio.playSfx('ui');
+    this.arenaMode = false;
+    this.arenaMeta = null;
+    this.arenaRival = null;
+    this.arenaRivalTarget = null;
     this.gameState = 'TITLE_MENU';
     audio.playMusic('title');
     this.emitHud();
   }
 
+  private isEffectiveOwnerGod(): boolean {
+    return this.isOwnerMode && !this.arenaMode;
+  }
+
+  public setArenaCallbacks(
+    onStatePublish: (duelId: string, isChallenger: boolean, state: ArenaFighterState) => void,
+    onHitEmit: (
+      duelId: string,
+      hit: {
+        damage: number;
+        knockbackX: number;
+        knockbackY: number;
+        fxKind: string;
+        burn: boolean;
+        slow: boolean;
+        seq: number;
+      }
+    ) => void,
+    onMatchEnd: (result: {
+      duelId: string;
+      winnerUid: string;
+      loserUid: string;
+      endReason: 'ko' | 'timeout' | 'forfeit';
+      challengerState: ArenaFighterState;
+      opponentState: ArenaFighterState;
+    }) => void
+  ): void {
+    this.onArenaStatePublishCallback = onStatePublish;
+    this.onArenaHitEmitCallback = onHitEmit;
+    this.onArenaMatchEndCallback = onMatchEnd;
+  }
+
+  public startArenaDuel(config: {
+    duelId: string;
+    arenaId: ArenaWorldTheme;
+    startedAtMs: number;
+    localRole: 'challenger' | 'opponent';
+    localUid: string;
+    localNickname: string;
+    localRankId: string;
+    localRace: ArenaDuelRace;
+    localSwordId: string;
+    rivalUid: string;
+    rivalNickname: string;
+    rivalRankId: string;
+    rivalRace: ArenaDuelRace;
+    rivalSwordId: string;
+    challengerStakeSwordId: string;
+    opponentStakeSwordId: string;
+  }): void {
+    audio.unlock();
+    const arenaDef = getArenaWorldById(config.arenaId);
+    this.arenaMode = true;
+    this.arenaEnded = false;
+    this.arenaSuddenDeath = false;
+    this.arenaStartedAtMs = config.startedAtMs > 0 ? config.startedAtMs : Date.now();
+    this.arenaFallbackElapsed = 0;
+    this.arenaRivalHurtCooldown = 0;
+    this.arenaSyncTimer = 0;
+    this.arenaBurnTickTimer = 0;
+    this.arenaSeq = 1;
+    this.arenaHitSeq = 1;
+
+    this.selectedRace = config.localRace === 'none' ? null : config.localRace;
+    this.equippedSwordId = config.localSwordId || '';
+
+    const rivalRace: PlayerRaceId | null =
+      config.rivalRace === 'none' ? null : config.rivalRace;
+    this.arenaMeta = {
+      duelId: config.duelId,
+      arenaDef,
+      localRole: config.localRole,
+      localUid: config.localUid,
+      localNickname: config.localNickname,
+      localRankId: config.localRankId,
+      rivalUid: config.rivalUid,
+      rivalNickname: config.rivalNickname,
+      rivalRace,
+      rivalRankId: config.rivalRankId,
+      rivalSwordId: config.rivalSwordId || '',
+      challengerStakeSwordId: config.challengerStakeSwordId,
+      opponentStakeSwordId: config.opponentStakeSwordId,
+    };
+
+    this.loadLevelConfig(arenaDef.levelConfig, false, true);
+
+    const isChallenger = config.localRole === 'challenger';
+    const localSpawn = isChallenger ? arenaDef.challengerSpawn : arenaDef.opponentSpawn;
+    const rivalSpawn = isChallenger ? arenaDef.opponentSpawn : arenaDef.challengerSpawn;
+
+    const arenaMaxHp = 400;
+    const arenaMaxMp = 120;
+    this.player.x = localSpawn.tx * TILE;
+    this.player.y = localSpawn.ty * TILE - 2;
+    this.player.checkpointX = this.player.x;
+    this.player.checkpointY = this.player.y;
+    this.player.facing = isChallenger ? 1 : -1;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.maxHp = arenaMaxHp;
+    this.player.hp = arenaMaxHp;
+    this.player.maxMp = arenaMaxMp;
+    this.player.mp = arenaMaxMp;
+    this.player.race = this.selectedRace;
+
+    const rx = rivalSpawn.tx * TILE;
+    const ry = rivalSpawn.ty * TILE - 2;
+    this.arenaRival = {
+      x: rx,
+      y: ry,
+      vx: 0,
+      vy: 0,
+      facing: isChallenger ? -1 : 1,
+      hp: arenaMaxHp,
+      maxHp: arenaMaxHp,
+      mp: arenaMaxMp,
+      maxMp: arenaMaxMp,
+      slashTimer: 0,
+      castTimer: 0,
+      hurtTimer: 0,
+      dashTimer: 0,
+      shadowTimer: 0,
+      shieldActive: false,
+      angelsGraceTimer: 0,
+      demonicFormTimer: 0,
+      balanceAuraTimer: 0,
+      shadowDomainTimer: 0,
+      attackStyle: 0,
+      seq: 0,
+      animTime: 0,
+      burnTimer: 0,
+      burnDps: 0,
+      slowTimer: 0,
+      voidMarkedTimer: 0,
+      slashAnimTimer: 0,
+      afterimages: [],
+    };
+    this.arenaRivalTarget = { x: rx, y: ry, vx: 0, vy: 0 };
+
+    this.camX = Math.max(0, Math.min(this.mapW * TILE - WORLD_W, this.player.x - WORLD_W * 0.5));
+    this.camY = 0;
+    this.gameState = 'PLAYING';
+    this.showBanner(`1 vs 1 ARENA • ${arenaDef.name}`, 3.2);
+    audio.playMusic(arenaDef.levelConfig.theme);
+    this.emitHud();
+  }
+
+  private buildLocalArenaFighterState(): ArenaFighterState {
+    const p = this.player;
+    return {
+      x: Math.round(p.x * 10) / 10,
+      y: Math.round(p.y * 10) / 10,
+      vx: Math.round(p.vx),
+      vy: Math.round(p.vy),
+      facing: p.facing,
+      hp: Math.max(0, Math.round(p.hp)),
+      maxHp: Math.max(1, Math.round(p.maxHp)),
+      mp: Math.max(0, Math.round(p.mp)),
+      maxMp: Math.max(1, Math.round(p.maxMp)),
+      slashTimer: Math.max(0, Number(p.swordSlashTimer.toFixed(2))),
+      castTimer: Math.max(0, Number((p.swordCastTimer + p.castAnimTimer).toFixed(2))),
+      hurtTimer: Math.max(0, Number(p.hurtAnimTimer.toFixed(2))),
+      dashTimer: Math.max(0, Number(p.dashTimer.toFixed(2))),
+      shadowTimer: Math.max(0, Number(p.shadowStepTimer.toFixed(2))),
+      shieldActive: p.shieldTimer > 0 && p.shieldCharges > 0,
+      angelsGraceTimer: Math.max(0, Number(p.angelsGraceTimer.toFixed(2))),
+      demonicFormTimer: Math.max(0, Number(p.demonicFormTimer.toFixed(2))),
+      balanceAuraTimer: Math.max(0, Number(p.balanceAuraTimer.toFixed(2))),
+      shadowDomainTimer: Math.max(0, Number(p.shadowDomainTimer.toFixed(2))),
+      attackStyle: p.comboStep ?? 0,
+      seq: this.arenaSeq++,
+    };
+  }
+
+  public applyRemoteArenaState(state: ArenaFighterState): void {
+    if (!this.arenaMode || !this.arenaRival || !this.arenaMeta) return;
+    if (state.seq > 0 && state.seq < this.arenaRival.seq) return;
+    const prevSlash = this.arenaRival.slashTimer;
+    this.arenaRivalTarget = { x: state.x, y: state.y, vx: state.vx, vy: state.vy };
+    this.arenaRival.vx = state.vx;
+    this.arenaRival.vy = state.vy;
+    this.arenaRival.facing = state.facing;
+    this.arenaRival.maxHp = Math.max(1, state.maxHp || this.arenaRival.maxHp);
+    this.arenaRival.maxMp = Math.max(1, state.maxMp || this.arenaRival.maxMp);
+    this.arenaRival.hp = Math.max(0, Math.min(this.arenaRival.maxHp, state.hp));
+    this.arenaRival.mp = Math.max(0, Math.min(this.arenaRival.maxMp, state.mp));
+    this.arenaRival.slashTimer = state.slashTimer;
+    this.arenaRival.castTimer = state.castTimer;
+    this.arenaRival.hurtTimer = Math.max(this.arenaRival.hurtTimer, state.hurtTimer);
+    this.arenaRival.dashTimer = state.dashTimer;
+    this.arenaRival.shadowTimer = state.shadowTimer;
+    this.arenaRival.shieldActive = state.shieldActive;
+    this.arenaRival.angelsGraceTimer = state.angelsGraceTimer;
+    this.arenaRival.demonicFormTimer = state.demonicFormTimer;
+    this.arenaRival.balanceAuraTimer = state.balanceAuraTimer;
+    this.arenaRival.shadowDomainTimer = state.shadowDomainTimer;
+    this.arenaRival.attackStyle = state.attackStyle;
+    if (state.slashTimer > 0.08 && prevSlash <= 0.04) {
+      this.arenaRival.slashAnimTimer = 0.24;
+    }
+    this.arenaRival.seq = state.seq;
+
+    if (state.hp <= 0 && !this.arenaEnded) {
+      this.finishArenaMatch(this.arenaMeta.localUid, this.arenaMeta.rivalUid, 'ko');
+    }
+  }
+
+  public applyIncomingArenaHit(hit: ArenaHitRecord): void {
+    if (!this.arenaMode || this.arenaEnded || !this.arenaMeta) return;
+    const p = this.player;
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+
+    if (p.shadowStepTimer > 0) {
+      this.addFloatingText(p.x, p.y - 10, 'DODGED!', '#c084fc');
+      return;
+    }
+
+    if (p.shieldTimer > 0 && p.shieldCharges > 0) {
+      p.shieldCharges--;
+      if (p.shieldCharges <= 0) {
+        p.shieldTimer = 0;
+        p.raceShieldKind = null;
+      }
+      audio.playSfx('shieldPulse');
+      this.spawnMagicFx({
+        kind: 'shield_break',
+        x: cx,
+        y: cy,
+        w: 28,
+        h: 28,
+        facing: p.facing,
+        duration: 0.22,
+        frameCount: 3,
+        followPlayer: true,
+      });
+      this.addFloatingText(p.x, p.y - 8, 'BLOCKED!', '#fbbf24');
+      this.emitHud();
+      return;
+    }
+
+    const raceProfile = this.getRaceProfile();
+    const rawDamage = this.arenaSuddenDeath ? p.maxHp : hit.damage;
+    const dmg = Math.max(1, Math.round(rawDamage * raceProfile.damageTakenMult));
+    p.hp = Math.max(0, p.hp - dmg);
+    p.hurtAnimTimer = 0.24;
+    p.invulnTimer = Math.max(p.invulnTimer, 0.14);
+    p.vx = hit.knockbackX;
+    p.vy = Math.min(p.vy, hit.knockbackY || -130);
+    if (hit.slow) {
+      p.leechTimer = Math.max(p.leechTimer, 1.4);
+    }
+
+    audio.playSfx('hurt');
+    this.triggerShake(0.16, 3.0);
+    this.spawnMagicFx({
+      kind: 'crimson_slash',
+      x: cx,
+      y: cy,
+      w: 30,
+      h: 26,
+      facing: hit.knockbackX >= 0 ? 1 : -1,
+      duration: 0.2,
+      frameCount: 4,
+    });
+    this.spawnBurst(cx, cy, '#f43f5e', 12, 105, true);
+    this.addFloatingText(p.x, p.y - 10, `-${dmg}`, '#f87171', 'damage');
+
+    if (p.hp <= 0 || this.arenaSuddenDeath) {
+      p.hp = 0;
+      this.finishArenaMatch(this.arenaMeta.rivalUid, this.arenaMeta.localUid, 'ko');
+    } else {
+      this.publishArenaStateNow();
+    }
+    this.emitHud();
+  }
+
+  public forfeitArenaDuel(): void {
+    if (!this.arenaMode || this.arenaEnded || !this.arenaMeta) return;
+    this.finishArenaMatch(this.arenaMeta.rivalUid, this.arenaMeta.localUid, 'forfeit');
+  }
+
+  public exitArenaToMenu(): void {
+    this.returnToTitle();
+  }
+
+  private getArenaRemainingSeconds(): number {
+    if (!this.arenaMode) return 0;
+    const wallElapsed = this.arenaStartedAtMs > 0 ? (Date.now() - this.arenaStartedAtMs) / 1000 : 0;
+    const elapsed = Math.max(wallElapsed, this.arenaFallbackElapsed);
+    return Math.max(0, 180 - Math.floor(elapsed));
+  }
+
+  private publishArenaStateNow(): void {
+    if (!this.arenaMode || !this.arenaMeta) return;
+    this.onArenaStatePublishCallback?.(
+      this.arenaMeta.duelId,
+      this.arenaMeta.localRole === 'challenger',
+      this.buildLocalArenaFighterState()
+    );
+  }
+
+  private finishArenaMatch(
+    winnerUid: string,
+    loserUid: string,
+    endReason: 'ko' | 'timeout' | 'forfeit'
+  ): void {
+    if (this.arenaEnded || !this.arenaMeta) return;
+    this.arenaEnded = true;
+    this.gameState = 'PAUSED';
+    audio.stopMusic();
+    const localState = this.buildLocalArenaFighterState();
+    const rivalState: ArenaFighterState = this.arenaRival
+      ? {
+          x: Math.round(this.arenaRival.x * 10) / 10,
+          y: Math.round(this.arenaRival.y * 10) / 10,
+          vx: Math.round(this.arenaRival.vx),
+          vy: Math.round(this.arenaRival.vy),
+          facing: this.arenaRival.facing,
+          hp: Math.max(0, Math.round(this.arenaRival.hp)),
+          maxHp: Math.max(1, Math.round(this.arenaRival.maxHp)),
+          mp: Math.max(0, Math.round(this.arenaRival.mp)),
+          maxMp: Math.max(1, Math.round(this.arenaRival.maxMp)),
+          slashTimer: this.arenaRival.slashTimer,
+          castTimer: this.arenaRival.castTimer,
+          hurtTimer: this.arenaRival.hurtTimer,
+          dashTimer: this.arenaRival.dashTimer,
+          shadowTimer: this.arenaRival.shadowTimer,
+          shieldActive: this.arenaRival.shieldActive,
+          angelsGraceTimer: this.arenaRival.angelsGraceTimer,
+          demonicFormTimer: this.arenaRival.demonicFormTimer,
+          balanceAuraTimer: this.arenaRival.balanceAuraTimer,
+          shadowDomainTimer: this.arenaRival.shadowDomainTimer,
+          attackStyle: this.arenaRival.attackStyle,
+          seq: this.arenaRival.seq,
+        }
+      : localState;
+    const isChallenger = this.arenaMeta.localRole === 'challenger';
+    this.onArenaMatchEndCallback?.({
+      duelId: this.arenaMeta.duelId,
+      winnerUid,
+      loserUid,
+      endReason,
+      challengerState: isChallenger ? localState : rivalState,
+      opponentState: isChallenger ? rivalState : localState,
+    });
+    this.emitHud();
+  }
+
+  private tryHitArenaRivalRect(
+    hitX: number,
+    hitY: number,
+    hitW: number,
+    hitH: number,
+    rawDmg: number,
+    isStrong: boolean,
+    opts?: { burn?: boolean; burnDps?: number; slow?: boolean; knockbackScale?: number; fxKind?: string; minInterval?: number }
+  ): boolean {
+    if (!this.arenaMode || this.arenaEnded || !this.arenaRival || !this.arenaMeta) return false;
+    const r = this.arenaRival;
+    if (r.hp <= 0) return false;
+    if (this.arenaRivalHurtCooldown > 0 && !(opts?.minInterval === 0)) return false;
+    if (!this.rectsOverlap(hitX, hitY, hitW, hitH, r.x - 2, r.y - 2, 16, 19)) {
+      return false;
+    }
+
+    const rcx = r.x + 6;
+    const rcy = r.y + 7.5;
+    const pcx = this.player.x + this.player.w / 2;
+    const dir = rcx >= pcx ? 1 : -1;
+    const scaledDmg = this.arenaSuddenDeath
+      ? r.maxHp
+      : Math.max(8, Math.min(72, Math.round(rawDmg * 0.42)));
+
+    this.arenaRivalHurtCooldown = opts?.minInterval ?? 0.18;
+    r.hurtTimer = 0.22;
+    r.hp = Math.max(0, r.hp - scaledDmg);
+    if (opts?.burn) {
+      r.burnTimer = Math.max(r.burnTimer, 3.0);
+      r.burnDps = Math.max(r.burnDps, opts.burnDps ?? 12);
+    }
+    if (opts?.slow) {
+      r.slowTimer = Math.max(r.slowTimer, 2.0);
+    }
+
+    this.combatStreak++;
+    this.combatStreakTimer = 3.2;
+    if (this.combatStreak > this.comboBest) this.comboBest = this.combatStreak;
+
+    this.hitstopTimer = Math.max(this.hitstopTimer, isStrong ? 0.042 : 0.025);
+    this.triggerShake(isStrong ? 0.18 : 0.1, isStrong ? 3.2 : 1.8);
+    audio.playSfx(isStrong ? 'bossHurt' : 'swordSlash');
+    this.spawnMagicFx({
+      kind: isStrong ? 'golden_starburst' : 'sword_slash',
+      x: rcx,
+      y: rcy,
+      w: isStrong ? 34 : 26,
+      h: isStrong ? 34 : 26,
+      facing: dir,
+      duration: 0.22,
+      frameCount: 4,
+    });
+    this.spawnBurst(rcx, rcy, '#f43f5e', isStrong ? 14 : 9, 130, true);
+    this.addFloatingText(rcx - 6, r.y - 12, `-${scaledDmg}`, '#fde047', 'damage');
+
+    const kbMult = opts?.knockbackScale ?? (isStrong ? 1.25 : 0.9);
+    this.onArenaHitEmitCallback?.(this.arenaMeta.duelId, {
+      damage: scaledDmg,
+      knockbackX: Math.round(dir * 135 * kbMult),
+      knockbackY: Math.round(-155 * kbMult),
+      fxKind: opts?.fxKind ?? (isStrong ? 'heavy_slash' : 'slash'),
+      burn: Boolean(opts?.burn),
+      slow: Boolean(opts?.slow),
+      seq: this.arenaHitSeq++,
+    });
+
+    if (r.hp <= 0 || this.arenaSuddenDeath) {
+      r.hp = 0;
+      this.finishArenaMatch(this.arenaMeta.localUid, this.arenaMeta.rivalUid, 'ko');
+    }
+    this.emitHud();
+    return true;
+  }
+
+  private tryHitArenaRivalCircle(
+    cx: number,
+    cy: number,
+    radius: number,
+    rawDmg: number,
+    isStrong: boolean,
+    opts?: { burn?: boolean; burnDps?: number; slow?: boolean; knockbackScale?: number; fxKind?: string; minInterval?: number }
+  ): boolean {
+    if (!this.arenaMode || this.arenaEnded || !this.arenaRival) return false;
+    const rcx = this.arenaRival.x + 6;
+    const rcy = this.arenaRival.y + 7.5;
+    if (Math.hypot(rcx - cx, rcy - cy) > radius + 8) return false;
+    return this.tryHitArenaRivalRect(rcx - 8, rcy - 8, 16, 16, rawDmg, isStrong, opts);
+  }
+
   public castSpellFromUi(spell: SpellId): void {
     if (this.gameState !== 'PLAYING') return;
     if (spell === 'astral_cleave') {
-      this.performHeroSkillH();
+      const p = this.player;
+      if (p.swordSlashCooldown > 0 || p.dashTimer > 0 || p.shadowStepTimer > 0) {
+        this.attackBufferTimer = 0.14;
+      } else {
+        this.performHeroSkillH();
+      }
     } else if (spell === 'sword_wave') {
       this.performHeroSkillG();
     } else {
@@ -592,7 +1150,12 @@ export class ShadowOfAetherEngine {
 
   public swordSlashFromUi(): void {
     if (this.gameState !== 'PLAYING') return;
-    this.performHeroSkillH();
+    const p = this.player;
+    if (p.swordSlashCooldown > 0 || p.dashTimer > 0 || p.shadowStepTimer > 0) {
+      this.attackBufferTimer = 0.14;
+    } else {
+      this.performHeroSkillH();
+    }
   }
 
   public swordWaveFromUi(): void {
@@ -605,6 +1168,10 @@ export class ShadowOfAetherEngine {
       audio.unlock();
       if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') {
         this.jumpQueued = true;
+      } else if (code === 'KeyH' && this.gameState === 'PLAYING') {
+        this.attackBufferTimer = 0.14;
+      } else if ((code === 'ShiftLeft' || code === 'ShiftRight') && this.gameState === 'PLAYING') {
+        this.dashBufferTimer = 0.12;
       }
       this.virtualKeys.add(code);
     } else {
@@ -684,6 +1251,30 @@ export class ShadowOfAetherEngine {
       balanceAuraSeconds: Math.max(0, Number(this.player.balanceAuraTimer.toFixed(1))),
       shadowDomainSeconds: Math.max(0, Number(this.player.shadowDomainTimer.toFixed(1))),
       raceShieldKind: this.player.shieldTimer > 0 && this.player.shieldCharges > 0 ? this.player.raceShieldKind : null,
+      arena:
+        this.arenaMode && this.arenaMeta && this.arenaRival
+          ? {
+              duelId: this.arenaMeta.duelId,
+              arenaId: this.arenaMeta.arenaDef.id,
+              arenaName: this.arenaMeta.arenaDef.name,
+              remainingSec: this.getArenaRemainingSeconds(),
+              suddenDeath: this.arenaSuddenDeath,
+              localRole: this.arenaMeta.localRole,
+              localNickname: this.arenaMeta.localNickname,
+              localRankId: this.arenaMeta.localRankId,
+              rivalUid: this.arenaMeta.rivalUid,
+              rivalNickname: this.arenaMeta.rivalNickname,
+              rivalRace: this.arenaMeta.rivalRace,
+              rivalRankId: this.arenaMeta.rivalRankId,
+              rivalSwordId: this.arenaMeta.rivalSwordId,
+              rivalHp: Math.max(0, Math.round(this.arenaRival.hp)),
+              rivalMaxHp: this.arenaRival.maxHp,
+              rivalMp: Math.max(0, Math.round(this.arenaRival.mp)),
+              rivalMaxMp: this.arenaRival.maxMp,
+              challengerStakeSwordId: this.arenaMeta.challengerStakeSwordId,
+              opponentStakeSwordId: this.arenaMeta.opponentStakeSwordId,
+            }
+          : null,
     };
   }
 
@@ -692,8 +1283,16 @@ export class ShadowOfAetherEngine {
   // -------------------------------------------------------------------------
 
   private loadLevel(index: number, unlockProgression: boolean): void {
+    this.arenaMode = false;
+    this.arenaMeta = null;
+    this.arenaRival = null;
+    this.arenaRivalTarget = null;
     this.levelIndex = index;
-    this.level = LEVELS[index];
+    this.loadLevelConfig(LEVELS[index], unlockProgression, false);
+  }
+
+  private loadLevelConfig(levelCfg: LevelConfig, unlockProgression: boolean, _isArena: boolean): void {
+    this.level = levelCfg;
 
     if (unlockProgression) {
       this.unlockedSpells.add('astral_cleave');
@@ -716,7 +1315,7 @@ export class ShadowOfAetherEngine {
     this.collectibles = [];
     this.interactables = [];
     this.checkpoints = [];
-    this.particles = [];
+    clearParticlePoolRecycle(this.particles);
     this.floatingTexts = [];
     this.magicFx = [];
     this.combatBeams = [];
@@ -728,6 +1327,22 @@ export class ShadowOfAetherEngine {
     this.diamondsDroppedInLevel = 0;
     this.secretBonusAwarded = false;
     this.jumpQueued = false;
+    this.shakeTimer = 0;
+    this.shakeIntensity = 0;
+    this.bannerText = null;
+    this.bannerTimer = 0;
+    this.footstepTimer = 0;
+    this.prevJumpDown = false;
+    this.prevHDown = false;
+    this.prevGDown = false;
+    this.prevKDown = false;
+    this.prevShiftDown = false;
+    this.prevQDown = false;
+    this.prevFDown = false;
+    this.prevEDown = false;
+    this.prevRDown = false;
+    this.gamepadKeys.clear();
+    this.frameAccumulator = 0;
 
     let spawnX = 2 * TILE;
     let spawnY = 10 * TILE;
@@ -735,51 +1350,51 @@ export class ShadowOfAetherEngine {
     let portalTileY = 12;
 
     const charToEnemy: Record<string, EnemyKind> = {
-      e: 'ember_imp',
-      w: 'lantern_wisp',
-      b: 'briar_brute',
+      e: 'imp_archer',
+      w: 'soul_censer_wraith',
+      b: 'venom_reptile_brute',
       v: 'vault_crawler',
-      a: 'bulwark_demon',
+      a: 'steel_juggernaut',
       y: 'sun_pyromancer',
       f: 'razor_moth',
       t: 'rift_spitter',
-      x: 'phase_stalker',
+      x: 'shadow_blade_fiend',
       l: 'aether_drainer',
-      j: 'core_juggernaut',
-      q: 'void_valkyrie',
+      j: 'crystal_behemoth',
+      q: 'blood_raven',
       z: 'starlight_wraith',
       m: 'astral_templar',
-      g: 'prism_seraph',
+      g: 'star_devourer',
       // World 5: Twilight Ent Citadel
-      '1': 'mushroom_brute',
+      '1': 'swamp_horror',
       '2': 'canopy_bat',
-      '3': 'moss_zombie',
+      '3': 'bone_reaver',
       '4': 'thorn_weaver',
       '5': 'crystal_sapling',
       '6': 'forest_warden',
       // World 6: Obsidian Alchemy Lab
-      '7': 'slime_larva',
+      '7': 'chaos_mimic',
       '8': 'failed_homunculus',
-      '9': 'plague_alchemist',
-      '0': 'crystal_hound',
+      '9': 'plague_doctor',
+      '0': 'frostfang_beast',
       c: 'spore_eye',
-      d: 'bio_juggernaut',
+      d: 'rune_breaker',
       // World 7: Astral Clocktower
       D: 'automaton',
       E: 'dark_tracker',
       F: 'dual_slasher',
       G: 'bell_cursed',
       H: 'bombardier',
-      I: 'royal_guard',
+      I: 'phantom_rider',
       // World 8: Toxic Necropolis
       J: 'plague_rat',
-      K: 'scorpion_stalker',
-      L: 'tentacle_horror',
+      K: 'spider_queen',
+      L: 'abyssal_tendril_horror',
       M: 'toxic_spitter',
-      N: 'shield_bearer',
-      Q: 'necromancer_acolyte',
+      N: 'frost_wraith',
+      Q: 'soul_leech',
       // World 9: Crimson Dread Armada
-      S: 'storm_slammer',
+      S: 'thunder_fiend',
       T: 'pirate_cannoneer',
       U: 'harpy_crossbow',
       V: 'barrel_grenadier',
@@ -787,23 +1402,23 @@ export class ShadowOfAetherEngine {
       X: 'sea_wraith',
       // World 10: Golden Sandstone Sanctum
       Y: 'gold_gorgon',
-      Z: 'obsidian_guardian',
+      Z: 'obsidian_golem',
       i: 'scarab_swarm',
-      n: 'sun_spearman',
-      p: 'crimson_executioner',
-      r: 'ash_priest',
+      n: 'sand_reaver',
+      p: 'crimson_butcher',
+      r: 'lava_stalker',
       // Agile Platform-Jumping Hunters (Worlds 6+)
       A: 'void_vaulter',
       o: 'crimson_pouncer',
       // Phase 2: The Hell Demons
-      '!': 'hell_imp',
-      '@': 'magma_hound',
-      '$': 'cinder_wraith',
-      '%': 'abyssal_knight',
-      '&': 'chain_fiend',
-      '*': 'blood_gargoyle',
-      '?': 'obsidian_colossus',
-      '~': 'inferno_warlock',
+      '!': 'crimson_wing_imp',
+      '@': 'hellfire_hound',
+      '$': 'rune_scythe_reaper',
+      '%': 'dread_horn_knight',
+      '&': 'flame_whip_knight',
+      '*': 'obsidian_gargoyle',
+      '?': 'magma_flame_brute',
+      '~': 'twin_flame_warlock',
     };
 
     for (let ty = 0; ty < this.mapH; ty++) {
@@ -862,31 +1477,35 @@ export class ShadowOfAetherEngine {
       }
     }
 
-    // Build solid right bastion fortress wall flush at tx = mapW - 1 and seat huge gatehouse portal squarely on floor #
+    // Build solid right bastion fortress wall flush at tx = mapW - 1 and seat huge gatehouse portal squarely on floor # (adventure only)
     for (let ty = 0; ty < this.mapH; ty++) {
       this.grid[ty][this.mapW - 1] = '#';
     }
-    const probeTx = Math.max(1, Math.min(this.mapW - 2, portalTileX));
-    let floorTy = this.mapH - 3;
-    for (let ty = Math.max(1, portalTileY); ty < this.mapH; ty++) {
-      if (this.grid[ty][probeTx] === '#') {
-        floorTy = ty;
-        break;
+    let portalW = 46;
+    let portalH = 66;
+    let portalX = (this.mapW - 1) * TILE - portalW;
+    let portalY = (this.mapH - 3) * TILE - portalH;
+    if (!this.arenaMode) {
+      const probeTx = Math.max(1, Math.min(this.mapW - 2, portalTileX));
+      let floorTy = this.mapH - 3;
+      for (let ty = Math.max(1, portalTileY); ty < this.mapH; ty++) {
+        if (this.grid[ty][probeTx] === '#') {
+          floorTy = ty;
+          break;
+        }
       }
+      // Ensure solid walkway floor & clear headroom directly in front of the monumental castle gate
+      for (let tx = Math.max(1, this.mapW - 5); tx < this.mapW - 1; tx++) {
+        for (let ty = Math.max(0, floorTy - 5); ty < floorTy; ty++) {
+          this.grid[ty][tx] = '.';
+        }
+        for (let ty = floorTy; ty < this.mapH; ty++) {
+          this.grid[ty][tx] = '#';
+        }
+      }
+      portalX = (this.mapW - 1) * TILE - portalW;
+      portalY = floorTy * TILE - portalH;
     }
-    // Ensure solid walkway floor & clear headroom directly in front of the monumental castle gate
-    for (let tx = Math.max(1, this.mapW - 5); tx < this.mapW - 1; tx++) {
-      for (let ty = Math.max(0, floorTy - 5); ty < floorTy; ty++) {
-        this.grid[ty][tx] = '.';
-      }
-      for (let ty = floorTy; ty < this.mapH; ty++) {
-        this.grid[ty][tx] = '#';
-      }
-    }
-    const portalW = 46;
-    const portalH = 66;
-    const portalX = (this.mapW - 1) * TILE - portalW;
-    const portalY = floorTy * TILE - portalH;
 
     for (const mp of this.level.movingPlatforms) {
       this.movingPlatforms.push({
@@ -996,6 +1615,11 @@ export class ShadowOfAetherEngine {
     this.comboBest = 0;
     this.nextFinisherStreak = 10;
     this.parryFlashTimer = 0;
+    this.attackBufferTimer = 0;
+    this.dashBufferTimer = 0;
+    this.oneWayDropTimer = 0;
+    this.camKickX = 0;
+    this.camKickY = 0;
     this.airPlungeActive = false;
 
     if (this.level.boss) {
@@ -1003,13 +1627,15 @@ export class ShadowOfAetherEngine {
       const bossShield = b.shieldHp ?? 0;
       const bossMaxHp = b.hp;
       const isTitanBoss =
+        b.kind === 'vorthak_core' ||
         b.kind === 'yggdrasil' ||
         b.kind === 'chimera' ||
         b.kind === 'plague_leviathan' ||
         b.kind === 'sandstone_golem' ||
         b.kind === 'magma_colossus' ||
         b.kind === 'hellforge_titan' ||
-        b.kind === 'obsidian_monarch' ||
+        b.kind === 'malgrath_abyssblade' ||
+        b.kind === 'drakthar_hydra' ||
         b.kind === 'hell_emperor';
       const bw = isTitanBoss ? 34 : 28;
       const bh = isTitanBoss ? 34 : 30;
@@ -1066,7 +1692,9 @@ export class ShadowOfAetherEngine {
       requiresBoss: Boolean(this.level.boss),
     };
 
-    this.populateWorldInteractables(spawnX, spawnY, portalX);
+    if (!this.arenaMode) {
+      this.populateWorldInteractables(spawnX, spawnY, portalX);
+    }
 
     this.staticTileChunks = [];
     this.staticSpecialTiles = [];
@@ -1208,56 +1836,53 @@ export class ShadowOfAetherEngine {
 
   private createEnemy(kind: EnemyKind, x: number, y: number): Enemy {
     const stats: Record<EnemyKind, { hp: number; shield: number; vx: number; state: Enemy['animState']; spState: Enemy['specialState'] }> = {
-      small_demon: { hp: 48, shield: 0, vx: 54, state: 'walk', spState: 'patrol' },
-      flying_imp: { hp: 44, shield: 0, vx: 44, state: 'fly', spState: 'patrol' },
-      armored_demon: { hp: 88, shield: 36, vx: 34, state: 'walk', spState: 'patrol' },
       // World 1 (Forest - Welcoming Onboarding)
-      ember_imp: { hp: 34, shield: 0, vx: 52, state: 'walk', spState: 'patrol' },
-      lantern_wisp: { hp: 30, shield: 0, vx: 28, state: 'fly', spState: 'patrol' },
-      briar_brute: { hp: 56, shield: 16, vx: 28, state: 'walk', spState: 'patrol' },
+      imp_archer: { hp: 36, shield: 0, vx: 44, state: 'walk', spState: 'patrol' },
+      soul_censer_wraith: { hp: 34, shield: 0, vx: 30, state: 'fly', spState: 'patrol' },
+      venom_reptile_brute: { hp: 62, shield: 16, vx: 30, state: 'walk', spState: 'patrol' },
       // World 2 (Ruins - Smooth Progression)
       vault_crawler: { hp: 48, shield: 0, vx: 30, state: 'walk', spState: 'clinging' },
-      bulwark_demon: { hp: 58, shield: 24, vx: 26, state: 'walk', spState: 'patrol' },
+      steel_juggernaut: { hp: 64, shield: 28, vx: 26, state: 'walk', spState: 'patrol' },
       sun_pyromancer: { hp: 50, shield: 0, vx: 28, state: 'fly', spState: 'patrol' },
       // World 3 (Caves)
       razor_moth: { hp: 78, shield: 0, vx: 72, state: 'fly', spState: 'patrol' },
       rift_spitter: { hp: 94, shield: 0, vx: 0, state: 'idle', spState: 'patrol' },
-      phase_stalker: { hp: 88, shield: 0, vx: 52, state: 'walk', spState: 'patrol' },
+      shadow_blade_fiend: { hp: 92, shield: 0, vx: 58, state: 'walk', spState: 'patrol' },
       portal_fragment: { hp: 42, shield: 0, vx: 46, state: 'fly', spState: 'patrol' },
       // World 4 (Stronghold)
       aether_drainer: { hp: 105, shield: 0, vx: 52, state: 'walk', spState: 'patrol' },
-      core_juggernaut: { hp: 145, shield: 65, vx: 30, state: 'walk', spState: 'patrol' },
-      void_valkyrie: { hp: 115, shield: 0, vx: 78, state: 'fly', spState: 'patrol' },
+      crystal_behemoth: { hp: 152, shield: 68, vx: 30, state: 'walk', spState: 'patrol' },
+      blood_raven: { hp: 115, shield: 0, vx: 78, state: 'fly', spState: 'patrol' },
       // World 5 (Twilight Ent Citadel)
-      mushroom_brute: { hp: 124, shield: 0, vx: 36, state: 'walk', spState: 'patrol' },
+      swamp_horror: { hp: 124, shield: 0, vx: 36, state: 'walk', spState: 'patrol' },
       canopy_bat: { hp: 74, shield: 0, vx: 68, state: 'fly', spState: 'patrol' },
-      moss_zombie: { hp: 88, shield: 0, vx: 42, state: 'walk', spState: 'patrol' },
+      bone_reaver: { hp: 92, shield: 0, vx: 46, state: 'walk', spState: 'patrol' },
       thorn_weaver: { hp: 96, shield: 0, vx: 0, state: 'idle', spState: 'patrol' },
       crystal_sapling: { hp: 82, shield: 0, vx: 54, state: 'walk', spState: 'patrol' },
       forest_warden: { hp: 132, shield: 48, vx: 32, state: 'walk', spState: 'patrol' },
       // World 6 (Obsidian Alchemy Lab)
-      slime_larva: { hp: 72, shield: 0, vx: 46, state: 'walk', spState: 'patrol' },
+      chaos_mimic: { hp: 72, shield: 0, vx: 52, state: 'walk', spState: 'patrol' },
       failed_homunculus: { hp: 106, shield: 0, vx: 60, state: 'walk', spState: 'patrol' },
-      plague_alchemist: { hp: 98, shield: 0, vx: 26, state: 'walk', spState: 'patrol' },
-      crystal_hound: { hp: 110, shield: 0, vx: 74, state: 'walk', spState: 'patrol' },
+      plague_doctor: { hp: 98, shield: 0, vx: 28, state: 'walk', spState: 'patrol' },
+      frostfang_beast: { hp: 110, shield: 0, vx: 76, state: 'walk', spState: 'patrol' },
       spore_eye: { hp: 92, shield: 0, vx: 48, state: 'fly', spState: 'patrol' },
-      bio_juggernaut: { hp: 158, shield: 64, vx: 30, state: 'walk', spState: 'patrol' },
+      rune_breaker: { hp: 158, shield: 64, vx: 30, state: 'walk', spState: 'patrol' },
       // World 7 (Astral Clocktower)
       automaton: { hp: 122, shield: 0, vx: 50, state: 'walk', spState: 'patrol' },
       dark_tracker: { hp: 112, shield: 0, vx: 64, state: 'walk', spState: 'patrol' },
       dual_slasher: { hp: 118, shield: 0, vx: 78, state: 'walk', spState: 'patrol' },
       bell_cursed: { hp: 104, shield: 0, vx: 44, state: 'fly', spState: 'patrol' },
       bombardier: { hp: 114, shield: 0, vx: 22, state: 'walk', spState: 'patrol' },
-      royal_guard: { hp: 168, shield: 72, vx: 32, state: 'walk', spState: 'patrol' },
+      phantom_rider: { hp: 168, shield: 72, vx: 54, state: 'walk', spState: 'patrol' },
       // World 8 (Toxic Necropolis)
       plague_rat: { hp: 86, shield: 0, vx: 82, state: 'walk', spState: 'patrol' },
-      scorpion_stalker: { hp: 124, shield: 0, vx: 66, state: 'walk', spState: 'patrol' },
-      tentacle_horror: { hp: 138, shield: 0, vx: 0, state: 'idle', spState: 'patrol' },
+      spider_queen: { hp: 124, shield: 0, vx: 68, state: 'walk', spState: 'patrol' },
+      abyssal_tendril_horror: { hp: 142, shield: 0, vx: 0, state: 'idle', spState: 'patrol' },
       toxic_spitter: { hp: 112, shield: 0, vx: 28, state: 'walk', spState: 'patrol' },
-      shield_bearer: { hp: 174, shield: 82, vx: 30, state: 'walk', spState: 'patrol' },
-      necromancer_acolyte: { hp: 118, shield: 0, vx: 34, state: 'fly', spState: 'patrol' },
+      frost_wraith: { hp: 174, shield: 82, vx: 32, state: 'walk', spState: 'patrol' },
+      soul_leech: { hp: 118, shield: 0, vx: 36, state: 'fly', spState: 'patrol' },
       // World 9 (Crimson Dread Armada)
-      storm_slammer: { hp: 164, shield: 0, vx: 44, state: 'walk', spState: 'patrol' },
+      thunder_fiend: { hp: 164, shield: 0, vx: 52, state: 'walk', spState: 'patrol' },
       pirate_cannoneer: { hp: 128, shield: 0, vx: 22, state: 'walk', spState: 'patrol' },
       harpy_crossbow: { hp: 116, shield: 0, vx: 64, state: 'fly', spState: 'patrol' },
       barrel_grenadier: { hp: 134, shield: 0, vx: 30, state: 'walk', spState: 'patrol' },
@@ -1265,27 +1890,27 @@ export class ShadowOfAetherEngine {
       sea_wraith: { hp: 128, shield: 0, vx: 58, state: 'fly', spState: 'patrol' },
       // World 10 (Golden Sandstone Sanctum)
       gold_gorgon: { hp: 146, shield: 0, vx: 44, state: 'walk', spState: 'patrol' },
-      obsidian_guardian: { hp: 196, shield: 96, vx: 30, state: 'walk', spState: 'patrol' },
+      obsidian_golem: { hp: 196, shield: 96, vx: 30, state: 'walk', spState: 'patrol' },
       scarab_swarm: { hp: 108, shield: 0, vx: 86, state: 'fly', spState: 'patrol' },
-      sun_spearman: { hp: 152, shield: 0, vx: 64, state: 'walk', spState: 'patrol' },
-      crimson_executioner: { hp: 176, shield: 0, vx: 58, state: 'walk', spState: 'patrol' },
-      ash_priest: { hp: 138, shield: 0, vx: 36, state: 'fly', spState: 'patrol' },
+      sand_reaver: { hp: 152, shield: 0, vx: 72, state: 'walk', spState: 'patrol' },
+      crimson_butcher: { hp: 176, shield: 0, vx: 58, state: 'walk', spState: 'patrol' },
+      lava_stalker: { hp: 138, shield: 0, vx: 56, state: 'walk', spState: 'patrol' },
       // Secret World 11 (Starlight Sanctum)
       starlight_wraith: { hp: 154, shield: 0, vx: 54, state: 'fly', spState: 'patrol' },
       astral_templar: { hp: 192, shield: 94, vx: 36, state: 'walk', spState: 'patrol' },
-      prism_seraph: { hp: 148, shield: 0, vx: 72, state: 'fly', spState: 'patrol' },
+      star_devourer: { hp: 148, shield: 0, vx: 72, state: 'fly', spState: 'patrol' },
       // Agile Platform-Jumping Hunters (Worlds 6+)
       void_vaulter: { hp: 158, shield: 0, vx: 82, state: 'walk', spState: 'patrol' },
       crimson_pouncer: { hp: 174, shield: 0, vx: 88, state: 'walk', spState: 'patrol' },
       // Phase 2: The Hell Demons (High-difficulty Hell progression)
-      hell_imp: { hp: 280, shield: 0, vx: 78, state: 'walk', spState: 'patrol' },
-      magma_hound: { hp: 340, shield: 0, vx: 96, state: 'walk', spState: 'patrol' },
-      cinder_wraith: { hp: 310, shield: 0, vx: 66, state: 'fly', spState: 'patrol' },
-      abyssal_knight: { hp: 460, shield: 150, vx: 42, state: 'walk', spState: 'patrol' },
-      chain_fiend: { hp: 380, shield: 0, vx: 86, state: 'walk', spState: 'patrol' },
-      blood_gargoyle: { hp: 360, shield: 0, vx: 82, state: 'fly', spState: 'patrol' },
-      obsidian_colossus: { hp: 580, shield: 240, vx: 34, state: 'walk', spState: 'patrol' },
-      inferno_warlock: { hp: 350, shield: 0, vx: 48, state: 'fly', spState: 'patrol' },
+      crimson_wing_imp: { hp: 285, shield: 0, vx: 80, state: 'fly', spState: 'patrol' },
+      hellfire_hound: { hp: 345, shield: 0, vx: 98, state: 'walk', spState: 'patrol' },
+      rune_scythe_reaper: { hp: 318, shield: 0, vx: 68, state: 'fly', spState: 'patrol' },
+      dread_horn_knight: { hp: 465, shield: 155, vx: 42, state: 'walk', spState: 'patrol' },
+      flame_whip_knight: { hp: 385, shield: 0, vx: 86, state: 'walk', spState: 'patrol' },
+      obsidian_gargoyle: { hp: 365, shield: 0, vx: 84, state: 'fly', spState: 'patrol' },
+      magma_flame_brute: { hp: 590, shield: 245, vx: 35, state: 'walk', spState: 'patrol' },
+      twin_flame_warlock: { hp: 355, shield: 0, vx: 48, state: 'fly', spState: 'patrol' },
     };
     const cfg = stats[kind];
     const isSecretHell = this.level?.id === 21;
@@ -1350,6 +1975,16 @@ export class ShadowOfAetherEngine {
   // -------------------------------------------------------------------------
 
   private onKeyDown = (e: KeyboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
     const code = e.code;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();
@@ -1364,6 +1999,14 @@ export class ShadowOfAetherEngine {
       (code === 'Space' || code === 'ArrowUp' || code === 'KeyW')
     ) {
       this.jumpQueued = true;
+    }
+
+    if (!e.repeat && this.gameState === 'PLAYING' && code === 'KeyH') {
+      this.attackBufferTimer = 0.14;
+    }
+
+    if (!e.repeat && this.gameState === 'PLAYING' && (code === 'ShiftLeft' || code === 'ShiftRight')) {
+      this.dashBufferTimer = 0.12;
     }
 
     if (code === 'Escape' || code === 'KeyP') {
@@ -1387,6 +2030,22 @@ export class ShadowOfAetherEngine {
   private onWindowBlur = () => {
     this.keys.clear();
     this.virtualKeys.clear();
+    this.gamepadKeys.clear();
+    this.jumpQueued = false;
+    this.attackBufferTimer = 0;
+    this.dashBufferTimer = 0;
+    if (this.gameState === 'PLAYING') {
+      this.togglePause();
+    }
+  };
+
+  private onVisibilityChange = () => {
+    if (document.hidden) {
+      this.onWindowBlur();
+    } else {
+      this.lastTime = performance.now();
+      this.frameAccumulator = 0;
+    }
   };
 
   private onFirstPointerDown = () => {
@@ -1407,6 +2066,7 @@ export class ShadowOfAetherEngine {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onWindowBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     window.addEventListener('pointerdown', this.onFirstPointerDown);
     window.addEventListener('pointermove', this.onMenuPointerMove);
   }
@@ -1415,12 +2075,69 @@ export class ShadowOfAetherEngine {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onWindowBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('pointerdown', this.onFirstPointerDown);
     window.removeEventListener('pointermove', this.onMenuPointerMove);
   }
 
+  private pollGamepad(): void {
+    this.gamepadKeys.clear();
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      this.prevGamepadPause = false;
+      this.prevGamepadAdvance = false;
+      return;
+    }
+    const pads = navigator.getGamepads();
+    let pad: Gamepad | null = null;
+    for (let i = 0; i < pads.length; i++) {
+      if (pads[i] && pads[i]!.connected) {
+        pad = pads[i];
+        break;
+      }
+    }
+    if (!pad) {
+      this.prevGamepadPause = false;
+      this.prevGamepadAdvance = false;
+      return;
+    }
+
+    const STICK_DEADZONE = 0.26;
+    const axX = pad.axes[0] ?? 0;
+    const axY = pad.axes[1] ?? 0;
+    const btn = (idx: number) => Boolean(pad!.buttons[idx]?.pressed);
+
+    if (axX < -STICK_DEADZONE || btn(14)) this.gamepadKeys.add('ArrowLeft');
+    if (axX > STICK_DEADZONE || btn(15)) this.gamepadKeys.add('ArrowRight');
+    if (axY > 0.45 || btn(13)) this.gamepadKeys.add('ArrowDown');
+    if (axY < -0.55 || btn(12)) this.gamepadKeys.add('ArrowUp');
+
+    if (btn(0)) this.gamepadKeys.add('Space'); // A / Cross -> Jump
+    if (btn(1)) this.gamepadKeys.add('ShiftLeft'); // B / Circle -> Dash
+    if (btn(2)) this.gamepadKeys.add('KeyH'); // X / Square -> Sword
+    if (btn(3)) this.gamepadKeys.add('KeyG'); // Y / Triangle -> Sword Wave
+    if (btn(5)) this.gamepadKeys.add('KeyK'); // RB -> Cataclysm
+    if (btn(4)) this.gamepadKeys.add('KeyQ'); // LB -> Race Skill Q
+    if (btn(6)) this.gamepadKeys.add('KeyF'); // LT -> Race Skill F
+    if (btn(7)) this.gamepadKeys.add('KeyE'); // RT -> Race Skill E
+    if (btn(11)) this.gamepadKeys.add('KeyR'); // R3 -> Race Ultimate R
+
+    const pauseDown = btn(9);
+    if (pauseDown && !this.prevGamepadPause && (this.gameState === 'PLAYING' || this.gameState === 'PAUSED')) {
+      audio.unlock();
+      this.togglePause();
+    }
+    this.prevGamepadPause = pauseDown;
+
+    const advanceDown = btn(0) || btn(2);
+    if (advanceDown && !this.prevGamepadAdvance && this.gameState === 'CUTSCENE') {
+      audio.unlock();
+      this.advanceDialogue();
+    }
+    this.prevGamepadAdvance = advanceDown;
+  }
+
   private isDown(...codes: string[]): boolean {
-    return codes.some((c) => this.keys.has(c) || this.virtualKeys.has(c));
+    return codes.some((c) => this.keys.has(c) || this.virtualKeys.has(c) || this.gamepadKeys.has(c));
   }
 
   // -------------------------------------------------------------------------
@@ -1428,6 +2145,7 @@ export class ShadowOfAetherEngine {
   // -------------------------------------------------------------------------
 
   private update(dt: number): void {
+    this.pollGamepad();
     this.worldTime += dt;
 
     for (const m of this.ambientMotes) {
@@ -1488,13 +2206,17 @@ export class ShadowOfAetherEngine {
     this.updatePlayer(dt);
     this.updateScarf(dt);
     this.updateProjectiles(dt);
-    this.updateEnemies(dt);
-    this.updateBoss(dt);
-    this.updateArenaHazards(dt);
-    this.updateInteractables(dt);
-    this.updateCollectibles(dt);
-    this.updateCheckpoints();
-    this.updatePortal(dt);
+    if (!this.arenaMode) {
+      this.updateEnemies(dt);
+      this.updateBoss(dt);
+      this.updateArenaHazards(dt);
+      this.updateInteractables(dt);
+      this.updateCollectibles(dt);
+      this.updateCheckpoints();
+      this.updatePortal(dt);
+    } else {
+      this.updateArenaMode(dt);
+    }
     this.updateMagicFx(dt);
     this.updateCombatBeams(dt);
     this.updateParticles(dt);
@@ -1514,7 +2236,100 @@ export class ShadowOfAetherEngine {
     }
   }
 
+  private updateArenaMode(dt: number): void {
+    if (!this.arenaMode || !this.arenaMeta || !this.arenaRival) return;
+    this.arenaFallbackElapsed += dt;
+    if (this.arenaRivalHurtCooldown > 0) {
+      this.arenaRivalHurtCooldown = Math.max(0, this.arenaRivalHurtCooldown - dt);
+    }
+
+    const r = this.arenaRival;
+    r.animTime += dt;
+    if (r.hurtTimer > 0) r.hurtTimer = Math.max(0, r.hurtTimer - dt);
+    if (r.slashAnimTimer > 0) r.slashAnimTimer = Math.max(0, r.slashAnimTimer - dt);
+    if (r.voidMarkedTimer > 0) r.voidMarkedTimer = Math.max(0, r.voidMarkedTimer - dt);
+    if (r.slowTimer > 0) r.slowTimer = Math.max(0, r.slowTimer - dt);
+
+    if (r.burnTimer > 0 && !this.arenaEnded) {
+      r.burnTimer = Math.max(0, r.burnTimer - dt);
+      this.arenaBurnTickTimer += dt;
+      if (this.arenaBurnTickTimer >= 0.65) {
+        this.arenaBurnTickTimer = 0;
+        const burnHit = Math.max(4, Math.min(18, Math.round((r.burnDps || 12) * 0.45)));
+        r.hp = Math.max(0, r.hp - burnHit);
+        this.addFloatingText(r.x, r.y - 10, `-${burnHit} 🔥`, '#fb923c', 'damage');
+        this.onArenaHitEmitCallback?.(this.arenaMeta.duelId, {
+          damage: burnHit,
+          knockbackX: 0,
+          knockbackY: -40,
+          fxKind: 'burn',
+          burn: false,
+          slow: false,
+          seq: this.arenaHitSeq++,
+        });
+        if (r.hp <= 0 && !this.arenaEnded) {
+          this.finishArenaMatch(this.arenaMeta.localUid, this.arenaMeta.rivalUid, 'ko');
+          return;
+        }
+      }
+    }
+
+    if (this.arenaRivalTarget) {
+      const dist = Math.hypot(this.arenaRivalTarget.x - r.x, this.arenaRivalTarget.y - r.y);
+      if (dist > 84) {
+        r.x = this.arenaRivalTarget.x;
+        r.y = this.arenaRivalTarget.y;
+      } else {
+        const lerp = Math.min(1, dt * 18);
+        r.x += (this.arenaRivalTarget.x - r.x) * lerp;
+        r.y += (this.arenaRivalTarget.y - r.y) * lerp;
+      }
+    }
+
+    for (let i = r.afterimages.length - 1; i >= 0; i--) {
+      r.afterimages[i].alpha -= 4.2 * dt;
+      if (r.afterimages[i].alpha <= 0) r.afterimages.splice(i, 1);
+    }
+    if ((r.dashTimer > 0 || r.shadowTimer > 0) && Math.random() < 0.45) {
+      r.afterimages.push({
+        x: r.x,
+        y: r.y,
+        facing: r.facing,
+        alpha: 0.65,
+        tint: '#f43f5e',
+      });
+    }
+
+    // Check 3-minute countdown expiration -> lower HP loses; tie -> Sudden Death
+    if (!this.arenaEnded && this.getArenaRemainingSeconds() <= 0) {
+      const myHp = Math.round(this.player.hp);
+      const oppHp = Math.round(r.hp);
+      if (myHp > oppHp) {
+        this.finishArenaMatch(this.arenaMeta.localUid, this.arenaMeta.rivalUid, 'timeout');
+        return;
+      } else if (myHp < oppHp) {
+        this.finishArenaMatch(this.arenaMeta.rivalUid, this.arenaMeta.localUid, 'timeout');
+        return;
+      } else if (!this.arenaSuddenDeath) {
+        this.arenaSuddenDeath = true;
+        this.showBanner('00:00 TIE — SUDDEN DEATH! NEXT HIT WINS!', 4.0);
+        audio.playSfx('aetherBurst');
+      }
+    }
+
+    // Publish local fighter state smoothly (~11 Hz)
+    this.arenaSyncTimer += dt;
+    if (this.arenaSyncTimer >= 0.09) {
+      this.arenaSyncTimer = 0;
+      this.publishArenaStateNow();
+    }
+  }
+
   private spawnMagicFx(fx: Omit<MagicFxInstance, 'id' | 'elapsed'>): void {
+    if (this.magicFx.length >= 96) {
+      const dropIdx = this.magicFx.findIndex((item) => !item.onComplete);
+      this.magicFx.splice(dropIdx >= 0 ? dropIdx : 0, 1);
+    }
     this.magicFx.push({
       ...fx,
       id: this.nextEntityId++,
@@ -1628,7 +2443,7 @@ export class ShadowOfAetherEngine {
     if (p.demonicFormTimer > 0) p.demonicFormTimer = Math.max(0, p.demonicFormTimer - dt);
     if (p.balanceAuraTimer > 0) p.balanceAuraTimer = Math.max(0, p.balanceAuraTimer - dt);
     if (p.shadowDomainTimer > 0) p.shadowDomainTimer = Math.max(0, p.shadowDomainTimer - dt);
-    if (this.isOwnerMode) {
+    if (this.isEffectiveOwnerGod()) {
       p.skillKCooldown = 0;
       p.skillQCooldown = 0;
       p.skillFCooldown = 0;
@@ -1641,21 +2456,29 @@ export class ShadowOfAetherEngine {
     }
     if (p.leechTimer > 0) {
       p.leechTimer -= dt;
-      if (!this.isOwnerMode) {
+      if (!this.isEffectiveOwnerGod()) {
         p.mp = Math.max(0, p.mp - 15 * dt);
       }
       if (Math.random() < 0.35) {
-        this.particles.push({
+        this.spawnNiagaraEmitter({
           x: p.x + p.w / 2 + (Math.random() - 0.5) * 8,
           y: p.y + p.h * 0.6,
-          vx: (Math.random() - 0.5) * 20,
-          vy: -18,
-          size: 2,
-          color: '#67e8f9',
-          life: 0.25,
-          maxLife: 0.25,
-          gravity: 0,
+          primaryColor: '#67e8f9',
+          secondaryColor: '#a5f3fc',
+          count: 1,
+          speedMin: 6,
+          speedMax: 16,
+          upwardBias: -18,
+          sizeMin: 1.7,
+          sizeMax: 2.3,
+          lifeMin: 0.22,
+          lifeMax: 0.3,
+          gravity: -6,
+          drag: 2.2,
+          curl: 28,
+          shape: 'void_wisp',
           glow: true,
+          attachPlayer: true,
         });
       }
     }
@@ -1686,7 +2509,7 @@ export class ShadowOfAetherEngine {
     const raceProfile = this.getRaceProfile();
 
     const regenMultiplier = p.powerUpTimer > 0 ? 4.2 : 1;
-    if (this.isOwnerMode) {
+    if (this.isEffectiveOwnerGod()) {
       p.hp = p.maxHp;
       p.mp = p.maxMp;
     } else {
@@ -1704,65 +2527,108 @@ export class ShadowOfAetherEngine {
       }
     }
 
-    // Active Race Ultimate Fields & Ambient Gothic Race Particles
+    // Active Race Ultimate Fields & Socket-Attached Niagara Aura Emitters
     const pCx = p.x + p.w / 2;
     const pCy = p.y + p.h / 2;
-    if (this.selectedRace && this.particles.length < 185) {
-      if (this.selectedRace === 'angel' && Math.random() < (p.angelsGraceTimer > 0 ? 0.65 : 0.16)) {
-        this.particles.push({
+    const isHellAura = (this.level.phase ?? 1) === 2;
+    if (this.selectedRace && this.particles.length < 220) {
+      if (this.selectedRace === 'angel' && Math.random() < (p.angelsGraceTimer > 0 ? 0.65 : 0.2)) {
+        const angelCols = isHellAura
+          ? ['#fbbf24', '#fb923c', '#fde047', '#fed7aa']
+          : ['#e0f2fe', '#fef3c7', '#fbbf24', '#fb923c'];
+        const c1 = angelCols[Math.floor(Math.random() * angelCols.length)];
+        this.spawnNiagaraEmitter({
           x: pCx + (Math.random() - 0.5) * 20,
           y: p.y + Math.random() * p.h,
-          vx: (Math.random() - 0.5) * 14,
-          vy: -20 - Math.random() * 20,
-          size: p.angelsGraceTimer > 0 ? 2.2 : 1.7,
-          color: Math.random() < 0.55 ? '#fde047' : '#fef9c3',
-          life: 0.34,
-          maxLife: 0.34,
-          gravity: -6,
-          glow: true,
+          primaryColor: c1,
+          secondaryColor: isHellAura ? '#fde047' : '#e0f2fe',
+          count: 1,
+          speedMin: 8,
+          speedMax: 18,
+          upwardBias: -24,
+          sizeMin: p.angelsGraceTimer > 0 ? 1.8 : 1.4,
+          sizeMax: p.angelsGraceTimer > 0 ? 2.5 : 2.0,
+          lifeMin: 0.3,
+          lifeMax: 0.44,
+          gravity: -8,
+          drag: 1.6,
+          curl: 22,
+          jitter: 12,
+          shape: Math.random() < 0.48 ? 'feather' : 'spark',
+          velocityAlign: false,
+          glow: !isHellAura,
+          attachPlayer: true,
         });
       } else if (this.selectedRace === 'demon') {
-        const demonRate = p.demonicFormTimer > 0 ? 0.72 : 0.16 + (1 - Math.max(0, p.hp) / Math.max(1, p.maxHp)) * 0.25;
+        const demonRate = p.demonicFormTimer > 0 ? 0.72 : 0.18 + (1 - Math.max(0, p.hp) / Math.max(1, p.maxHp)) * 0.25;
         if (Math.random() < demonRate) {
-          this.particles.push({
+          this.spawnNiagaraEmitter({
             x: pCx + (Math.random() - 0.5) * 18,
             y: p.y + p.h - 2,
-            vx: (Math.random() - 0.5) * 24,
-            vy: -30 - Math.random() * 30,
-            size: p.demonicFormTimer > 0 ? 2.4 : 1.9,
-            color: Math.random() < 0.58 ? '#f43f5e' : '#f97316',
-            life: 0.3,
-            maxLife: 0.3,
-            gravity: -14,
+            primaryColor: Math.random() < 0.55 ? '#f43f5e' : '#f97316',
+            secondaryColor: '#fde047',
+            count: 1,
+            speedMin: 12,
+            speedMax: 26,
+            upwardBias: -34,
+            sizeMin: p.demonicFormTimer > 0 ? 2.0 : 1.5,
+            sizeMax: p.demonicFormTimer > 0 ? 2.8 : 2.2,
+            lifeMin: 0.26,
+            lifeMax: 0.38,
+            gravity: -16,
+            drag: 1.4,
+            curl: 34,
+            jitter: 20,
+            shape: 'ember',
             glow: false,
+            attachPlayer: true,
           });
         }
-      } else if (this.selectedRace === 'hybrid' && Math.random() < (p.balanceAuraTimer > 0 ? 0.45 : 0.16)) {
-        const isLight = Math.random() < 0.5;
-        this.particles.push({
-          x: pCx + (isLight ? -1 : 1) * (4 + Math.random() * 7),
+      } else if (this.selectedRace === 'hybrid' && Math.random() < (p.balanceAuraTimer > 0 ? 0.54 : 0.2)) {
+        const isBlue = Math.random() < 0.5;
+        this.spawnNiagaraEmitter({
+          x: pCx + (isBlue ? -1 : 1) * (4 + Math.random() * 8),
           y: p.y + Math.random() * p.h,
-          vx: (Math.random() - 0.5) * 16,
-          vy: -18 - Math.random() * 18,
-          size: 1.9,
-          color: isLight ? '#fde047' : '#c084fc',
-          life: 0.32,
-          maxLife: 0.32,
-          gravity: -5,
-          glow: true,
+          primaryColor: isBlue ? '#38bdf8' : '#c084fc',
+          secondaryColor: isBlue ? '#67e8f9' : '#e879f9',
+          count: 1,
+          speedMin: 10,
+          speedMax: 22,
+          upwardBias: -20,
+          sizeMin: 1.6,
+          sizeMax: 2.3,
+          lifeMin: 0.28,
+          lifeMax: 0.38,
+          gravity: -6,
+          drag: 1.8,
+          curl: 26,
+          jitter: 14,
+          shape: Math.random() < 0.5 ? 'spark' : 'shard',
+          velocityAlign: true,
+          glow: !isHellAura,
+          attachPlayer: true,
         });
-      } else if (this.selectedRace === 'shadow' && Math.random() < (p.shadowDomainTimer > 0 ? 0.42 : 0.18)) {
-        this.particles.push({
+      } else if (this.selectedRace === 'shadow' && Math.random() < (p.shadowDomainTimer > 0 ? 0.5 : 0.22)) {
+        this.spawnNiagaraEmitter({
           x: pCx + (Math.random() - 0.5) * 20,
           y: p.y + p.h * (0.2 + Math.random() * 0.8),
-          vx: (Math.random() - 0.5) * 16,
-          vy: -12 - Math.random() * 16,
-          size: 1.9,
-          color: Math.random() < 0.7 ? '#8b5cf6' : '#67e8f9',
-          life: 0.34,
-          maxLife: 0.34,
-          gravity: -4,
+          primaryColor: Math.random() < 0.62 ? '#9333ea' : '#e879f9',
+          secondaryColor: '#c084fc',
+          count: 1,
+          speedMin: 8,
+          speedMax: 18,
+          upwardBias: -14,
+          sizeMin: 1.6,
+          sizeMax: 2.3,
+          lifeMin: 0.3,
+          lifeMax: 0.42,
+          gravity: -5,
+          drag: 1.5,
+          curl: 30,
+          jitter: 14,
+          shape: 'void_wisp',
           glow: false,
+          attachPlayer: true,
         });
       }
     }
@@ -1808,6 +2674,24 @@ export class ShadowOfAetherEngine {
               frameCount: 5,
             });
             this.damageBoss(rayDmg, true);
+            hitAny = true;
+          }
+        }
+        if (!hitAny && this.arenaMode && this.arenaRival && this.arenaRival.hp > 0) {
+          const rx = this.arenaRival.x + 6;
+          const ry = this.arenaRival.y + 7.5;
+          if (Math.hypot(rx - pCx, ry - pCy) <= 155) {
+            this.spawnMagicFx({
+              kind: 'angel_holy_strike',
+              x: rx,
+              y: ry - 12,
+              w: 48,
+              h: 66,
+              facing: rx >= pCx ? 1 : -1,
+              duration: 0.32,
+              frameCount: 5,
+            });
+            this.tryHitArenaRivalCircle(rx, ry, 28, rayDmg, true, { fxKind: 'angel_grace' });
           }
         }
       }
@@ -1857,6 +2741,23 @@ export class ShadowOfAetherEngine {
             this.damageBoss(domainDmg, false);
           }
         }
+        if (this.arenaMode && this.arenaRival && this.arenaRival.hp > 0) {
+          const rx = this.arenaRival.x + 6;
+          const ry = this.arenaRival.y + 7.5;
+          if (Math.hypot(rx - p.shadowDomainX, ry - p.shadowDomainY) <= 195) {
+            this.spawnMagicFx({
+              kind: 'shadow_strike_slash',
+              x: rx,
+              y: ry,
+              w: 40,
+              h: 34,
+              facing: rx >= p.shadowDomainX ? 1 : -1,
+              duration: 0.22,
+              frameCount: 4,
+            });
+            this.tryHitArenaRivalCircle(rx, ry, 28, domainDmg, false, { slow: true, fxKind: 'shadow_domain' });
+          }
+        }
       }
     }
 
@@ -1884,12 +2785,24 @@ export class ShadowOfAetherEngine {
       p.facing = moveDir as 1 | -1;
     }
 
-    // Hero Skill H — Pure Close-Quarters Sword Combat (Combo / Spin / Leap / Impale / Bisect)
+    // Hero Skill H — Pure Close-Quarters Sword Combat (with crisp 140ms attack input buffering)
+    if (this.attackBufferTimer > 0) {
+      this.attackBufferTimer = Math.max(0, this.attackBufferTimer - dt);
+    }
     const hDown = this.isDown('KeyH');
     if (hDown && !this.prevHDown) {
-      this.performHeroSkillH();
+      this.attackBufferTimer = 0.14;
     }
     this.prevHDown = hDown;
+    if (
+      this.attackBufferTimer > 0 &&
+      p.swordSlashCooldown <= 0 &&
+      p.dashTimer <= 0 &&
+      p.shadowStepTimer <= 0
+    ) {
+      this.attackBufferTimer = 0;
+      this.performHeroSkillH();
+    }
 
     // Hero Skill G — Dedicated Sword Wave & Elemental Skill
     const gDown = this.isDown('KeyG');
@@ -1930,19 +2843,63 @@ export class ShadowOfAetherEngine {
     }
     this.prevRDown = rDown;
 
-    // Swift Dodge Dash (Left / Right Shift)
+    if (this.oneWayDropTimer > 0) {
+      this.oneWayDropTimer = Math.max(0, this.oneWayDropTimer - dt);
+    }
+    if (this.dashBufferTimer > 0) {
+      this.dashBufferTimer = Math.max(0, this.dashBufferTimer - dt);
+    }
+
+    // Swift Dodge Dash (Left / Right Shift) with input buffering
     const shiftDown = this.isDown('ShiftLeft', 'ShiftRight');
     if (shiftDown && !this.prevShiftDown) {
-      this.performShiftDash(moveDir);
+      this.dashBufferTimer = 0.12;
     }
     this.prevShiftDown = shiftDown;
+    if (
+      this.dashBufferTimer > 0 &&
+      p.dashCooldown <= 0 &&
+      p.dashTimer <= 0 &&
+      p.shadowStepTimer <= 0
+    ) {
+      this.dashBufferTimer = 0;
+      this.performShiftDash(moveDir);
+    }
 
     const jumpDown = this.isDown('Space', 'ArrowUp', 'KeyW');
-    if ((jumpDown && !this.prevJumpDown) || this.jumpQueued) {
-      p.jumpBuffer = 0.14;
-      this.jumpQueued = false;
-    } else if (p.jumpBuffer > 0) {
-      p.jumpBuffer -= dt;
+    const downHeld = this.isDown('ArrowDown', 'KeyS');
+    const jumpPressed = (jumpDown && !this.prevJumpDown) || this.jumpQueued;
+    let droppedThroughOneWay = false;
+    if (jumpPressed && p.onGround && downHeld) {
+      const footTy = Math.floor((p.y + p.h + 1.5) / TILE);
+      const footMinTx = Math.floor((p.x + 1) / TILE);
+      const footMaxTx = Math.floor((p.x + p.w - 1) / TILE);
+      let hasSolidBelow = false;
+      let hasOneWayBelow = false;
+      for (let tx = footMinTx; tx <= footMaxTx; tx++) {
+        if (this.isSolidTile(tx, footTy)) hasSolidBelow = true;
+        else if (this.isOneWayTile(tx, footTy)) hasOneWayBelow = true;
+      }
+      if (!hasSolidBelow && hasOneWayBelow) {
+        this.oneWayDropTimer = 0.2;
+        p.onGround = false;
+        p.coyoteTimer = 0;
+        p.y += 2.2;
+        p.vy = Math.max(p.vy, 72);
+        p.jumpBuffer = 0;
+        this.jumpQueued = false;
+        droppedThroughOneWay = true;
+        audio.playSfx('step');
+      }
+    }
+
+    if (!droppedThroughOneWay) {
+      if (jumpPressed) {
+        p.jumpBuffer = 0.14;
+        this.jumpQueued = false;
+      } else if (p.jumpBuffer > 0) {
+        p.jumpBuffer -= dt;
+      }
     }
 
     if (!jumpDown && this.prevJumpDown && p.vy < -120) {
@@ -1962,33 +2919,51 @@ export class ShadowOfAetherEngine {
       this.prevShadowStepActive = true;
       p.vx = p.dashDir * 420;
       p.vy = 0;
+      const isDemonDash = this.selectedRace === 'demon';
       p.afterimages.push({
         x: p.x,
         y: p.y,
         facing: p.facing,
         alpha: 0.95,
-        tint: '#c084fc',
+        tint: isDemonDash ? '#e11d48' : '#c084fc',
       });
-      if (Math.random() < 0.85) {
-        this.particles.push({
+      if (Math.random() < 0.88) {
+        const backAng = p.dashDir === 1 ? Math.PI : 0;
+        this.spawnNiagaraEmitter({
           x: p.x + p.w / 2 - p.dashDir * 4,
           y: p.y + 3 + Math.random() * 10,
-          vx: -p.dashDir * (85 + Math.random() * 75),
-          vy: (Math.random() - 0.5) * 18,
-          size: 2,
-          color: Math.random() < 0.5 ? '#c084fc' : '#67e8f9',
-          life: 0.22,
-          maxLife: 0.22,
+          primaryColor: isDemonDash ? '#f43f5e' : '#c084fc',
+          secondaryColor: isDemonDash ? '#fb923c' : '#67e8f9',
+          count: 1,
+          speedMin: 85,
+          speedMax: 160,
+          angleMin: backAng - 0.22,
+          angleMax: backAng + 0.22,
+          upwardBias: 0,
+          sizeMin: 1.8,
+          sizeMax: 2.5,
+          lifeMin: 0.2,
+          lifeMax: 0.28,
           gravity: 0,
-          glow: true,
+          drag: 3.2,
+          curl: 28,
+          jitter: 18,
+          shape: isDemonDash ? 'ember' : 'void_wisp',
+          velocityAlign: true,
+          glow: !isDemonDash,
         });
       }
       this.checkShadowStepHits();
     } else {
       if (this.prevShadowStepActive) {
         this.prevShadowStepActive = false;
-        this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#c084fc', 14, 115, true);
-        this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#67e8f9', 8, 85, true);
+        if (this.selectedRace === 'demon') {
+          this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#f43f5e', 14, 120, false, { shape: 'ember', secondaryColor: '#fb923c', curl: 36 });
+          this.spawnNiagaraEmitter({ x: p.x + p.w / 2, y: p.y + p.h / 2, primaryColor: '#fb923c', count: 2, speedMin: 0, speedMax: 0, upwardBias: 0, sizeMin: 4.5, sizeMax: 5.5, lifeMin: 0.24, lifeMax: 0.32, gravity: 0, shape: 'ring_pulse' });
+        } else {
+          this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#c084fc', 14, 115, true, { shape: 'void_wisp', secondaryColor: '#67e8f9', curl: 30 });
+          this.spawnNiagaraEmitter({ x: p.x + p.w / 2, y: p.y + p.h / 2, primaryColor: '#c084fc', count: 2, speedMin: 0, speedMax: 0, upwardBias: 0, sizeMin: 4.5, sizeMax: 5.5, lifeMin: 0.24, lifeMax: 0.32, gravity: 0, shape: 'ring_pulse', glow: true });
+        }
       }
       if (p.dashTimer > 0) {
         p.dashTimer -= dt;
@@ -2003,17 +2978,28 @@ export class ShadowOfAetherEngine {
           alpha: 0.85,
           tint: isHellDash ? '#fb7185' : eqDashSword?.glowColor ?? '#38bdf8',
         });
-        if (Math.random() < 0.82 && this.particles.length < 180) {
-          this.particles.push({
+        if (Math.random() < 0.82 && this.particles.length < 220) {
+          const backAng = p.dashDir === 1 ? Math.PI : 0;
+          this.spawnNiagaraEmitter({
             x: p.x + p.w / 2 - p.dashDir * 5,
             y: p.y + 3 + Math.random() * 11,
-            vx: -p.dashDir * (75 + Math.random() * 70),
-            vy: (Math.random() - 0.5) * 16,
-            size: 1.9,
-            color: isHellDash ? '#fb923c' : '#67e8f9',
-            life: 0.18,
-            maxLife: 0.18,
+            primaryColor: isHellDash ? '#fb923c' : '#67e8f9',
+            secondaryColor: isHellDash ? '#f43f5e' : eqDashSword?.glowColor ?? '#38bdf8',
+            count: 1,
+            speedMin: 75,
+            speedMax: 145,
+            angleMin: backAng - 0.18,
+            angleMax: backAng + 0.18,
+            upwardBias: 0,
+            sizeMin: 1.7,
+            sizeMax: 2.3,
+            lifeMin: 0.16,
+            lifeMax: 0.22,
             gravity: 0,
+            drag: 3.5,
+            curl: 20,
+            shape: 'spark',
+            velocityAlign: true,
             glow: !isHellDash,
           });
         }
@@ -2024,19 +3010,29 @@ export class ShadowOfAetherEngine {
         if (isSlashMomentum) {
           // Preserve H-skill surge / iaijutsu / lunge speed instead of clamping down on frame 1!
           p.vx *= Math.pow(0.08, dt);
-          if (p.onGround && Math.abs(p.vx) > 165 && Math.random() < 0.72 && this.particles.length < 160) {
+          if (p.onGround && Math.abs(p.vx) > 165 && Math.random() < 0.72 && this.particles.length < 200) {
             const skidSword = this.getEquippedSword();
             const skidNoGlow = skidSword?.rarity === 'demon' || (this.level.phase ?? 1) === 2;
-            this.particles.push({
+            const backAng = p.facing === 1 ? Math.PI : 0;
+            this.spawnNiagaraEmitter({
               x: p.x + p.w / 2 - p.facing * 4,
               y: p.y + p.h - 1,
-              vx: -p.facing * (42 + Math.random() * 48),
-              vy: -18 - Math.random() * 28,
-              size: 1.9,
-              color: skidSword?.glowColor ?? (skidNoGlow ? '#fb923c' : '#fde047'),
-              life: 0.18,
-              maxLife: 0.18,
-              gravity: 120,
+              primaryColor: skidSword?.glowColor ?? (skidNoGlow ? '#fb923c' : '#fde047'),
+              secondaryColor: skidNoGlow ? '#f43f5e' : '#67e8f9',
+              count: 1,
+              speedMin: 44,
+              speedMax: 92,
+              angleMin: backAng - 0.35,
+              angleMax: backAng + 0.15,
+              upwardBias: -24,
+              sizeMin: 1.6,
+              sizeMax: 2.2,
+              lifeMin: 0.16,
+              lifeMax: 0.22,
+              gravity: 130,
+              drag: 2.4,
+              shape: 'spark',
+              velocityAlign: true,
               glow: !skidNoGlow,
             });
           }
@@ -2051,22 +3047,32 @@ export class ShadowOfAetherEngine {
           else p.vx -= Math.sign(p.vx) * decel;
         }
 
-        // Momentary aerodynamic hang-time during aerial H-skill slashes
+        // Momentary aerodynamic hang-time during aerial H-skill slashes + apex jump hang & snappy fall
         const aerialSlashHang = !p.onGround && p.swordSlashTimer > 0 && !this.airPlungeActive && p.vy > -40;
-        p.vy += (aerialSlashHang ? GRAVITY * 0.42 : GRAVITY) * dt;
+        const apexHang = !p.onGround && !aerialSlashHang && !this.airPlungeActive && jumpDown && Math.abs(p.vy) < 46;
+        const gravScale = aerialSlashHang ? 0.42 : apexHang ? 0.58 : p.vy > 36 && !this.airPlungeActive ? 1.12 : 1;
+        p.vy += GRAVITY * gravScale * dt;
         if (p.onWall !== 0 && !p.onGround && p.vy > WALL_SLIDE_SPEED && moveDir === p.onWall) {
           p.vy = WALL_SLIDE_SPEED;
           if (Math.random() < 0.4) {
-            this.particles.push({
+            const wallAng = p.onWall === 1 ? Math.PI : 0;
+            this.spawnNiagaraEmitter({
               x: p.onWall === 1 ? p.x + p.w : p.x,
               y: p.y + p.h * 0.6,
-              vx: -p.onWall * 18,
-              vy: -14,
-              size: 2,
-              color: (this.level.phase ?? 1) === 2 ? '#94a3b8' : '#e2e8f0',
-              life: 0.25,
-              maxLife: 0.25,
-              gravity: 0,
+              primaryColor: (this.level.phase ?? 1) === 2 ? '#94a3b8' : '#e2e8f0',
+              count: 1,
+              speedMin: 14,
+              speedMax: 24,
+              angleMin: wallAng - 0.3,
+              angleMax: wallAng + 0.3,
+              upwardBias: -14,
+              sizeMin: 1.5,
+              sizeMax: 2.1,
+              lifeMin: 0.2,
+              lifeMax: 0.28,
+              gravity: 25,
+              drag: 2.0,
+              shape: 'shard',
             });
           }
         } else if (aerialSlashHang && p.vy > 175) {
@@ -2076,19 +3082,28 @@ export class ShadowOfAetherEngine {
         }
         if (this.airPlungeActive) {
           p.vy = Math.max(p.vy, 465);
-          if (Math.random() < 0.72 && this.particles.length < 150) {
+          if (Math.random() < 0.72 && this.particles.length < 200) {
             const plungeSword = this.getEquippedSword();
             const noGlowPlunge = plungeSword?.rarity === 'demon' || (this.level.phase ?? 1) === 2;
-            this.particles.push({
+            this.spawnNiagaraEmitter({
               x: p.x + p.w / 2 + (Math.random() - 0.5) * 8,
               y: p.y + p.h * 0.4,
-              vx: (Math.random() - 0.5) * 28,
-              vy: -95 - Math.random() * 55,
-              size: 2.1,
-              color: plungeSword?.glowColor ?? (noGlowPlunge ? '#fb923c' : '#67e8f9'),
-              life: 0.16,
-              maxLife: 0.16,
+              primaryColor: plungeSword?.glowColor ?? (noGlowPlunge ? '#fb923c' : '#67e8f9'),
+              secondaryColor: noGlowPlunge ? '#f43f5e' : '#fde047',
+              count: 1,
+              speedMin: 95,
+              speedMax: 150,
+              angleMin: -Math.PI * 0.6,
+              angleMax: -Math.PI * 0.4,
+              upwardBias: -10,
+              sizeMin: 1.8,
+              sizeMax: 2.4,
+              lifeMin: 0.14,
+              lifeMax: 0.2,
               gravity: 0,
+              drag: 2.4,
+              shape: 'spark',
+              velocityAlign: true,
               glow: !noGlowPlunge,
             });
           }
@@ -2107,7 +3122,7 @@ export class ShadowOfAetherEngine {
         this.squashX = 0.84;
         this.squashY = 1.18;
         audio.playSfx('jump');
-        this.spawnBurst(p.x + p.w / 2, p.y + p.h, isHellJump ? '#fb923c' : '#e2e8f0', 6, 55);
+        this.spawnBurst(p.x + p.w / 2, p.y + p.h, isHellJump ? '#fb923c' : '#e2e8f0', 7, 60, false, { shape: 'shard', secondaryColor: isHellJump ? '#f43f5e' : '#94a3b8' });
       } else if (p.onWall !== 0) {
         p.vy = WALL_JUMP_VY;
         p.vx = -p.onWall * WALL_JUMP_VX;
@@ -2117,7 +3132,7 @@ export class ShadowOfAetherEngine {
         this.squashX = 0.85;
         this.squashY = 1.16;
         audio.playSfx('wallJump');
-        this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, isHellJump ? '#fb923c' : '#7dd3fc', 7, 75);
+        this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, isHellJump ? '#fb923c' : '#7dd3fc', 8, 82, !isHellJump, { shape: 'spark' });
       } else if (p.jumpsLeft > 0) {
         p.vy = DOUBLE_JUMP_VEL;
         p.jumpsLeft--;
@@ -2135,7 +3150,26 @@ export class ShadowOfAetherEngine {
           duration: 0.22,
           frameCount: 5,
         });
-        this.spawnBurst(p.x + p.w / 2, p.y + p.h, isHellJump ? '#f97316' : '#38bdf8', 11, 90, !isHellJump);
+        this.spawnBurst(p.x + p.w / 2, p.y + p.h, isHellJump ? '#f97316' : '#38bdf8', 11, 95, !isHellJump, {
+          shape: this.selectedRace === 'angel' ? 'feather' : isHellJump ? 'ember' : 'spark',
+          secondaryColor: isHellJump ? '#fde047' : '#a5f3fc',
+        });
+        this.spawnNiagaraEmitter({
+          x: p.x + p.w / 2,
+          y: p.y + p.h,
+          primaryColor: isHellJump ? '#fb923c' : '#67e8f9',
+          count: 1,
+          speedMin: 0,
+          speedMax: 0,
+          upwardBias: 0,
+          sizeMin: 3.4,
+          sizeMax: 4.0,
+          lifeMin: 0.2,
+          lifeMax: 0.24,
+          gravity: 0,
+          shape: 'ring_pulse',
+          glow: !isHellJump,
+        });
       }
     }
 
@@ -2196,6 +3230,7 @@ export class ShadowOfAetherEngine {
         this.squashX = 1.38;
         this.squashY = 0.68;
         this.triggerShake(0.24, 3.8);
+        this.triggerCamKick(0, 4.2);
         audio.playSfx('plunge');
         this.spawnMagicFx({
           kind: 'plunge_impact',
@@ -2263,7 +3298,7 @@ export class ShadowOfAetherEngine {
       }
     }
 
-    if (this.touchesSpike(p.x + 2, p.y + 2, p.w - 4, p.h - 3)) {
+    if (!this.arenaMode && this.touchesSpike(p.x + 2, p.y + 2, p.w - 4, p.h - 3)) {
       this.damagePlayer(18, p.x + p.w / 2);
       if (this.gameState === 'PLAYING' && p.hp > 0) {
         if (p.vy > -100) p.vy = -278;
@@ -2272,13 +3307,21 @@ export class ShadowOfAetherEngine {
     }
 
     if (p.y > this.mapH * TILE + 24) {
-      this.damagePlayer(25, p.x);
-      if (p.hp > 0) {
+      if (this.arenaMode) {
         p.x = p.checkpointX;
         p.y = p.checkpointY;
         p.vx = 0;
         p.vy = 0;
         p.jumpsLeft = p.maxJumps;
+      } else {
+        this.damagePlayer(25, p.x);
+        if (p.hp > 0) {
+          p.x = p.checkpointX;
+          p.y = p.checkpointY;
+          p.vx = 0;
+          p.vy = 0;
+          p.jumpsLeft = p.maxJumps;
+        }
       }
     }
   }
@@ -2395,6 +3438,7 @@ export class ShadowOfAetherEngine {
     audio.playComboFinisher(sword.rarity, sword.abilityKind);
     this.hitstopTimer = Math.max(this.hitstopTimer, 0.055);
     this.triggerShake(0.28, 4.6);
+    this.triggerCamKick(p.facing * 5.0, -1.6);
 
     const cx = p.x + p.w / 2;
     const cy = p.y + p.h / 2;
@@ -3025,9 +4069,16 @@ export class ShadowOfAetherEngine {
       cx + p.facing * 12,
       cy,
       isDemonSword ? '#9f1239' : slashTint,
-      hasAbility ? (isColossalDemonWave ? 18 : 10) : 5,
-      hasAbility ? (isColossalDemonWave ? 165 : 120) : 85,
-      !isDemonSword && !isHellLevel
+      hasAbility ? (isColossalDemonWave ? 20 : 12) : 6,
+      hasAbility ? (isColossalDemonWave ? 180 : 132) : 92,
+      !isDemonSword && !isHellLevel,
+      {
+        palette: isDemonSword
+          ? ['#fde047', '#fb923c', '#f43f5e', '#e11d48', '#a855f7']
+          : [slashTint, accentTint, '#fde047', '#67e8f9', '#e879f9'],
+        shape: isDemonSword ? 'ember' : 'ribbon_arc',
+        curl: 28,
+      }
     );
 
     this.spawnMagicFx({
@@ -3378,6 +4429,7 @@ export class ShadowOfAetherEngine {
           this.parryFlashTimer = 0.22;
           this.hitstopTimer = Math.max(this.hitstopTimer, 0.045);
           this.triggerShake(0.16, 3.0);
+          this.triggerCamKick(p.facing * 3.8, -1.2);
           audio.playSfx('parry');
           this.spawnMagicFx({
             kind: 'parry_clash',
@@ -3412,7 +4464,7 @@ export class ShadowOfAetherEngine {
           (e.deathTimer ?? 0) <= 0 &&
           e.kind !== 'rift_spitter' &&
           e.kind !== 'thorn_weaver' &&
-          e.kind !== 'tentacle_horror'
+          e.kind !== 'abyssal_tendril_horror'
         ) {
           e.vx = knockDir * (execStyle === 'bisect' || isStrong ? 92 : 58);
         }
@@ -3420,6 +4472,7 @@ export class ShadowOfAetherEngine {
           e.vy = Math.min(e.vy, -135);
         } else if (execStyle === 'impale') {
           this.hitstopTimer = Math.max(this.hitstopTimer, 0.046);
+          this.triggerCamKick(p.facing * 2.4, -0.5);
           this.spawnMagicFx({
             kind: 'impale_thrust',
             x: e.x + e.w / 2,
@@ -3432,6 +4485,7 @@ export class ShadowOfAetherEngine {
           });
         } else if (execStyle === 'bisect' && (e.deathTimer ?? 0) > 0) {
           this.hitstopTimer = Math.max(this.hitstopTimer, 0.04);
+          this.triggerCamKick(p.facing * 2.8, -0.7);
           this.spawnMagicFx({
             kind: 'bisect_cut',
             x: e.x + e.w / 2,
@@ -3506,6 +4560,7 @@ export class ShadowOfAetherEngine {
           this.parryFlashTimer = 0.26;
           this.hitstopTimer = Math.max(this.hitstopTimer, 0.048);
           this.triggerShake(0.18, 3.4);
+          this.triggerCamKick(p.facing * 4.5, -1.5);
           audio.playSfx('parry');
           this.spawnMagicFx({
             kind: 'parry_clash',
@@ -3664,21 +4719,21 @@ export class ShadowOfAetherEngine {
 
   private performHeroSkillK(): void {
     const p = this.player;
-    if (!this.isOwnerMode && p.skillKCooldown > 0) return;
+    if (!this.isEffectiveOwnerGod() && p.skillKCooldown > 0) return;
 
-    const freeCast = this.isOwnerMode || p.powerUpTimer > 0;
+    const freeCast = this.isEffectiveOwnerGod() || p.powerUpTimer > 0;
     const cost = freeCast ? 0 : 32;
-    if (!this.isOwnerMode && p.mp < cost) {
+    if (!this.isEffectiveOwnerGod() && p.mp < cost) {
       this.addFloatingText(p.x, p.y - 8, 'Low Aether', '#f87171');
       return;
     }
 
-    if (!this.isOwnerMode) {
+    if (!this.isEffectiveOwnerGod()) {
       p.mp -= cost;
     } else {
       p.mp = p.maxMp;
     }
-    p.skillKCooldown = this.isOwnerMode ? 0 : freeCast ? 0.85 : 1.3;
+    p.skillKCooldown = this.isEffectiveOwnerGod() ? 0 : freeCast ? 0.85 : 1.3;
     p.castSpellKind = 'void_cataclysm';
     p.castAnimTimer = 0.54;
     p.leechTimer = 0;
@@ -3748,8 +4803,39 @@ export class ShadowOfAetherEngine {
 
     // Part 2: Flagship Bilateral Cataclysm (Implode -> Supernova + Symmetric Twin Wings)
     this.burstRing = { x: cx, y: cy, radius: 16, alpha: 1 };
-    this.spawnBurst(cx, cy, noBrightK ? '#f43f5e' : '#67e8f9', 26, 175, !noBrightK);
-    this.spawnBurst(cx, cy, noBrightK ? '#9333ea' : '#fde047', 22, 165, !noBrightK);
+    this.spawnBurst(cx, cy, noBrightK ? '#f43f5e' : '#67e8f9', 26, 185, !noBrightK, {
+      shape: 'spark',
+      curl: 44,
+      palette: noBrightK
+        ? ['#fde047', '#fb923c', '#f43f5e', '#e11d48', '#c084fc']
+        : ['#ffffff', '#67e8f9', '#38bdf8', '#fde047', '#e879f9'],
+    });
+    this.spawnBurst(cx, cy, noBrightK ? '#9333ea' : '#fde047', 20, 170, !noBrightK, {
+      shape: 'ribbon_arc',
+      curl: 38,
+      palette: noBrightK
+        ? ['#c084fc', '#9333ea', '#f43f5e', '#fb923c', '#fde047']
+        : ['#fde047', '#fb923c', '#e879f9', '#67e8f9', '#34d399'],
+    });
+    this.spawnNiagaraEmitter({
+      x: cx,
+      y: cy,
+      primaryColor: noBrightK ? '#fb923c' : '#67e8f9',
+      palette: noBrightK
+        ? ['#fde047', '#fb923c', '#f43f5e', '#c084fc']
+        : ['#ffffff', '#67e8f9', '#fde047', '#e879f9'],
+      count: 4,
+      speedMin: 0,
+      speedMax: 0,
+      upwardBias: 0,
+      sizeMin: 5.5,
+      sizeMax: 9.0,
+      lifeMin: 0.28,
+      lifeMax: 0.44,
+      gravity: 0,
+      shape: 'ring_pulse',
+      glow: !noBrightK,
+    });
 
     this.spawnMagicFx({
       kind: isDemonSwordK ? 'demon_shadow_eruption' : 'crystal_burst_charge',
@@ -3788,8 +4874,8 @@ export class ShadowOfAetherEngine {
             duration: 0.62,
             frameCount: 6,
           });
-          this.spawnBurst(ex + bDir * 96, ey, bDir === -1 ? (noBrightK ? '#f43f5e' : '#67e8f9') : (noBrightK ? '#9333ea' : '#fde047'), 16, 145, !noBrightK);
-          this.spawnBurst(ex + bDir * 138, ey, noBrightK ? '#fb923c' : '#ffffff', 12, 120, !noBrightK);
+          this.spawnBurst(ex + bDir * 96, ey, bDir === -1 ? (noBrightK ? '#f43f5e' : '#67e8f9') : (noBrightK ? '#9333ea' : '#fde047'), 16, 145, !noBrightK, { shape: 'spark' });
+          this.spawnBurst(ex + bDir * 138, ey, noBrightK ? '#fb923c' : '#e0f2fe', 12, 120, !noBrightK, { shape: noBrightK ? 'ember' : 'shard' });
         }
       },
     });
@@ -3817,6 +4903,15 @@ export class ShadowOfAetherEngine {
         this.damageBoss(cataclysmDmg, false);
       }
     }
+    if (this.arenaMode && this.arenaRival) {
+      const rcx = this.arenaRival.x + 6;
+      const rcy = this.arenaRival.y + 7.5;
+      const inNova = Math.hypot(rcx - cx, rcy - cy) <= radius + 14;
+      const inBeam = Math.abs(rcy - cy) <= 32 && Math.abs(rcx - cx) <= 144;
+      if (inNova || inBeam) {
+        this.tryHitArenaRivalCircle(rcx, rcy, 24, cataclysmDmg, true, { fxKind: 'void_cataclysm' });
+      }
+    }
     for (const blk of this.breakables.values()) {
       if (!blk.broken && Math.hypot(blk.x + 8 - cx, blk.y + 8 - cy) <= radius) {
         this.shatterBlock(blk);
@@ -3828,34 +4923,60 @@ export class ShadowOfAetherEngine {
 
   private checkShadowStepHits(): void {
     const p = this.player;
+    const isDemonRaceDash = this.selectedRace === 'demon';
+    const swordPower = this.getEquippedSword()?.damageBonus ?? 0;
+    const dashDmg = isDemonRaceDash ? 24 + Math.round(swordPower * 0.28) : 12;
+    const fxKind = isDemonRaceDash ? 'demon_shadow_dash_fx' : 'void_impact';
     for (const e of this.enemies) {
       if (e.dead || (e.deathTimer ?? 0) > 0 || e.hurtTimer > 0) continue;
       if (this.rectsOverlap(p.x - 2, p.y - 2, p.w + 4, p.h + 4, e.x, e.y, e.w, e.h)) {
-        this.damageEnemy(e, 12, p.dashDir, false);
+        if (isDemonRaceDash) {
+          e.burnTimer = Math.max(e.burnTimer ?? 0, 2.8);
+          e.burnDps = Math.max(e.burnDps ?? 0, 14);
+        }
+        this.damageEnemy(e, dashDmg, p.dashDir, false);
         this.spawnMagicFx({
-          kind: 'void_impact',
+          kind: fxKind,
           x: e.x + e.w / 2,
           y: e.y + e.h / 2,
-          w: 32,
-          h: 32,
+          w: isDemonRaceDash ? 52 : 32,
+          h: isDemonRaceDash ? 42 : 32,
           facing: p.dashDir,
-          duration: 0.24,
-          frameCount: 4,
+          duration: isDemonRaceDash ? 0.36 : 0.24,
+          frameCount: isDemonRaceDash ? 7 : 4,
         });
       }
     }
     if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying && this.boss.hurtTimer <= 0) {
       if (this.rectsOverlap(p.x, p.y, p.w, p.h, this.boss.x, this.boss.y, this.boss.w, this.boss.h)) {
-        this.damageBoss(12, false);
+        this.damageBoss(dashDmg, false);
         this.spawnMagicFx({
-          kind: 'void_impact',
+          kind: fxKind,
           x: this.boss.x + this.boss.w / 2,
           y: this.boss.y + this.boss.h / 2,
-          w: 38,
-          h: 38,
+          w: isDemonRaceDash ? 46 : 38,
+          h: isDemonRaceDash ? 40 : 38,
           facing: p.dashDir,
           duration: 0.26,
           frameCount: 4,
+        });
+      }
+    }
+    if (this.arenaMode && this.arenaRival) {
+      if (this.tryHitArenaRivalRect(p.x - 4, p.y - 4, p.w + 8, p.h + 8, dashDmg, isDemonRaceDash, {
+        burn: isDemonRaceDash,
+        burnDps: 14,
+        fxKind,
+      })) {
+        this.spawnMagicFx({
+          kind: fxKind,
+          x: this.arenaRival.x + 6,
+          y: this.arenaRival.y + 7.5,
+          w: isDemonRaceDash ? 52 : 32,
+          h: isDemonRaceDash ? 42 : 32,
+          facing: p.dashDir,
+          duration: isDemonRaceDash ? 0.36 : 0.24,
+          frameCount: isDemonRaceDash ? 7 : 4,
         });
       }
     }
@@ -3870,7 +4991,7 @@ export class ShadowOfAetherEngine {
     p.facing = dir;
     p.dashDir = dir;
     p.dashTimer = DASH_DURATION + (raceProfile.shadowStepBonus ? 0.065 : 0.015);
-    p.dashCooldown = this.isOwnerMode ? 0.16 : DASH_COOLDOWN * raceProfile.dashCooldownMult;
+    p.dashCooldown = this.isEffectiveOwnerGod() ? 0.16 : DASH_COOLDOWN * raceProfile.dashCooldownMult;
     p.vy = 0;
     p.invulnTimer = Math.max(p.invulnTimer, raceProfile.shadowStepBonus ? 0.34 : 0.22);
     this.airPlungeActive = false;
@@ -3899,9 +5020,18 @@ export class ShadowOfAetherEngine {
       cx - dir * 5,
       cy,
       raceProfile.shadowStepBonus ? '#8b5cf6' : isHellWorld ? '#fb923c' : '#67e8f9',
-      10,
-      115,
-      !isHellWorld
+      12,
+      125,
+      !isHellWorld,
+      {
+        shape: 'ribbon_arc',
+        palette: raceProfile.shadowStepBonus
+          ? ['#f5d0fe', '#c084fc', '#8b5cf6', '#67e8f9', '#e879f9']
+          : isHellWorld
+          ? ['#fde047', '#fb923c', '#f43f5e', '#c084fc', '#fbbf24']
+          : ['#e0f2fe', '#67e8f9', '#38bdf8', '#fde047', '#818cf8'],
+        curl: 24,
+      }
     );
   }
 
@@ -3925,32 +5055,30 @@ export class ShadowOfAetherEngine {
         ? 'skillEMaxCooldown'
         : 'skillRMaxCooldown';
 
-    if (!this.isOwnerMode && p[cdProp] > 0) return;
+    if (!this.isEffectiveOwnerGod() && p[cdProp] > 0) return;
 
     const raceDef = getRaceDef(this.selectedRace, 'en');
     const skill = raceDef.skills[key];
-    const cost = this.isOwnerMode ? 0 : skill.mpCost;
-    if (!this.isOwnerMode && p.mp < cost) {
+    const cost = this.isEffectiveOwnerGod() ? 0 : skill.mpCost;
+    if (!this.isEffectiveOwnerGod() && p.mp < cost) {
       this.addFloatingText(p.x, p.y - 10, 'Low Aether', '#f87171');
       return;
     }
 
-    if (!this.isOwnerMode) {
+    if (!this.isEffectiveOwnerGod()) {
       p.mp = Math.max(0, p.mp - cost);
     } else {
       p.mp = p.maxMp;
     }
 
     p[maxCdProp] = skill.cooldown;
-    p[cdProp] = this.isOwnerMode ? 0 : skill.cooldown;
+    p[cdProp] = this.isEffectiveOwnerGod() ? 0 : skill.cooldown;
 
     const eqSword = this.getEquippedSword();
     const swordPower = eqSword?.damageBonus ?? 0;
     const cx = p.x + p.w / 2;
     const cy = p.y + p.h / 2;
     const dir = p.facing;
-    const ultPrefix = key === 'R' ? 'ULT: ' : '';
-    this.addFloatingText(cx - 22, p.y - 14, `${ultPrefix}${skill.name.toUpperCase()}!`, skill.color, 'power');
 
     // ---------------- ANGEL SKILLS ----------------
     if (this.selectedRace === 'angel') {
@@ -3974,20 +5102,30 @@ export class ShadowOfAetherEngine {
           id: this.nextEntityId++,
           fromPlayer: true,
           kind: 'crescent_wave',
-          x: cx + dir * 6 - 10,
-          y: cy - 12,
-          w: 20,
-          h: 24,
-          vx: dir * 285,
+          x: cx + dir * 6 - 11,
+          y: cy - 13,
+          w: 22,
+          h: 26,
+          vx: dir * 295,
           vy: 0,
           damage: dmg,
-          life: 0.95,
+          life: 0.98,
           pierce: 4,
-          tint: '#fde047',
-          accentTint: '#fffbeb',
+          tint: '#f59e0b',
+          accentTint: '#e0f2fe',
+          swordAbility: 'race_angel_holy_spear',
           dead: false,
         });
-        this.spawnBurst(cx + dir * 12, cy, '#fde047', 14, 120, true);
+        this.spawnBurst(cx + dir * 12, cy, '#f59e0b', 18, 138, true, {
+          shape: 'spark',
+          palette: ['#ffffff', '#e0f2fe', '#fef3c7', '#fbbf24', '#fb923c', '#67e8f9'],
+          curl: 28,
+        });
+        this.spawnBurst(cx + dir * 14, cy, '#e0f2fe', 10, 122, true, {
+          shape: 'feather',
+          palette: ['#ffffff', '#bae6fd', '#fef3c7', '#fbbf24'],
+          curl: 32,
+        });
         this.triggerShake(0.1, 2.2);
       } else if (key === 'F') {
         // Divine Shield: 2-charge sacred golden barrier + purifying knockback shockwave
@@ -4001,21 +5139,30 @@ export class ShadowOfAetherEngine {
           kind: 'angel_divine_shield',
           x: cx,
           y: cy,
-          w: 56,
-          h: 56,
+          w: 62,
+          h: 62,
           facing: dir,
-          duration: 0.44,
+          duration: 0.46,
           frameCount: 5,
           followPlayer: true,
         });
         const blastDmg = 24 + Math.round(swordPower * 0.3);
-        this.damageNearbyEnemies(cx, cy, 86, blastDmg, -1, '#fde047', { push: 18 });
+        this.damageNearbyEnemies(cx, cy, 86, blastDmg, -1, '#fbbf24', { push: 18 });
         if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
           if (Math.hypot(this.boss.x + this.boss.w / 2 - cx, this.boss.y + this.boss.h / 2 - cy) <= 98) {
             this.damageBoss(blastDmg, true);
           }
         }
-        this.spawnBurst(cx, cy, '#fde047', 18, 125, true);
+        this.spawnBurst(cx, cy, '#f59e0b', 20, 138, true, {
+          shape: 'shard',
+          palette: ['#ffffff', '#e0f2fe', '#fef3c7', '#f59e0b', '#67e8f9', '#fb923c'],
+          curl: 26,
+        });
+        this.spawnBurst(cx, cy, '#e0f2fe', 10, 120, true, {
+          shape: 'star_glint',
+          palette: ['#ffffff', '#fde047', '#bae6fd', '#fb923c'],
+          attachPlayer: true,
+        });
       } else if (key === 'E') {
         // Holy Heal: restores 45% Max HP immediately + clears negative leech + golden burst
         p.castAnimTimer = 0.28;
@@ -4028,16 +5175,28 @@ export class ShadowOfAetherEngine {
           kind: 'angel_holy_heal',
           x: cx,
           y: cy,
-          w: 58,
-          h: 64,
+          w: 64,
+          h: 68,
           facing: dir,
-          duration: 0.52,
+          duration: 0.54,
           frameCount: 5,
           followPlayer: true,
         });
         this.addFloatingText(cx - 8, p.y - 20, `+${healAmt} HP`, '#4ade80', 'heal');
-        this.spawnBurst(cx, cy, '#4ade80', 14, 95, true);
-        this.spawnBurst(cx, cy, '#fef08a', 12, 110, true);
+        this.spawnBurst(cx, cy, '#4ade80', 18, 118, true, {
+          shape: 'star_glint',
+          palette: ['#ffffff', '#6ee7b7', '#34d399', '#fef08a', '#bae6fd'],
+          upwardBias: -42,
+          gravity: -28,
+          curl: 30,
+          attachPlayer: true,
+        });
+        this.spawnBurst(cx, cy, '#fef08a', 12, 108, true, {
+          shape: 'ribbon_arc',
+          palette: ['#6ee7b7', '#fef3c7', '#fbbf24', '#e0f2fe'],
+          upwardBias: -34,
+          gravity: -18,
+        });
       } else {
         // R (ULTIMATE): Angel's Grace — Seraph Ascension + sweeping celestial judgment
         p.castAnimTimer = 0.48;
@@ -4051,10 +5210,10 @@ export class ShadowOfAetherEngine {
           kind: 'angel_grace_ult',
           x: cx,
           y: cy,
-          w: 112,
-          h: 112,
+          w: 118,
+          h: 118,
           facing: dir,
-          duration: 0.72,
+          duration: 0.86,
           frameCount: 6,
           followPlayer: true,
         });
@@ -4072,7 +5231,40 @@ export class ShadowOfAetherEngine {
             this.damageBoss(ultDmg, true);
           }
         }
-        this.spawnBurst(cx, cy, '#fde047', 26, 160, true);
+        if (this.arenaMode) {
+          this.tryHitArenaRivalCircle(cx, cy, 145, ultDmg, true, { fxKind: 'angel_grace_ult' });
+        }
+        this.spawnBurst(cx, cy, '#e0f2fe', 16, 155, true, {
+          shape: 'feather',
+          palette: ['#ffffff', '#e0f2fe', '#bae6fd', '#fef3c7', '#fb923c'],
+          curl: 36,
+        });
+        this.spawnBurst(cx, cy, '#fef3c7', 14, 145, true, {
+          shape: 'ribbon_arc',
+          palette: ['#ffffff', '#fde047', '#fbbf24', '#67e8f9', '#fb923c'],
+          curl: 28,
+        });
+        this.spawnBurst(cx, cy, '#f59e0b', 14, 170, true, {
+          shape: 'star_glint',
+          palette: ['#ffffff', '#fef08a', '#fb923c', '#bae6fd', '#34d399'],
+        });
+        this.spawnNiagaraEmitter({
+          x: cx,
+          y: cy,
+          primaryColor: '#fde047',
+          palette: ['#ffffff', '#bae6fd', '#fde047', '#fb923c'],
+          count: 4,
+          speedMin: 0,
+          speedMax: 0,
+          upwardBias: 0,
+          sizeMin: 5.5,
+          sizeMax: 9.2,
+          lifeMin: 0.3,
+          lifeMax: 0.46,
+          gravity: 0,
+          shape: 'ring_pulse',
+          glow: true,
+        });
       }
       this.emitHud();
       return;
@@ -4091,10 +5283,10 @@ export class ShadowOfAetherEngine {
           kind: 'demon_slash_wave',
           x: cx + dir * 24,
           y: cy,
-          w: 64,
-          h: 48,
+          w: 68,
+          h: 50,
           facing: dir,
-          duration: 0.3,
+          duration: 0.32,
           frameCount: 4,
         });
         for (const e of this.enemies) {
@@ -4112,6 +5304,40 @@ export class ShadowOfAetherEngine {
             this.damageBoss(dmg, true);
           }
         }
+        if (this.arenaMode) {
+          this.tryHitArenaRivalRect(cx + (dir === 1 ? 0 : -64), cy - 28, 64, 56, dmg, true, {
+            burn: true,
+            burnDps: 14,
+            fxKind: 'demon_slash',
+          });
+        }
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          fromPlayer: true,
+          kind: 'crescent_wave',
+          x: cx + dir * 8 - 10,
+          y: cy - 12,
+          w: 20,
+          h: 24,
+          vx: dir * 245,
+          vy: 0,
+          damage: Math.round(dmg * 0.62),
+          life: 0.44,
+          pierce: 3,
+          tint: '#e11d48',
+          accentTint: '#fb923c',
+          swordAbility: 'demon_crimson_rend',
+          dead: false,
+        });
+        this.spawnBurst(cx + dir * 18, cy, '#f43f5e', 18, 145, false, {
+          shape: 'ember',
+          palette: ['#fde047', '#fb923c', '#ef4444', '#e11d48', '#c084fc'],
+          curl: 32,
+        });
+        this.spawnBurst(cx + dir * 18, cy, '#fb923c', 10, 125, false, {
+          shape: 'ribbon_arc',
+          palette: ['#fde047', '#fb923c', '#e11d48', '#9333ea'],
+        });
         this.triggerShake(0.14, 2.8);
       } else if (key === 'F') {
         // Hellfire: erupts twin crimson magma pillars around Kael burning & staggering foes
@@ -4124,10 +5350,10 @@ export class ShadowOfAetherEngine {
             kind: 'demon_hellfire_erupt',
             x: cx + offset,
             y: p.y + p.h - 2,
-            w: 58,
-            h: 82,
+            w: 62,
+            h: 86,
             facing: offset >= 0 ? 1 : -1,
-            duration: 0.46,
+            duration: 0.48,
             frameCount: 5,
           });
         }
@@ -4147,29 +5373,53 @@ export class ShadowOfAetherEngine {
             this.damageBoss(dmg, true);
           }
         }
-        this.spawnBurst(cx, cy, '#f97316', 20, 140, false);
+        if (this.arenaMode) {
+          this.tryHitArenaRivalCircle(cx, cy, 86, dmg, true, {
+            burn: true,
+            burnDps: 18,
+            fxKind: 'demon_hellfire',
+          });
+        }
+        this.spawnBurst(cx, cy, '#ef4444', 18, 155, false, {
+          shape: 'ember',
+          palette: ['#fde047', '#fb923c', '#f97316', '#ef4444', '#be123c', '#a855f7'],
+          upwardBias: -48,
+          curl: 36,
+        });
+        this.spawnBurst(cx, cy, '#fb923c', 12, 138, false, {
+          shape: 'star_glint',
+          palette: ['#fde047', '#fb923c', '#f43f5e', '#d946ef'],
+        });
       } else if (key === 'E') {
-        // Shadow Dash: invulnerable crimson phantom blitz slashing enemies along path
+        // Shadow Dash: invulnerable crimson flame blitz slashing & igniting foes along path
         p.dashDir = dir;
-        p.shadowStepTimer = 0.24;
+        p.shadowStepTimer = 0.26;
         this.prevShadowStepActive = true;
-        p.invulnTimer = Math.max(p.invulnTimer, 0.42);
+        p.invulnTimer = Math.max(p.invulnTimer, 0.45);
         p.vy = 0;
         this.squashX = 1.28;
         this.squashY = 0.78;
-        audio.playSfx('shadowStep');
-        audio.playSfx('raceDemonSlash');
+        audio.playSfx('raceDemonDash');
         this.spawnMagicFx({
           kind: 'demon_shadow_dash_fx',
-          x: cx,
+          x: cx + dir * 10,
           y: cy,
-          w: 66,
-          h: 34,
+          w: 92,
+          h: 50,
           facing: dir,
-          duration: 0.3,
-          frameCount: 4,
+          duration: 0.44,
+          frameCount: 7,
+          followPlayer: true,
         });
-        this.spawnBurst(cx, cy, '#e11d48', 14, 130, false);
+        this.spawnBurst(cx, cy, '#fb923c', 18, 155, false, {
+          shape: 'ember',
+          palette: ['#fde047', '#fb923c', '#f97316', '#e11d48', '#881337'],
+          curl: 28,
+        });
+        this.spawnBurst(cx, cy, '#e11d48', 12, 138, false, {
+          shape: 'ribbon_arc',
+          palette: ['#fde047', '#fb923c', '#f43f5e', '#be123c'],
+        });
       } else {
         // R (ULTIMATE): Demonic Form — Abyssal Metamorphosis + massive inferno shockwave + twin crescent fangs
         p.castAnimTimer = 0.5;
@@ -4181,12 +5431,53 @@ export class ShadowOfAetherEngine {
           kind: 'demon_form_ult',
           x: cx,
           y: cy,
-          w: 118,
-          h: 118,
+          w: 126,
+          h: 126,
           facing: dir,
-          duration: 0.68,
+          duration: 0.86,
           frameCount: 6,
           followPlayer: true,
+        });
+        for (const offset of [-48, 48]) {
+          this.spawnMagicFx({
+            kind: 'demon_hellfire_erupt',
+            x: cx + offset,
+            y: p.y + p.h - 2,
+            w: 58,
+            h: 82,
+            facing: offset >= 0 ? 1 : -1,
+            duration: 0.56,
+            frameCount: 5,
+          });
+        }
+        this.spawnBurst(cx, cy, '#be123c', 18, 175, false, {
+          shape: 'ember',
+          palette: ['#fde047', '#fb923c', '#f97316', '#e11d48', '#c084fc'],
+          curl: 40,
+        });
+        this.spawnBurst(cx, cy, '#ef4444', 14, 155, false, {
+          shape: 'ribbon_arc',
+          palette: ['#fde047', '#fb923c', '#ef4444', '#d946ef'],
+        });
+        this.spawnBurst(cx, cy, '#fb923c', 12, 140, false, {
+          shape: 'star_glint',
+          palette: ['#fde047', '#fb923c', '#f43f5e', '#c084fc'],
+        });
+        this.spawnNiagaraEmitter({
+          x: cx,
+          y: cy,
+          primaryColor: '#f43f5e',
+          palette: ['#fde047', '#fb923c', '#f43f5e', '#c084fc'],
+          count: 4,
+          speedMin: 0,
+          speedMax: 0,
+          upwardBias: 0,
+          sizeMin: 6,
+          sizeMax: 9.5,
+          lifeMin: 0.28,
+          lifeMax: 0.44,
+          gravity: 0,
+          shape: 'ring_pulse',
         });
         const ultDmg = 64 + Math.round(swordPower * 0.7);
         for (const e of this.enemies) {
@@ -4203,6 +5494,13 @@ export class ShadowOfAetherEngine {
           if (Math.hypot(this.boss.x + this.boss.w / 2 - cx, this.boss.y + this.boss.h / 2 - cy) <= 155) {
             this.damageBoss(ultDmg, true);
           }
+        }
+        if (this.arenaMode) {
+          this.tryHitArenaRivalCircle(cx, cy, 145, ultDmg, true, {
+            burn: true,
+            burnDps: 20,
+            fxKind: 'demon_form_ult',
+          });
         }
         for (const sDir of [-1, 1] as const) {
           this.projectiles.push({
@@ -4232,7 +5530,7 @@ export class ShadowOfAetherEngine {
     // ---------------- HYBRID SKILLS ----------------
     if (this.selectedRace === 'hybrid') {
       if (key === 'Q') {
-        // Dual Strike: intersecting gold Light & violet Shadow waves
+        // Dual Strike: intersecting Electric-Blue Light & Neon-Violet Shadow waves
         p.swordCastTimer = 0.22;
         p.castAnimTimer = 0.24;
         audio.playSfx('raceDualStrike');
@@ -4241,10 +5539,10 @@ export class ShadowOfAetherEngine {
           kind: 'hybrid_dual_strike',
           x: cx + dir * 24,
           y: cy,
-          w: 62,
-          h: 48,
+          w: 68,
+          h: 50,
           facing: dir,
-          duration: 0.34,
+          duration: 0.36,
           frameCount: 5,
         });
         for (const [idx, vyOff] of ([-26, 26] as const).entries()) {
@@ -4252,67 +5550,95 @@ export class ShadowOfAetherEngine {
             id: this.nextEntityId++,
             fromPlayer: true,
             kind: 'crescent_wave',
-            x: cx + dir * 6 - 9,
-            y: cy - 10,
-            w: 18,
-            h: 20,
-            vx: dir * 270,
+            x: cx + dir * 6 - 10,
+            y: cy - 11,
+            w: 20,
+            h: 22,
+            vx: dir * 280,
             vy: vyOff,
             damage: Math.round(dmg * 0.68),
-            life: 0.85,
+            life: 0.9,
             pierce: 3,
-            tint: idx === 0 ? '#fde047' : '#c084fc',
-            accentTint: idx === 0 ? '#fffbeb' : '#e879f9',
+            tint: idx === 0 ? '#38bdf8' : '#a855f7',
+            accentTint: idx === 0 ? '#ffffff' : '#e879f9',
+            swordAbility: idx === 0 ? 'race_hybrid_light_wave' : 'race_hybrid_shadow_wave',
             dead: false,
           });
         }
+        this.spawnBurst(cx + dir * 14, cy, '#38bdf8', 14, 128, true, {
+          shape: 'ribbon_arc',
+          palette: ['#ffffff', '#67e8f9', '#38bdf8', '#a855f7', '#e879f9', '#fde047'],
+          curl: 30,
+        });
+        this.spawnBurst(cx + dir * 14, cy, '#a855f7', 12, 120, true, {
+          shape: 'star_glint',
+          palette: ['#f5d0fe', '#e879f9', '#67e8f9', '#38bdf8'],
+        });
         this.triggerShake(0.12, 2.4);
       } else if (key === 'F') {
-        // Fusion Shield: 2-charge Yin-Yang shield + counter blast
+        // Fusion Shield: 2-charge crackling Electric-Blue & Violet barrier + counter blast
         p.castAnimTimer = 0.28;
         p.shieldTimer = 8.0;
         p.shieldCharges = 2;
         p.raceShieldKind = 'fusion';
         p.invulnTimer = Math.max(p.invulnTimer, 0.5);
-        audio.playSfx('raceShield');
+        audio.playSfx('raceFusionShield');
         this.spawnMagicFx({
           kind: 'hybrid_fusion_shield',
-          x: cx,
-          y: cy,
-          w: 58,
-          h: 58,
-          facing: dir,
-          duration: 0.46,
-          frameCount: 5,
-          followPlayer: true,
-        });
-        this.damageNearbyEnemies(cx, cy, 80, 26 + Math.round(swordPower * 0.32), -1, '#e879f9', { push: 14 });
-        this.spawnBurst(cx, cy, '#fde047', 12, 115, true);
-        this.spawnBurst(cx, cy, '#a855f7', 12, 115, true);
-      } else if (key === 'E') {
-        // Balance Aura: restores 25% HP & 30 MP + 6s Overdrive ATK/DEF/SPD buff
-        p.castAnimTimer = 0.3;
-        p.balanceAuraTimer = 6.5;
-        const healAmt = Math.max(18, Math.round(p.maxHp * 0.25));
-        p.hp = Math.min(p.maxHp, p.hp + healAmt);
-        p.mp = Math.min(p.maxMp, p.mp + 30);
-        audio.playSfx('raceHolyHeal');
-        this.spawnMagicFx({
-          kind: 'hybrid_balance_aura',
           x: cx,
           y: cy,
           w: 62,
           h: 62,
           facing: dir,
-          duration: 0.5,
+          duration: 0.46,
           frameCount: 5,
           followPlayer: true,
         });
-        this.addFloatingText(cx - 8, p.y - 20, `+${healAmt} HP · OVERDRIVE`, '#e879f9', 'heal');
-        this.spawnBurst(cx, cy, '#38bdf8', 12, 100, true);
-        this.spawnBurst(cx, cy, '#e879f9', 12, 100, true);
+        this.damageNearbyEnemies(cx, cy, 80, 26 + Math.round(swordPower * 0.32), -1, '#38bdf8', { push: 14 });
+        this.spawnBurst(cx, cy, '#38bdf8', 16, 130, true, {
+          shape: 'spark',
+          palette: ['#ffffff', '#67e8f9', '#38bdf8', '#c084fc', '#e879f9'],
+          curl: 28,
+        });
+        this.spawnBurst(cx, cy, '#a855f7', 10, 118, true, {
+          shape: 'star_glint',
+          palette: ['#e0f2fe', '#f0abfc', '#818cf8', '#fde047'],
+          attachPlayer: true,
+        });
+      } else if (key === 'E') {
+        // Balance Aura: restores 25% HP & 30 MP + 6.5s 5-Star-Orb Overdrive buff
+        p.castAnimTimer = 0.3;
+        p.balanceAuraTimer = 6.5;
+        const healAmt = Math.max(18, Math.round(p.maxHp * 0.25));
+        p.hp = Math.min(p.maxHp, p.hp + healAmt);
+        p.mp = Math.min(p.maxMp, p.mp + 30);
+        audio.playSfx('raceBalanceAura');
+        this.spawnMagicFx({
+          kind: 'hybrid_balance_aura',
+          x: cx,
+          y: cy,
+          w: 68,
+          h: 68,
+          facing: dir,
+          duration: 0.54,
+          frameCount: 5,
+          followPlayer: true,
+        });
+        this.addFloatingText(cx - 8, p.y - 20, `+${healAmt} HP`, '#38bdf8', 'heal');
+        this.spawnBurst(cx, cy, '#38bdf8', 16, 116, true, {
+          shape: 'star_glint',
+          palette: ['#ffffff', '#67e8f9', '#38bdf8', '#e879f9', '#fde047'],
+          upwardBias: -36,
+          gravity: -20,
+          attachPlayer: true,
+        });
+        this.spawnBurst(cx, cy, '#c084fc', 12, 112, true, {
+          shape: 'ribbon_arc',
+          palette: ['#67e8f9', '#818cf8', '#c084fc', '#f0abfc'],
+          upwardBias: -28,
+        });
       } else {
-        // R (ULTIMATE): Fusion Blast — colossal Yin-Yang orbital laser + 6.5s Balance Overdrive
+        // R (ULTIMATE): Fusion Blast — centered radial Electric-Blue & Neon-Violet crystalline nova + Overdrive
         p.castAnimTimer = 0.52;
         p.balanceAuraTimer = 6.5;
         p.invulnTimer = Math.max(p.invulnTimer, 0.9);
@@ -4320,33 +5646,65 @@ export class ShadowOfAetherEngine {
         this.triggerShake(0.34, 5.0);
         this.spawnMagicFx({
           kind: 'hybrid_fusion_blast_ult',
-          x: cx + dir * 92,
+          x: cx,
           y: cy,
-          w: 185,
-          h: 82,
+          w: 210,
+          h: 112,
           facing: dir,
-          duration: 0.65,
+          duration: 0.88,
           frameCount: 6,
         });
         const ultDmg = 66 + Math.round(swordPower * 0.72);
-        const minX = dir === 1 ? cx - 22 : cx - 188;
-        const maxX = dir === 1 ? cx + 188 : cx + 22;
         for (const e of this.enemies) {
           if (e.dead || (e.deathTimer ?? 0) > 0) continue;
           const ecx = e.x + e.w / 2;
           const ecy = e.y + e.h / 2;
-          if (ecx >= minX && ecx <= maxX && Math.abs(ecy - cy) <= 44) {
-            this.damageEnemy(e, ultDmg, dir, true, 'bisect');
+          if (Math.hypot(ecx - cx, ecy - cy) <= 165) {
+            this.damageEnemy(e, ultDmg, ecx >= cx ? 1 : -1, true, 'bisect');
           }
         }
         if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
-          const b = this.boss;
-          if (this.rectsOverlap(minX, cy - 42, maxX - minX, 84, b.x, b.y, b.w, b.h)) {
+          if (Math.hypot(this.boss.x + this.boss.w / 2 - cx, this.boss.y + this.boss.h / 2 - cy) <= 180) {
             this.damageBoss(ultDmg, true);
           }
         }
-        this.spawnBurst(cx + dir * 70, cy, '#fde047', 16, 150, true);
-        this.spawnBurst(cx + dir * 70, cy, '#c084fc', 16, 150, true);
+        if (this.arenaMode) {
+          this.tryHitArenaRivalCircle(cx, cy, 165, ultDmg, true, { fxKind: 'hybrid_fusion_ult' });
+        }
+        this.spawnBurst(cx, cy, '#38bdf8', 16, 175, true, {
+          shape: 'spark',
+          palette: ['#ffffff', '#67e8f9', '#38bdf8', '#2563eb', '#e879f9', '#fde047'],
+          curl: 36,
+        });
+        this.spawnBurst(cx, cy, '#2563eb', 12, 155, true, {
+          shape: 'ribbon_arc',
+          palette: ['#67e8f9', '#818cf8', '#c084fc', '#f0abfc'],
+        });
+        this.spawnBurst(cx, cy, '#a855f7', 12, 165, true, {
+          shape: 'star_glint',
+          palette: ['#ffffff', '#67e8f9', '#f0abfc', '#fde047'],
+        });
+        this.spawnBurst(cx, cy, '#e879f9', 10, 148, true, {
+          shape: 'void_wisp',
+          palette: ['#a855f7', '#e879f9', '#38bdf8', '#818cf8'],
+        });
+        this.spawnNiagaraEmitter({
+          x: cx,
+          y: cy,
+          primaryColor: '#38bdf8',
+          palette: ['#ffffff', '#67e8f9', '#c084fc', '#e879f9'],
+          count: 4,
+          speedMin: 0,
+          speedMax: 0,
+          upwardBias: 0,
+          sizeMin: 6,
+          sizeMax: 9.5,
+          lifeMin: 0.3,
+          lifeMax: 0.46,
+          gravity: 0,
+          shape: 'ring_pulse',
+          glow: true,
+        });
       }
       this.emitHud();
       return;
@@ -4364,10 +5722,10 @@ export class ShadowOfAetherEngine {
         kind: 'shadow_strike_slash',
         x: cx + dir * 26,
         y: cy,
-        w: 62,
-        h: 46,
+        w: 68,
+        h: 48,
         facing: dir,
-        duration: 0.3,
+        duration: 0.32,
         frameCount: 4,
       });
       for (const e of this.enemies) {
@@ -4385,26 +5743,46 @@ export class ShadowOfAetherEngine {
           this.damageBoss(dmg, true);
         }
       }
+      if (this.arenaMode) {
+        this.tryHitArenaRivalRect(cx + (dir === 1 ? 0 : -68), cy - 28, 68, 56, dmg, true, { fxKind: 'shadow_strike' });
+      }
+      this.spawnBurst(cx + dir * 18, cy, '#9333ea', 16, 138, true, {
+        shape: 'void_wisp',
+        palette: ['#f5d0fe', '#e879f9', '#a855f7', '#6d28d9', '#67e8f9'],
+        curl: 32,
+      });
+      this.spawnBurst(cx + dir * 18, cy, '#e879f9', 10, 118, true, {
+        shape: 'ribbon_arc',
+        palette: ['#f5d0fe', '#c084fc', '#67e8f9', '#f43f5e'],
+      });
       this.triggerShake(0.12, 2.5);
     } else if (key === 'F') {
-      // Void Touch: abyssal void chains ensnare foes in range, slow + Void Mark (+35% vuln)
+      // Void Touch: abyssal Black-Hole Eclipse sphere & void chains ensnare foes in range
       p.castAnimTimer = 0.28;
       audio.playSfx('raceVoidTouch');
       this.triggerShake(0.16, 2.8);
       const dmg = 32 + Math.round(swordPower * 0.4);
-      let anyHit = false;
+      this.spawnMagicFx({
+        kind: 'shadow_void_touch',
+        x: cx + dir * 28,
+        y: cy,
+        w: 60,
+        h: 60,
+        facing: dir,
+        duration: 0.44,
+        frameCount: 5,
+      });
       for (const e of this.enemies) {
         if (e.dead || (e.deathTimer ?? 0) > 0) continue;
         const ecx = e.x + e.w / 2;
         const ecy = e.y + e.h / 2;
         if (Math.hypot(ecx - cx, ecy - cy) <= 135) {
-          anyHit = true;
           e.voidMarkedTimer = 5.5;
           e.slowTimer = Math.max(e.slowTimer ?? 0, 3.2);
           e.staggerTimer = Math.max(e.staggerTimer ?? 0, 0.45);
           this.spawnCombatBeam({
             kind: 'drain_tether',
-            x1: cx,
+            x1: cx + dir * 18,
             y1: cy,
             x2: ecx,
             y2: ecy,
@@ -4430,16 +5808,15 @@ export class ShadowOfAetherEngine {
         const bx = this.boss.x + this.boss.w / 2;
         const by = this.boss.y + this.boss.h / 2;
         if (Math.hypot(bx - cx, by - cy) <= 155) {
-          anyHit = true;
           this.boss.voidMarkedTimer = 5.5;
           this.spawnCombatBeam({
             kind: 'drain_tether',
-            x1: cx,
+            x1: cx + dir * 18,
             y1: cy,
             x2: bx,
             y2: by,
             color: '#7c3aed',
-            accent: '#67e8f9',
+            accent: '#e879f9',
             width: 4,
             life: 0.36,
           });
@@ -4456,32 +5833,46 @@ export class ShadowOfAetherEngine {
           this.damageBoss(dmg, true);
         }
       }
-      if (!anyHit) {
-        this.spawnMagicFx({
-          kind: 'shadow_void_touch',
-          x: cx + dir * 32,
-          y: cy,
-          w: 54,
-          h: 54,
-          facing: dir,
-          duration: 0.42,
-          frameCount: 5,
-        });
+      if (this.arenaMode && this.arenaRival && this.arenaRival.hp > 0) {
+        const rx = this.arenaRival.x + 6;
+        const ry = this.arenaRival.y + 7.5;
+        if (Math.hypot(rx - cx, ry - cy) <= 145) {
+          this.spawnCombatBeam({
+            kind: 'drain_tether',
+            x1: cx + dir * 18,
+            y1: cy,
+            x2: rx,
+            y2: ry,
+            color: '#7c3aed',
+            accent: '#e879f9',
+            width: 3.5,
+            life: 0.34,
+          });
+          this.tryHitArenaRivalCircle(rx, ry, 28, dmg, true, { slow: true, fxKind: 'void_touch' });
+        }
       }
+      this.spawnBurst(cx + dir * 24, cy, '#7c3aed', 18, 128, true, {
+        shape: 'void_wisp',
+        palette: ['#f5d0fe', '#e879f9', '#a855f7', '#6d28d9', '#67e8f9'],
+        curl: 42,
+      });
     } else if (key === 'E') {
-      // Shadow Step: instant blink teleport behind nearest threat (or safe forward warp) + void blast
-      audio.playSfx('shadowStep');
+      // Shadow Step: instant blink teleport behind nearest threat + 3 phantom clones + purple warp beam
+      audio.playSfx('raceShadowStep');
+      const oldX = p.x;
+      const oldY = p.y;
+      const oldCx = cx;
+      const oldCy = cy;
       this.spawnMagicFx({
         kind: 'shadow_step_warp',
-        x: cx,
-        y: cy,
-        w: 42,
-        h: 42,
+        x: oldCx,
+        y: oldCy,
+        w: 48,
+        h: 48,
         facing: dir,
-        duration: 0.28,
+        duration: 0.3,
         frameCount: 4,
       });
-      p.afterimages.push({ x: p.x, y: p.y, facing: p.facing, alpha: 0.95, tint: '#8b5cf6' });
 
       let targetX: number | null = null;
       let targetY: number | null = null;
@@ -4505,6 +5896,16 @@ export class ShadowOfAetherEngine {
           targetX = behindX;
           targetY = this.boss.y + this.boss.h - p.h;
           targetFacing = (this.boss.x + this.boss.w / 2 >= behindX ? 1 : -1) as 1 | -1;
+        }
+      }
+      if (targetX === null && this.arenaMode && this.arenaRival && this.arenaRival.hp > 0) {
+        const rx = this.arenaRival.x + 6;
+        const ry = this.arenaRival.y + 7.5;
+        if (Math.hypot(rx - cx, ry - cy) < 195) {
+          const behindX = rx + (rx >= cx ? 22 : -22 - p.w);
+          targetX = behindX;
+          targetY = this.arenaRival.y;
+          targetFacing = (rx >= behindX ? 1 : -1) as 1 | -1;
         }
       }
       if (targetX === null || targetY === null) {
@@ -4534,20 +5935,48 @@ export class ShadowOfAetherEngine {
       p.vy = Math.min(p.vy, -30);
       const newCx = p.x + p.w / 2;
       const newCy = p.y + p.h / 2;
+      for (const [idx, t] of [0, 0.36, 0.72].entries()) {
+        p.afterimages.push({
+          x: oldX + (p.x - oldX) * t,
+          y: oldY + (p.y - oldY) * t,
+          facing: p.facing,
+          alpha: 0.45 + idx * 0.24,
+          tint: '#9333ea',
+        });
+      }
+      this.spawnCombatBeam({
+        kind: 'lightning',
+        x1: oldCx,
+        y1: oldCy,
+        x2: newCx,
+        y2: newCy,
+        color: '#9333ea',
+        accent: '#e879f9',
+        coreColor: '#f5d0fe',
+        width: 5.5,
+        life: 0.34,
+      });
       this.spawnMagicFx({
         kind: 'shadow_step_warp',
         x: newCx,
         y: newCy,
-        w: 48,
-        h: 48,
+        w: 52,
+        h: 52,
         facing: p.facing,
-        duration: 0.3,
+        duration: 0.32,
         frameCount: 4,
       });
-      this.damageNearbyEnemies(newCx, newCy, 54, 28 + Math.round(swordPower * 0.35), -1, '#c084fc');
-      this.spawnBurst(newCx, newCy, '#8b5cf6', 16, 125, true);
+      this.damageNearbyEnemies(newCx, newCy, 54, 28 + Math.round(swordPower * 0.35), -1, '#e879f9');
+      this.spawnBurst(newCx, newCy, '#9333ea', 16, 138, true, {
+        shape: 'void_wisp',
+        palette: ['#f5d0fe', '#e879f9', '#a855f7', '#67e8f9', '#6d28d9'],
+      });
+      this.spawnBurst(newCx, newCy, '#e879f9', 10, 118, true, {
+        shape: 'star_glint',
+        palette: ['#f5d0fe', '#e879f9', '#67e8f9', '#c084fc'],
+      });
     } else {
-      // R (ULTIMATE): Shadow Domain — expands a huge Eclipse Void field slashing & exposing all threats
+      // R (ULTIMATE): Shadow Domain — expands a colossal Eclipse Portal + 4 Monoliths + Obsidian Chains
       p.castAnimTimer = 0.5;
       p.shadowDomainTimer = 7.0;
       p.shadowDomainX = cx;
@@ -4560,10 +5989,10 @@ export class ShadowOfAetherEngine {
         kind: 'shadow_domain_ult',
         x: cx,
         y: cy,
-        w: 150,
-        h: 150,
+        w: 175,
+        h: 175,
         facing: dir,
-        duration: 0.72,
+        duration: 0.9,
         frameCount: 6,
       });
       const ultDmg = 54 + Math.round(swordPower * 0.62);
@@ -4583,7 +6012,22 @@ export class ShadowOfAetherEngine {
           this.damageBoss(ultDmg, true);
         }
       }
-      this.spawnBurst(cx, cy, '#7c3aed', 28, 165, true);
+      if (this.arenaMode) {
+        this.tryHitArenaRivalCircle(cx, cy, 175, ultDmg, true, { slow: true, fxKind: 'shadow_domain_ult' });
+      }
+      this.spawnBurst(cx, cy, '#7c3aed', 22, 175, true, {
+        shape: 'void_wisp',
+        palette: ['#f5d0fe', '#e879f9', '#a855f7', '#6d28d9', '#67e8f9', '#f43f5e'],
+        curl: 44,
+      });
+      this.spawnBurst(cx, cy, '#e879f9', 14, 155, true, {
+        shape: 'ribbon_arc',
+        palette: ['#f5d0fe', '#e879f9', '#67e8f9', '#c084fc'],
+      });
+      this.spawnBurst(cx, cy, '#c084fc', 12, 140, true, {
+        shape: 'star_glint',
+        palette: ['#f5d0fe', '#e879f9', '#67e8f9', '#fde047'],
+      });
     }
     this.emitHud();
   }
@@ -4692,7 +6136,7 @@ export class ShadowOfAetherEngine {
           p.onGround = true;
           return;
         }
-        if (this.isOneWayTile(tx, footTy) && prevBottom <= footTy * TILE + 3) {
+        if (this.oneWayDropTimer <= 0 && this.isOneWayTile(tx, footTy) && prevBottom <= footTy * TILE + 3) {
           p.y = footTy * TILE - p.h - 0.01;
           p.vy = 0;
           p.onGround = true;
@@ -4737,12 +6181,47 @@ export class ShadowOfAetherEngine {
         return;
       }
       const headTy = Math.floor(p.y / TILE);
+      const blockedTxs: number[] = [];
       for (let tx = minTx; tx <= maxTx; tx++) {
         if (this.isSolidTile(tx, headTy)) {
-          p.y = (headTy + 1) * TILE + 0.01;
-          p.vy = 0;
-          return;
+          blockedTxs.push(tx);
         }
+      }
+      if (blockedTxs.length > 0) {
+        // 4px head-bonk corner correction when clipping only one outer tile edge
+        if (blockedTxs.length === 1 && maxTx > minTx) {
+          const btx = blockedTxs[0];
+          const bodyMinTy = Math.floor((p.y + 2) / TILE);
+          const bodyMaxTy = Math.floor((p.y + p.h - 1) / TILE);
+          const isClearAt = (candX: number): boolean => {
+            const cMinTx = Math.floor((candX + 1) / TILE);
+            const cMaxTx = Math.floor((candX + p.w - 1) / TILE);
+            for (let ty = Math.min(headTy, bodyMinTy); ty <= bodyMaxTy; ty++) {
+              for (let tx = cMinTx; tx <= cMaxTx; tx++) {
+                if (this.isSolidTile(tx, ty)) return false;
+              }
+            }
+            return true;
+          };
+          if (btx === minTx) {
+            const overlap = (minTx + 1) * TILE - p.x;
+            const nudgeX = (minTx + 1) * TILE + 0.05;
+            if (overlap > 0 && overlap <= 4.0 && isClearAt(nudgeX)) {
+              p.x = nudgeX;
+              return;
+            }
+          } else if (btx === maxTx) {
+            const overlap = p.x + p.w - maxTx * TILE;
+            const nudgeX = maxTx * TILE - p.w - 0.05;
+            if (overlap > 0 && overlap <= 4.0 && isClearAt(nudgeX)) {
+              p.x = nudgeX;
+              return;
+            }
+          }
+        }
+        p.y = (headTy + 1) * TILE + 0.01;
+        p.vy = 0;
+        return;
       }
     }
   }
@@ -4840,6 +6319,14 @@ export class ShadowOfAetherEngine {
               hasTarget = true;
             }
           }
+          if (this.arenaMode && this.arenaRival && this.arenaRival.hp > 0) {
+            const dRival = Math.hypot(this.arenaRival.x + 6 - cx, this.arenaRival.y + 7.5 - cy);
+            if (dRival < bestDist) {
+              tx = this.arenaRival.x + 6 - cx;
+              ty = this.arenaRival.y + 7.5 - cy;
+              hasTarget = true;
+            }
+          }
         }
         if (hasTarget) {
           const spd = Math.hypot(proj.vx, proj.vy) || 85;
@@ -4855,6 +6342,9 @@ export class ShadowOfAetherEngine {
         }
       }
 
+      if (proj.gravity) {
+        proj.vy += proj.gravity * dt;
+      }
       proj.x += proj.vx * dt;
       proj.y += proj.vy * dt;
 
@@ -4872,72 +6362,101 @@ export class ShadowOfAetherEngine {
           for (const arcT of [-0.9, -0.35, 0.35, 0.9]) {
             const xCurve = midX - dirSign * (Math.abs(arcT) * 14 + 4);
             const yCurve = midY + arcT * halfH;
-            this.particles.push({
+            this.spawnNiagaraEmitter({
               x: xCurve + (Math.random() - 0.5) * 4,
               y: yCurve + (Math.random() - 0.5) * 4,
-              vx: -proj.vx * 0.14,
-              vy: arcT * 26 + (Math.random() - 0.5) * 18,
-              size: Math.abs(arcT) > 0.6 ? 2.8 : 2.3,
-              color:
-                Math.random() < 0.35
-                  ? '#09020e'
-                  : Math.random() < 0.55
-                  ? '#e11d48'
-                  : Math.random() < 0.5
-                  ? '#f97316'
-                  : '#a855f7',
-              life: 0.32,
-              maxLife: 0.32,
+              primaryColor: Math.random() < 0.35 ? '#09020e' : Math.random() < 0.55 ? '#e11d48' : Math.random() < 0.5 ? '#f97316' : '#a855f7',
+              secondaryColor: '#fb923c',
+              count: 1,
+              speedMin: Math.abs(proj.vx) * 0.12,
+              speedMax: Math.abs(proj.vx) * 0.2,
+              angleMin: proj.vx >= 0 ? Math.PI - 0.35 : -0.35,
+              angleMax: proj.vx >= 0 ? Math.PI + 0.35 : 0.35,
+              upwardBias: arcT * 26,
+              sizeMin: Math.abs(arcT) > 0.6 ? 2.4 : 2.0,
+              sizeMax: Math.abs(arcT) > 0.6 ? 3.1 : 2.6,
+              lifeMin: 0.26,
+              lifeMax: 0.36,
               gravity: 0,
+              drag: 2.2,
+              curl: 28,
+              shape: Math.random() < 0.5 ? 'ember' : 'void_wisp',
               glow: false,
             });
           }
         } else if (isDemonProj) {
           // Dense dark shadow smoke + crimson/violet embers for compact demon fangs
           for (let sp = 0; sp < 2; sp++) {
-            this.particles.push({
+            this.spawnNiagaraEmitter({
               x: proj.x + Math.random() * proj.w,
               y: proj.y + Math.random() * proj.h,
-              vx: -proj.vx * 0.16,
-              vy: (Math.random() - 0.5) * 34,
-              size: sp === 0 ? 3.2 : 2.3,
-              color: sp === 0 ? '#09020e' : (Math.random() < 0.5 ? (proj.tint ?? '#9f1239') : (proj.accentTint ?? '#7e22ce')),
-              life: 0.28,
-              maxLife: 0.28,
+              primaryColor: sp === 0 ? '#09020e' : (Math.random() < 0.5 ? (proj.tint ?? '#9f1239') : (proj.accentTint ?? '#7e22ce')),
+              secondaryColor: proj.accentTint ?? '#fb923c',
+              count: 1,
+              speedMin: Math.abs(proj.vx) * 0.12,
+              speedMax: Math.abs(proj.vx) * 0.22,
+              angleMin: proj.vx >= 0 ? Math.PI - 0.45 : -0.45,
+              angleMax: proj.vx >= 0 ? Math.PI + 0.45 : 0.45,
+              upwardBias: 0,
+              sizeMin: sp === 0 ? 2.8 : 2.0,
+              sizeMax: sp === 0 ? 3.4 : 2.5,
+              lifeMin: 0.24,
+              lifeMax: 0.32,
               gravity: 0,
+              drag: 2.4,
+              curl: 24,
+              shape: sp === 0 ? 'void_wisp' : 'ember',
               glow: false,
             });
           }
         } else {
           const wakeCount = (proj.gStage ?? 0) === 2 ? 2 : 1;
           for (let wp = 0; wp < wakeCount; wp++) {
-            this.particles.push({
+            this.spawnNiagaraEmitter({
               x: proj.x + proj.w * (0.35 + wp * 0.25),
               y: proj.y + Math.random() * proj.h,
-              vx: -proj.vx * 0.14,
-              vy: (Math.random() - 0.5) * 30,
-              size: wp === 0 ? 2.6 : 2.0,
-              color: noWhiteProj
+              primaryColor: noWhiteProj
                 ? (wp % 2 === 0 ? (proj.tint ?? '#fb923c') : (proj.accentTint ?? '#f43f5e'))
                 : (wp % 2 === 0 ? (proj.tint ?? '#38bdf8') : (proj.accentTint ?? '#a5f3fc')),
-              life: 0.24,
-              maxLife: 0.24,
+              secondaryColor: noWhiteProj ? '#fde047' : '#e0f2fe',
+              count: 1,
+              speedMin: Math.abs(proj.vx) * 0.1,
+              speedMax: Math.abs(proj.vx) * 0.2,
+              angleMin: proj.vx >= 0 ? Math.PI - 0.35 : -0.35,
+              angleMax: proj.vx >= 0 ? Math.PI + 0.35 : 0.35,
+              upwardBias: 0,
+              sizeMin: wp === 0 ? 2.2 : 1.7,
+              sizeMax: wp === 0 ? 2.8 : 2.2,
+              lifeMin: 0.2,
+              lifeMax: 0.26,
               gravity: 0,
+              drag: 2.6,
+              curl: 20,
+              shape: 'spark',
+              velocityAlign: true,
               glow: !noWhiteProj,
             });
           }
         }
       } else if (Math.random() < 0.75) {
-        this.particles.push({
+        this.spawnNiagaraEmitter({
           x: proj.x + proj.w / 2,
           y: proj.y + proj.h / 2,
-          vx: (Math.random() - 0.5) * 24,
-          vy: (Math.random() - 0.5) * 24,
-          size: 2,
-          color: proj.tint ?? (proj.fromPlayer ? '#7dd3fc' : '#fb7185'),
-          life: 0.22,
-          maxLife: 0.22,
+          primaryColor: proj.tint ?? (proj.fromPlayer ? '#7dd3fc' : '#fb7185'),
+          secondaryColor: noWhiteProj ? '#fb923c' : '#e0f2fe',
+          count: 1,
+          speedMin: 8,
+          speedMax: 24,
+          upwardBias: 0,
+          sizeMin: 1.6,
+          sizeMax: 2.2,
+          lifeMin: 0.18,
+          lifeMax: 0.25,
           gravity: 0,
+          drag: 2.8,
+          curl: 18,
+          shape: isDemonProj ? 'ember' : 'spark',
+          velocityAlign: true,
           glow: !noWhiteProj,
         });
       }
@@ -5130,6 +6649,35 @@ export class ShadowOfAetherEngine {
             }
           }
         }
+        if (!proj.dead && this.arenaMode && this.arenaRival && this.arenaRival.hp > 0 && !proj.hitRival) {
+          if (
+            this.tryHitArenaRivalRect(proj.x, proj.y, proj.w, proj.h, proj.damage, proj.kind === 'crescent_wave', {
+              burn: isDemonProj,
+              burnDps: 14,
+              fxKind: isDemonProj ? 'demon_proj' : 'sword_wave',
+              minInterval: 0,
+            })
+          ) {
+            proj.hitRival = true;
+            handleSpecialImpact(proj.x + proj.w / 2, proj.y + proj.h / 2);
+            this.spawnMagicFx({
+              kind: isDemonProj ? 'demon_shadow_eruption' : noWhiteProj ? 'flame_ring' : 'cyan_rune_burst',
+              x: proj.x + proj.w / 2,
+              y: proj.y + proj.h / 2,
+              w: isDemonProj ? 40 : 28,
+              h: isDemonProj ? 40 : 28,
+              facing: proj.vx >= 0 ? 1 : -1,
+              duration: 0.24,
+              frameCount: isDemonProj ? 4 : 5,
+            });
+            if (!isDemonProj && !proj.splitOnHit && !(proj.hoverSpin && proj.hoverSpin > 0)) {
+              proj.dead = true;
+            } else {
+              proj.pierce--;
+              if (proj.pierce <= 0) proj.dead = true;
+            }
+          }
+        }
           if (!proj.dead) {
             for (const obj of this.interactables) {
               if (
@@ -5156,18 +6704,18 @@ export class ShadowOfAetherEngine {
       const secretMult = this.level?.id === 21 ? 1.4 : 1;
       const scale = (dmg: number) => Math.round(dmg * secretMult);
       switch (kind) {
-        case 'ember_imp':
+        case 'imp_archer':
           return 10;
-        case 'lantern_wisp':
+        case 'soul_censer_wraith':
           return 11;
         case 'vault_crawler':
           return 12;
         case 'sun_pyromancer':
           return 13;
-        case 'briar_brute':
-          return 14;
-        case 'bulwark_demon':
+        case 'venom_reptile_brute':
           return 15;
+        case 'steel_juggernaut':
+          return 16;
         case 'portal_fragment':
           return 16;
         case 'razor_moth':
@@ -5175,77 +6723,77 @@ export class ShadowOfAetherEngine {
         case 'rift_spitter':
         case 'aether_drainer':
           return 22;
-        case 'phase_stalker':
-        case 'armored_demon':
+        case 'shadow_blade_fiend':
           return 24;
-        case 'void_valkyrie':
+        case 'blood_raven':
           return 25;
         case 'starlight_wraith':
-        case 'prism_seraph':
+        case 'star_devourer':
           return 26;
-        case 'core_juggernaut':
+        case 'crystal_behemoth':
           return 28;
         case 'astral_templar':
           return 32;
-        // World 5-10 new demons
+        // World 5-10 demons
         case 'canopy_bat':
-        case 'moss_zombie':
-        case 'slime_larva':
+        case 'bone_reaver':
+        case 'chaos_mimic':
         case 'plague_rat':
-          return 19;
+          return 20;
         case 'crystal_sapling':
         case 'thorn_weaver':
         case 'spore_eye':
-        case 'plague_alchemist':
+        case 'plague_doctor':
         case 'scarab_swarm':
           return 22;
-        case 'mushroom_brute':
+        case 'swamp_horror':
         case 'failed_homunculus':
-        case 'crystal_hound':
+        case 'frostfang_beast':
         case 'automaton':
         case 'dark_tracker':
         case 'bell_cursed':
         case 'bombardier':
         case 'toxic_spitter':
-        case 'necromancer_acolyte':
+        case 'soul_leech':
           return 25;
         case 'forest_warden':
         case 'dual_slasher':
-        case 'scorpion_stalker':
-        case 'tentacle_horror':
+        case 'spider_queen':
+        case 'abyssal_tendril_horror':
         case 'pirate_cannoneer':
         case 'harpy_crossbow':
         case 'barrel_grenadier':
         case 'sea_wraith':
         case 'gold_gorgon':
-        case 'ash_priest':
-          return 27;
-        case 'bio_juggernaut':
-        case 'royal_guard':
-        case 'shield_bearer':
-        case 'storm_slammer':
+        case 'lava_stalker':
+          return 28;
+        case 'rune_breaker':
+        case 'phantom_rider':
+        case 'frost_wraith':
+        case 'thunder_fiend':
         case 'iron_anchorite':
-        case 'sun_spearman':
+        case 'sand_reaver':
           return 30;
-        case 'obsidian_guardian':
-        case 'crimson_executioner':
+        case 'crimson_butcher':
           return 32;
+        case 'obsidian_golem':
+          return 34;
         case 'void_vaulter':
           return 29;
         case 'crimson_pouncer':
           return 30;
-        case 'hell_imp':
+        case 'crimson_wing_imp':
           return scale(34);
-        case 'cinder_wraith':
-        case 'blood_gargoyle':
+        case 'rune_scythe_reaper':
+        case 'obsidian_gargoyle':
           return scale(36);
-        case 'magma_hound':
-        case 'chain_fiend':
-        case 'inferno_warlock':
+        case 'hellfire_hound':
+        case 'flame_whip_knight':
+        case 'twin_flame_warlock':
           return scale(38);
-        case 'abyssal_knight':
+        case 'dread_horn_knight':
           return scale(42);
-        case 'obsidian_colossus':
+        case 'magma_flame_brute':
           return scale(46);
         default:
           return 16;
@@ -5333,19 +6881,20 @@ export class ShadowOfAetherEngine {
       const isVaulter = e.kind === 'void_vaulter' || e.kind === 'crimson_pouncer';
       const canPlatformJump =
         isVaulter ||
-        e.kind === 'magma_hound' ||
-        e.kind === 'chain_fiend' ||
+        e.kind === 'hellfire_hound' ||
+        e.kind === 'flame_whip_knight' ||
         (isWorldHighIQ &&
-          (e.kind === 'crystal_hound' ||
+          (e.kind === 'frostfang_beast' ||
             e.kind === 'dual_slasher' ||
             e.kind === 'dark_tracker' ||
-            e.kind === 'scorpion_stalker' ||
-            e.kind === 'sun_spearman' ||
-            e.kind === 'crimson_executioner' ||
+            e.kind === 'spider_queen' ||
+            e.kind === 'sand_reaver' ||
+            e.kind === 'crimson_butcher' ||
+            e.kind === 'lava_stalker' ||
             e.kind === 'failed_homunculus' ||
             e.kind === 'astral_templar' ||
             e.kind === 'plague_rat' ||
-            e.kind === 'phase_stalker'));
+            e.kind === 'shadow_blade_fiend'));
 
       const ecx = e.x + e.w / 2;
       const ecy = e.y + e.h / 2;
@@ -5385,22 +6934,21 @@ export class ShadowOfAetherEngine {
         e.vx *= Math.pow(0.08, dt);
         e.animState = 'hurt';
       } else if (
-        e.kind === 'flying_imp' ||
-        e.kind === 'lantern_wisp' ||
+        e.kind === 'crimson_wing_imp' ||
+        e.kind === 'soul_censer_wraith' ||
         e.kind === 'portal_fragment' ||
         e.kind === 'sun_pyromancer' ||
         e.kind === 'starlight_wraith' ||
-        e.kind === 'prism_seraph' ||
+        e.kind === 'star_devourer' ||
         e.kind === 'canopy_bat' ||
         e.kind === 'spore_eye' ||
         e.kind === 'bell_cursed' ||
-        e.kind === 'necromancer_acolyte' ||
+        e.kind === 'soul_leech' ||
         e.kind === 'harpy_crossbow' ||
         e.kind === 'sea_wraith' ||
-        e.kind === 'ash_priest' ||
-        e.kind === 'cinder_wraith' ||
-        e.kind === 'blood_gargoyle' ||
-        e.kind === 'inferno_warlock'
+        e.kind === 'rune_scythe_reaper' ||
+        e.kind === 'obsidian_gargoyle' ||
+        e.kind === 'twin_flame_warlock'
       ) {
         // 85+ IQ Flyers: weave vertically away from incoming waves & hero slashes!
         if ((incomingWave || heroAttackThreat) && (e.dodgeCooldown ?? 0) <= 0) {
@@ -5419,15 +6967,15 @@ export class ShadowOfAetherEngine {
 
         e.x += e.vx * moveDt;
         const bobAmp =
-          e.kind === 'lantern_wisp'
+          e.kind === 'soul_censer_wraith'
             ? 14
-            : e.kind === 'sun_pyromancer' || e.kind === 'ash_priest'
+            : e.kind === 'sun_pyromancer' || e.kind === 'soul_leech'
             ? 12
-            : e.kind === 'prism_seraph' || e.kind === 'bell_cursed'
+            : e.kind === 'star_devourer' || e.kind === 'bell_cursed' || e.kind === 'rune_scythe_reaper'
             ? 11
             : 10;
         const bobSpeed =
-          e.kind === 'lantern_wisp' ? 2.4 : e.kind === 'starlight_wraith' || e.kind === 'sea_wraith' ? 2.9 : 3.6;
+          e.kind === 'soul_censer_wraith' ? 2.4 : e.kind === 'starlight_wraith' || e.kind === 'sea_wraith' ? 2.9 : 3.6;
         e.y = e.baseY + Math.sin(e.animTime * bobSpeed) * bobAmp;
         if (e.x < e.patrolMinX) {
           e.x = e.patrolMinX;
@@ -5439,19 +6987,19 @@ export class ShadowOfAetherEngine {
         e.facing = e.vx >= 0 ? 1 : -1;
 
         e.shootCooldown -= dt;
-        const aggroX = e.kind === 'prism_seraph' || e.kind === 'starlight_wraith' ? 245 : isSmartDemon ? 230 : 215;
+        const aggroX = e.kind === 'star_devourer' || e.kind === 'starlight_wraith' ? 245 : isSmartDemon ? 230 : 215;
         if (e.shootCooldown <= 0 && absX < aggroX && absY < 135) {
           e.shootCooldown =
             e.kind === 'portal_fragment'
               ? 1.85
               : e.kind === 'sun_pyromancer'
               ? 2.45
-              : e.kind === 'prism_seraph'
+              : e.kind === 'star_devourer'
               ? 1.85
               : e.kind === 'starlight_wraith'
               ? 1.75
-              : e.kind === 'lantern_wisp'
-              ? 2.75
+              : e.kind === 'soul_censer_wraith'
+              ? 2.65
               : isSmartDemon
               ? (this.level.id === 21 ? 1.38 : 1.9)
               : 2.1;
@@ -5463,24 +7011,25 @@ export class ShadowOfAetherEngine {
           const cy = ecy;
           const hellProjMult = this.level.id === 21 ? 1.38 : 1;
 
-          if (e.kind === 'sun_pyromancer' || e.kind === 'ash_priest' || e.kind === 'necromancer_acolyte' || e.kind === 'inferno_warlock') {
-            const offsets = e.kind === 'inferno_warlock' ? (this.level.id === 21 ? [-0.34, -0.14, 0.14, 0.34] : [-0.24, 0, 0.24]) : [-0.15, 0.15];
+          if (e.kind === 'sun_pyromancer' || e.kind === 'soul_leech' || e.kind === 'twin_flame_warlock') {
+            const offsets = e.kind === 'twin_flame_warlock' ? (this.level.id === 21 ? [-0.34, -0.14, 0.14, 0.34] : [-0.24, 0, 0.24]) : [-0.15, 0.15];
             for (const off of offsets) {
               const ang = aim + off;
               this.projectiles.push({
                 id: this.nextEntityId++,
                 fromPlayer: false,
                 kind: 'demon_orb',
+                projStyle: e.kind === 'twin_flame_warlock' ? 'violet_fire' : undefined,
                 x: cx - 3,
                 y: cy - 3,
                 w: 7,
                 h: 7,
-                vx: Math.cos(ang) * (e.kind === 'sun_pyromancer' ? 124 : e.kind === 'inferno_warlock' ? (this.level.id === 21 ? 196 : 172) : 152),
-                vy: Math.sin(ang) * (e.kind === 'sun_pyromancer' ? 124 : e.kind === 'inferno_warlock' ? (this.level.id === 21 ? 196 : 172) : 152),
-                damage: Math.round((e.kind === 'sun_pyromancer' ? 13 : e.kind === 'inferno_warlock' ? 32 : 24) * hellProjMult),
+                vx: Math.cos(ang) * (e.kind === 'sun_pyromancer' ? 124 : e.kind === 'twin_flame_warlock' ? (this.level.id === 21 ? 196 : 172) : 152),
+                vy: Math.sin(ang) * (e.kind === 'sun_pyromancer' ? 124 : e.kind === 'twin_flame_warlock' ? (this.level.id === 21 ? 196 : 172) : 152),
+                damage: Math.round((e.kind === 'sun_pyromancer' ? 13 : e.kind === 'twin_flame_warlock' ? 32 : 24) * hellProjMult),
                 life: 2.2,
                 pierce: 1,
-                tint: e.kind === 'necromancer_acolyte' ? '#a3e635' : e.kind === 'inferno_warlock' ? '#c084fc' : '#fbbf24',
+                tint: e.kind === 'soul_leech' ? '#c084fc' : e.kind === 'twin_flame_warlock' ? '#c084fc' : '#fbbf24',
                 dead: false,
               });
             }
@@ -5494,23 +7043,27 @@ export class ShadowOfAetherEngine {
               duration: 0.28,
               frameCount: 5,
             });
-          } else if (e.kind === 'prism_seraph' || e.kind === 'harpy_crossbow' || e.kind === 'blood_gargoyle') {
-            for (const off of e.kind === 'harpy_crossbow' ? [-0.18, 0, 0.18] : [-0.26, 0, 0.26]) {
+          } else if (e.kind === 'star_devourer' || e.kind === 'harpy_crossbow' || e.kind === 'obsidian_gargoyle' || e.kind === 'crimson_wing_imp') {
+            const spread = e.kind === 'crimson_wing_imp' ? [-0.12, 0.12] : e.kind === 'harpy_crossbow' ? [-0.18, 0, 0.18] : [-0.26, 0, 0.26];
+            for (const off of spread) {
               const ang = aim + off;
+              const isObs = e.kind === 'obsidian_gargoyle';
+              const isWingImp = e.kind === 'crimson_wing_imp';
               this.projectiles.push({
                 id: this.nextEntityId++,
                 fromPlayer: false,
                 kind: 'crystal_shard',
+                projStyle: isObs || isWingImp ? 'crimson_fang' : undefined,
                 x: cx - 3,
                 y: cy - 3,
                 w: 7,
                 h: 7,
-                vx: Math.cos(ang) * (e.kind === 'blood_gargoyle' ? (this.level.id === 21 ? 212 : 186) : 172),
-                vy: Math.sin(ang) * (e.kind === 'blood_gargoyle' ? (this.level.id === 21 ? 212 : 186) : 172),
-                damage: Math.round((e.kind === 'blood_gargoyle' ? 30 : 24) * hellProjMult),
+                vx: Math.cos(ang) * (isObs ? (this.level.id === 21 ? 212 : 186) : isWingImp ? 178 : 172),
+                vy: Math.sin(ang) * (isObs ? (this.level.id === 21 ? 212 : 186) : isWingImp ? 178 : 172),
+                damage: Math.round((isObs ? 30 : isWingImp ? 26 : 24) * hellProjMult),
                 life: 2.3,
                 pierce: 1,
-                tint: e.kind === 'blood_gargoyle' ? '#f43f5e' : e.kind === 'harpy_crossbow' ? '#fb7185' : off === 0 ? '#fde047' : '#67e8f9',
+                tint: isObs || isWingImp ? '#f43f5e' : e.kind === 'harpy_crossbow' ? '#fb7185' : e.kind === 'star_devourer' ? (off === 0 ? '#a855f7' : '#38bdf8') : '#fde047',
                 dead: false,
               });
             }
@@ -5524,22 +7077,25 @@ export class ShadowOfAetherEngine {
               duration: 0.26,
               frameCount: 4,
             });
-          } else if (e.kind === 'starlight_wraith' || e.kind === 'bell_cursed' || e.kind === 'sea_wraith' || e.kind === 'cinder_wraith') {
+          } else if (e.kind === 'starlight_wraith' || e.kind === 'bell_cursed' || e.kind === 'sea_wraith' || e.kind === 'rune_scythe_reaper') {
+            const isReaper = e.kind === 'rune_scythe_reaper';
             this.projectiles.push({
               id: this.nextEntityId++,
               fromPlayer: false,
-              kind: 'demon_orb',
-              x: cx - 3,
-              y: cy - 3,
-              w: 7,
-              h: 7,
-              vx: Math.cos(aim) * (e.kind === 'cinder_wraith' ? (this.level.id === 21 ? 182 : 156) : 136),
-              vy: Math.sin(aim) * (e.kind === 'cinder_wraith' ? (this.level.id === 21 ? 182 : 156) : 136),
-              damage: Math.round((e.kind === 'cinder_wraith' ? 30 : 24) * hellProjMult),
+              kind: isReaper ? 'crescent_wave' : 'demon_orb',
+              projStyle: isReaper ? 'scythe_wave' : undefined,
+              spinSpeed: isReaper ? 15 : undefined,
+              x: cx - 4,
+              y: cy - 4,
+              w: isReaper ? 10 : 7,
+              h: isReaper ? 10 : 7,
+              vx: Math.cos(aim) * (isReaper ? (this.level.id === 21 ? 192 : 164) : 136),
+              vy: Math.sin(aim) * (isReaper ? (this.level.id === 21 ? 192 : 164) : 136),
+              damage: Math.round((isReaper ? 31 : 24) * hellProjMult),
               life: 2.9,
               pierce: 1,
-              homing: e.kind === 'bell_cursed' ? 1.55 : 2.15,
-              tint: e.kind === 'cinder_wraith' ? '#fb923c' : e.kind === 'sea_wraith' ? '#38bdf8' : e.kind === 'bell_cursed' ? '#a855f7' : '#fde047',
+              homing: isReaper ? 1.15 : e.kind === 'bell_cursed' ? 1.55 : 2.15,
+              tint: isReaper ? '#a855f7' : e.kind === 'sea_wraith' ? '#38bdf8' : e.kind === 'bell_cursed' ? '#a855f7' : '#fde047',
               dead: false,
             });
             this.spawnMagicFx({
@@ -5554,25 +7110,24 @@ export class ShadowOfAetherEngine {
             });
           } else {
             const dist = Math.max(1, Math.hypot(aimDistX, aimDistY));
-            const spd = e.kind === 'lantern_wisp' ? 84 : isSmartDemon ? 150 : 142;
-            const orbTint =
-              e.kind === 'lantern_wisp' || e.kind === 'spore_eye'
-                ? '#a7f3d0'
-                : '#c084fc';
+            const isCenser = e.kind === 'soul_censer_wraith';
+            const spd = isCenser ? 94 : isSmartDemon ? 150 : 142;
+            const orbTint = isCenser ? '#38bdf8' : e.kind === 'spore_eye' ? '#a7f3d0' : '#c084fc';
             this.projectiles.push({
               id: this.nextEntityId++,
               fromPlayer: false,
               kind: 'demon_orb',
+              projStyle: isCenser ? 'soul_flame' : undefined,
               x: cx - 3,
               y: cy - 3,
               w: 6,
               h: 6,
               vx: (aimDistX / dist) * spd,
               vy: (aimDistY / dist) * spd,
-              damage: e.kind === 'portal_fragment' ? 16 : e.kind === 'lantern_wisp' ? 10 : 19,
-              life: e.kind === 'lantern_wisp' ? 2.6 : 2.3,
+              damage: e.kind === 'portal_fragment' ? 16 : isCenser ? 11 : 19,
+              life: isCenser ? 2.7 : 2.3,
               pierce: 1,
-              homing: e.kind === 'lantern_wisp' ? 1.05 : 0,
+              homing: isCenser ? 1.25 : 0,
               tint: orbTint,
               dead: false,
             });
@@ -5589,9 +7144,9 @@ export class ShadowOfAetherEngine {
           }
         }
         e.animState = e.hurtTimer > 0 ? 'hurt' : e.attackTimer > 0 ? 'attack' : 'fly';
-      } else if (e.kind === 'razor_moth' || e.kind === 'void_valkyrie' || e.kind === 'scarab_swarm') {
+      } else if (e.kind === 'razor_moth' || e.kind === 'blood_raven' || e.kind === 'scarab_swarm') {
         // Swoop-dive winged predators: predictive swoop in Worlds 6+
-        const isValk = e.kind === 'void_valkyrie';
+        const isValk = e.kind === 'blood_raven';
         const diveSpeed = isValk ? 195 : isSmartDemon ? 185 : 160;
         const basePatrolSpeed = isValk ? 76 : 64;
         e.specialTimer -= dt;
@@ -5632,17 +7187,24 @@ export class ShadowOfAetherEngine {
           e.x += e.vx * moveDt;
           e.y += e.vy * moveDt;
           if (Math.random() < 0.85) {
-            this.particles.push({
+            this.spawnNiagaraEmitter({
               x: ecx,
               y: ecy,
-              vx: 0,
-              vy: 0,
-              size: isValk ? 2.4 : 2,
-              color: isValk ? '#f43f5e' : '#67e8f9',
-              life: 0.24,
-              maxLife: 0.24,
+              primaryColor: isValk ? '#f43f5e' : '#67e8f9',
+              secondaryColor: isValk ? '#c084fc' : '#a5f3fc',
+              count: 1,
+              speedMin: 4,
+              speedMax: 16,
+              upwardBias: 0,
+              sizeMin: isValk ? 2.1 : 1.8,
+              sizeMax: isValk ? 2.6 : 2.2,
+              lifeMin: 0.2,
+              lifeMax: 0.26,
               gravity: 0,
-              glow: true,
+              drag: 2.0,
+              shape: isValk ? 'void_wisp' : 'spark',
+              velocityAlign: true,
+              glow: !isValk,
             });
           }
           if (e.specialTimer <= 0) {
@@ -5656,7 +7218,7 @@ export class ShadowOfAetherEngine {
           e.y += (e.baseY - e.y) * Math.min(1, dt * 3);
         }
         e.animState = e.hurtTimer > 0 ? 'hurt' : e.attackTimer > 0 ? 'attack' : 'fly';
-      } else if (e.kind === 'rift_spitter' || e.kind === 'thorn_weaver' || e.kind === 'tentacle_horror') {
+      } else if (e.kind === 'rift_spitter' || e.kind === 'thorn_weaver' || e.kind === 'abyssal_tendril_horror') {
         e.facing = distX >= 0 ? 1 : -1;
         e.shootCooldown -= dt;
         if (e.shootCooldown <= 0 && absX < 225 && absY < 135) {
@@ -5665,20 +7227,21 @@ export class ShadowOfAetherEngine {
           this.playDemonSfx('demonCast', 0.18);
           const aim = Math.atan2(aimDistY, aimDistX);
           const projTint =
-            e.kind === 'thorn_weaver' ? '#34d399' : e.kind === 'tentacle_horror' ? '#22d3ee' : '#f472b6';
+            e.kind === 'thorn_weaver' ? '#34d399' : e.kind === 'abyssal_tendril_horror' ? '#22d3ee' : '#f472b6';
           for (const offset of [-0.26, 0, 0.26]) {
             const ang = aim + offset;
             this.projectiles.push({
               id: this.nextEntityId++,
               fromPlayer: false,
               kind: 'demon_orb',
+              projStyle: e.kind === 'abyssal_tendril_horror' ? 'void_tendril' : undefined,
               x: e.x + 5,
               y: e.y + 4,
               w: 6,
               h: 6,
               vx: Math.cos(ang) * (isSmartDemon ? 160 : 150),
               vy: Math.sin(ang) * (isSmartDemon ? 160 : 150),
-              damage: 22,
+              damage: e.kind === 'abyssal_tendril_horror' ? 25 : 22,
               life: 2.1,
               pierce: 1,
               tint: projTint,
@@ -5738,13 +7301,15 @@ export class ShadowOfAetherEngine {
         }
       } else if (
         e.vy === 0 &&
-        (e.kind === 'phase_stalker' ||
+        (e.kind === 'shadow_blade_fiend' ||
           e.kind === 'dark_tracker' ||
-          e.kind === 'crystal_hound' ||
-          e.kind === 'scorpion_stalker' ||
+          e.kind === 'frostfang_beast' ||
+          e.kind === 'spider_queen' ||
+          e.kind === 'sand_reaver' ||
+          e.kind === 'lava_stalker' ||
           e.kind === 'dual_slasher' ||
-          e.kind === 'magma_hound' ||
-          e.kind === 'chain_fiend')
+          e.kind === 'hellfire_hound' ||
+          e.kind === 'flame_whip_knight')
       ) {
         // 85+ IQ Smart Threat Dodge / Platform Vault over incoming Crescent Waves & K-Skill!
         if ((incomingWave || heroAttackThreat) && (e.dodgeCooldown ?? 0) <= 0) {
@@ -5808,8 +7373,28 @@ export class ShadowOfAetherEngine {
             if (e.specialTimer <= 0) {
               e.specialState = 'dashing';
               e.specialTimer = 0.26;
+              e.attackTimer = 0.36;
               e.vx = e.facing * (isSmartDemon ? 215 : 195);
               this.playDemonSfx('demonAttack', 0.14);
+              if (e.kind === 'flame_whip_knight') {
+                this.projectiles.push({
+                  id: this.nextEntityId++,
+                  fromPlayer: false,
+                  kind: 'boss_wave',
+                  projStyle: 'flame_whip',
+                  x: ecx + e.facing * 6,
+                  y: ecy - 4,
+                  w: 9,
+                  h: 8,
+                  vx: e.facing * (this.level.id === 21 ? 210 : 184),
+                  vy: 0,
+                  damage: Math.round(30 * (this.level.id === 21 ? 1.38 : 1)),
+                  life: 0.75,
+                  pierce: 1,
+                  tint: '#fb923c',
+                  dead: false,
+                });
+              }
             }
             e.animState = 'attack';
           } else if (e.specialState === 'dashing') {
@@ -5840,14 +7425,14 @@ export class ShadowOfAetherEngine {
         if (isSmartDemon && e.vy === 0 && (incomingWave || heroAttackThreat) && (e.dodgeCooldown ?? 0) <= 0) {
           e.dodgeCooldown = 1.5;
           const isShieldedGuard =
-            e.kind === 'armored_demon' ||
             e.kind === 'astral_templar' ||
-            e.kind === 'royal_guard' ||
-            e.kind === 'shield_bearer' ||
+            e.kind === 'phantom_rider' ||
+            e.kind === 'frost_wraith' ||
+            e.kind === 'rune_breaker' ||
             e.kind === 'iron_anchorite' ||
-            e.kind === 'obsidian_guardian' ||
-            e.kind === 'abyssal_knight' ||
-            e.kind === 'obsidian_colossus';
+            e.kind === 'obsidian_golem' ||
+            e.kind === 'dread_horn_knight' ||
+            e.kind === 'magma_flame_brute';
           if (isShieldedGuard) {
             e.facing = distX >= 0 ? 1 : -1;
             e.blockTimer = 0.68;
@@ -5928,7 +7513,7 @@ export class ShadowOfAetherEngine {
         }
 
         if (
-          (e.kind === 'ember_imp' || e.kind === 'slime_larva' || e.kind === 'plague_rat' || e.kind === 'crystal_sapling') &&
+          (e.kind === 'chaos_mimic' || e.kind === 'plague_rat' || e.kind === 'crystal_sapling') &&
           e.vy === 0 &&
           absX < 84 &&
           absY < 32 &&
@@ -5950,21 +7535,109 @@ export class ShadowOfAetherEngine {
             duration: 0.24,
             frameCount: 5,
           });
+        } else if (e.kind === 'imp_archer' && absX < 215 && absY < 96 && e.shootCooldown <= 0) {
+          e.shootCooldown = 2.05;
+          e.attackTimer = 0.42;
+          e.facing = distX >= 0 ? 1 : -1;
+          this.playDemonSfx('demonCast', 0.15);
+          const aim = Math.atan2(aimDistY - 12, aimDistX);
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            fromPlayer: false,
+            kind: 'crystal_shard',
+            projStyle: 'demon_arrow',
+            gravity: 68,
+            x: ecx + e.facing * 4,
+            y: e.y + 4,
+            w: 8,
+            h: 5,
+            vx: Math.cos(aim) * 186,
+            vy: Math.sin(aim) * 186 - 24,
+            damage: 11,
+            life: 2.1,
+            pierce: 1,
+            tint: '#e879f9',
+            dead: false,
+          });
+          this.spawnBurst(ecx + e.facing * 6, e.y + 6, '#e879f9', 5, 65, true);
+        } else if (e.kind === 'bone_reaver' && absX < 155 && absY < 56 && e.shootCooldown <= 0) {
+          e.shootCooldown = 2.15;
+          e.attackTimer = 0.44;
+          e.facing = distX >= 0 ? 1 : -1;
+          this.playDemonSfx('demonAttack', 0.15);
+          const aim = Math.atan2(aimDistY - 10, aimDistX);
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            fromPlayer: false,
+            kind: 'crystal_shard',
+            projStyle: 'bone_shard',
+            gravity: 95,
+            spinSpeed: 15,
+            x: ecx + e.facing * 4,
+            y: e.y + 4,
+            w: 7,
+            h: 7,
+            vx: Math.cos(aim) * 168,
+            vy: Math.sin(aim) * 168 - 28,
+            damage: 21,
+            life: 1.9,
+            pierce: 1,
+            tint: '#e2e8f0',
+            dead: false,
+          });
         } else if (
-          (e.kind === 'briar_brute' || e.kind === 'mushroom_brute' || e.kind === 'storm_slammer') &&
+          (e.kind === 'venom_reptile_brute' || e.kind === 'swamp_horror' || e.kind === 'thunder_fiend') &&
           e.vy === 0 &&
-          absX < 92 &&
-          absY < 36 &&
+          absX < 130 &&
+          absY < 46 &&
           e.specialTimer <= 0
         ) {
           e.vy = -185;
           e.facing = distX >= 0 ? 1 : -1;
-          e.vx = e.facing * 82;
+          e.vx = e.facing * 84;
           e.specialTimer = 1.85;
           e.attackTimer = 0.48;
           this.playDemonSfx('demonRoar', 0.22);
+          if (e.kind === 'venom_reptile_brute') {
+            const aim = Math.atan2(aimDistY, aimDistX);
+            this.projectiles.push({
+              id: this.nextEntityId++,
+              fromPlayer: false,
+              kind: 'crystal_shard',
+              projStyle: 'venom_spine',
+              x: ecx + e.facing * 6,
+              y: e.y + 5,
+              w: 7,
+              h: 6,
+              vx: Math.cos(aim) * 156,
+              vy: Math.sin(aim) * 156,
+              damage: 15,
+              life: 1.8,
+              pierce: 1,
+              tint: '#84cc16',
+              dead: false,
+            });
+          } else if (e.kind === 'thunder_fiend') {
+            const aim = Math.atan2(aimDistY, aimDistX);
+            this.projectiles.push({
+              id: this.nextEntityId++,
+              fromPlayer: false,
+              kind: 'crystal_shard',
+              x: ecx + e.facing * 6,
+              y: e.y + 5,
+              w: 7,
+              h: 6,
+              vx: Math.cos(aim) * 176,
+              vy: Math.sin(aim) * 176,
+              damage: 24,
+              life: 1.6,
+              pierce: 1,
+              tint: '#38bdf8',
+              dead: false,
+            });
+          }
         } else if (
-          (e.kind === 'plague_alchemist' ||
+          (e.kind === 'plague_doctor' ||
             e.kind === 'toxic_spitter' ||
             e.kind === 'bombardier' ||
             e.kind === 'pirate_cannoneer' ||
@@ -5981,7 +7654,7 @@ export class ShadowOfAetherEngine {
           const aim = Math.atan2(aimDistY, aimDistX);
           const isBomb = e.kind === 'bombardier' || e.kind === 'barrel_grenadier';
           const tintCol =
-            e.kind === 'plague_alchemist' || e.kind === 'toxic_spitter'
+            e.kind === 'plague_doctor' || e.kind === 'toxic_spitter'
               ? '#84cc16'
               : e.kind === 'gold_gorgon'
               ? '#fde047'
@@ -6013,15 +7686,15 @@ export class ShadowOfAetherEngine {
             frameCount: 4,
           });
         } else if (
-          (e.kind === 'core_juggernaut' ||
-            e.kind === 'bio_juggernaut' ||
-            e.kind === 'obsidian_guardian' ||
-            e.kind === 'crimson_executioner' ||
-            e.kind === 'abyssal_knight' ||
-            e.kind === 'obsidian_colossus') &&
+          (e.kind === 'crystal_behemoth' ||
+            e.kind === 'rune_breaker' ||
+            e.kind === 'obsidian_golem' ||
+            e.kind === 'crimson_butcher' ||
+            e.kind === 'dread_horn_knight' ||
+            e.kind === 'magma_flame_brute') &&
           e.vy === 0 &&
-          absX < 155 &&
-          absY < 45 &&
+          absX < 165 &&
+          absY < 55 &&
           e.shootCooldown <= 0
         ) {
           e.shootCooldown = this.level.id === 21 ? 1.45 : 2.05;
@@ -6037,10 +7710,35 @@ export class ShadowOfAetherEngine {
             duration: 0.34,
             frameCount: 5,
           });
+          const isMagmaBrute = e.kind === 'magma_flame_brute';
+          const isCrystalBeh = e.kind === 'crystal_behemoth';
+          const isDreadKnight = e.kind === 'dread_horn_knight';
+          if (isMagmaBrute) {
+            const aim = Math.atan2(aimDistY - 30, aimDistX);
+            this.projectiles.push({
+              id: this.nextEntityId++,
+              fromPlayer: false,
+              kind: 'demon_orb',
+              projStyle: 'magma_meteor',
+              gravity: 135,
+              x: ecx + e.facing * 4,
+              y: e.y + 2,
+              w: 9,
+              h: 9,
+              vx: Math.cos(aim) * 165,
+              vy: Math.sin(aim) * 165 - 48,
+              damage: Math.round(32 * (this.level.id === 21 ? 1.4 : 1)),
+              life: 2.0,
+              pierce: 1,
+              tint: '#f97316',
+              dead: false,
+            });
+          }
           this.projectiles.push({
             id: this.nextEntityId++,
             fromPlayer: false,
             kind: 'boss_wave',
+            projStyle: isCrystalBeh ? 'crystal_spike' : isDreadKnight || isMagmaBrute ? 'shockwave_crest' : undefined,
             x: e.x + (e.facing === 1 ? e.w : -6),
             y: e.y + e.h - 10,
             w: 8,
@@ -6050,7 +7748,7 @@ export class ShadowOfAetherEngine {
             damage: Math.round(26 * (this.level.id === 21 ? 1.4 : 1)),
             life: 1.4,
             pierce: 1,
-            tint: e.kind === 'bio_juggernaut' ? '#c084fc' : '#fb923c',
+            tint: isCrystalBeh ? '#e879f9' : e.kind === 'rune_breaker' ? '#38bdf8' : e.kind === 'crimson_butcher' || e.kind === 'obsidian_golem' ? '#f43f5e' : '#fb923c',
             dead: false,
           });
         } else if (e.kind === 'astral_templar' && absX < 165 && absY < 50 && e.shootCooldown <= 0) {
@@ -6090,14 +7788,15 @@ export class ShadowOfAetherEngine {
           this.stepEnemyAirborne(e, dt, moveDt);
         } else {
           if (
-            (e.kind === 'armored_demon' ||
+            (e.kind === 'steel_juggernaut' ||
               e.kind === 'astral_templar' ||
-              e.kind === 'royal_guard' ||
-              e.kind === 'shield_bearer' ||
+              e.kind === 'phantom_rider' ||
+              e.kind === 'frost_wraith' ||
+              e.kind === 'rune_breaker' ||
               e.kind === 'iron_anchorite' ||
-              e.kind === 'obsidian_guardian' ||
-              e.kind === 'abyssal_knight' ||
-              e.kind === 'obsidian_colossus') &&
+              e.kind === 'obsidian_golem' ||
+              e.kind === 'dread_horn_knight' ||
+              e.kind === 'magma_flame_brute') &&
             absX < 58 &&
             absY < 24 &&
             e.attackTimer <= 0 &&
@@ -6109,9 +7808,9 @@ export class ShadowOfAetherEngine {
           }
           // Shielded Elite Wave Pulse when player approaches within mid-range
           if (
-            (e.kind === 'bulwark_demon' ||
-              e.kind === 'royal_guard' ||
-              e.kind === 'shield_bearer' ||
+            (e.kind === 'steel_juggernaut' ||
+              e.kind === 'phantom_rider' ||
+              e.kind === 'frost_wraith' ||
               e.kind === 'iron_anchorite' ||
               e.kind === 'forest_warden') &&
             absX < 94 &&
@@ -6125,11 +7824,13 @@ export class ShadowOfAetherEngine {
             const waveCol =
               e.kind === 'forest_warden'
                 ? '#34d399'
-                : e.kind === 'royal_guard'
-                ? '#fde047'
+                : e.kind === 'phantom_rider'
+                ? '#38bdf8'
                 : e.kind === 'iron_anchorite'
                 ? '#fb923c'
-                : '#38bdf8';
+                : e.kind === 'steel_juggernaut'
+                ? '#93c5fd'
+                : '#67e8f9';
             this.spawnCombatBeam({
               kind: 'nova_ring',
               x1: ecx,
@@ -6145,6 +7846,7 @@ export class ShadowOfAetherEngine {
               id: this.nextEntityId++,
               fromPlayer: false,
               kind: 'crystal_shard',
+              projStyle: e.kind === 'steel_juggernaut' ? 'shockwave_crest' : undefined,
               x: e.x + (e.facing === 1 ? e.w : -6),
               y: e.y + 4,
               w: 7,
@@ -6173,60 +7875,96 @@ export class ShadowOfAetherEngine {
           this.moveGroundEnemy(e, moveDt);
         }
 
-        if (absX < 28 && absY < 18 && e.attackTimer <= 0 && (e.blockTimer ?? 0) <= 0) {
+        if (absX < 38 && absY < 26 && e.attackTimer <= 0 && (e.blockTimer ?? 0) <= 0) {
           e.attackTimer = 0.44;
           e.facing = distX >= 0 ? 1 : -1;
           this.playDemonSfx(
-            e.kind === 'core_juggernaut' || e.kind === 'obsidian_colossus' || e.kind === 'briar_brute'
+            e.kind === 'crystal_behemoth' || e.kind === 'magma_flame_brute' || e.kind === 'venom_reptile_brute'
               ? 'demonRoar'
               : 'demonAttack',
             0.16
           );
           if (
-            e.kind === 'core_juggernaut' ||
+            e.kind === 'crystal_behemoth' ||
+            e.kind === 'steel_juggernaut' ||
+            e.kind === 'dread_horn_knight' ||
+            e.kind === 'bone_reaver' ||
+            e.kind === 'flame_whip_knight' ||
+            e.kind === 'shadow_blade_fiend' ||
+            e.kind === 'magma_flame_brute' ||
+            e.kind === 'hellfire_hound' ||
             e.kind === 'astral_templar' ||
-            e.kind === 'briar_brute' ||
-            e.kind === 'crimson_executioner' ||
-            e.kind === 'sun_spearman' ||
+            e.kind === 'venom_reptile_brute' ||
+            e.kind === 'crimson_butcher' ||
+            e.kind === 'sand_reaver' ||
             e.kind === 'failed_homunculus' ||
-            e.kind === 'storm_slammer' ||
-            e.kind === 'royal_guard' ||
+            e.kind === 'thunder_fiend' ||
+            e.kind === 'phantom_rider' ||
+            e.kind === 'frost_wraith' ||
+            e.kind === 'rune_breaker' ||
+            e.kind === 'swamp_horror' ||
+            e.kind === 'lava_stalker' ||
+            e.kind === 'spider_queen' ||
+            e.kind === 'chaos_mimic' ||
+            e.kind === 'frostfang_beast' ||
+            e.kind === 'plague_doctor' ||
+            e.kind === 'obsidian_golem' ||
             e.kind === 'crimson_pouncer' ||
             e.kind === 'void_vaulter'
           ) {
+            const fxKind =
+              e.kind === 'void_vaulter' ||
+              e.kind === 'steel_juggernaut' ||
+              e.kind === 'thunder_fiend' ||
+              e.kind === 'frost_wraith' ||
+              e.kind === 'rune_breaker' ||
+              e.kind === 'phantom_rider' ||
+              e.kind === 'frostfang_beast'
+                ? 'cyan_rune_burst'
+                : e.kind === 'magma_flame_brute' ||
+                  e.kind === 'flame_whip_knight' ||
+                  e.kind === 'hellfire_hound' ||
+                  e.kind === 'lava_stalker' ||
+                  e.kind === 'obsidian_golem'
+                ? 'flame_ring'
+                : e.kind === 'chaos_mimic' || e.kind === 'spider_queen'
+                ? 'void_impact'
+                : 'crimson_slash';
             this.spawnMagicFx({
-              kind: e.kind === 'void_vaulter' ? 'cyan_rune_burst' : 'crimson_slash',
+              kind: fxKind,
               x: ecx + e.facing * 8,
               y: ecy,
               w: 28,
               h: 24,
               facing: e.facing,
               duration: 0.22,
-              frameCount: e.kind === 'void_vaulter' ? 5 : 4,
+              frameCount: fxKind === 'cyan_rune_burst' || fxKind === 'flame_ring' ? 5 : 4,
             });
           }
         }
 
         const isShieldedType =
-          e.kind === 'bulwark_demon' ||
-          e.kind === 'briar_brute' ||
-          e.kind === 'core_juggernaut' ||
+          e.kind === 'steel_juggernaut' ||
+          e.kind === 'venom_reptile_brute' ||
+          e.kind === 'crystal_behemoth' ||
           e.kind === 'astral_templar' ||
           e.kind === 'forest_warden' ||
-          e.kind === 'bio_juggernaut' ||
-          e.kind === 'royal_guard' ||
-          e.kind === 'shield_bearer' ||
+          e.kind === 'rune_breaker' ||
+          e.kind === 'phantom_rider' ||
+          e.kind === 'frost_wraith' ||
           e.kind === 'iron_anchorite' ||
-          e.kind === 'obsidian_guardian' ||
-          e.kind === 'abyssal_knight' ||
-          e.kind === 'obsidian_colossus';
+          e.kind === 'obsidian_golem' ||
+          e.kind === 'dread_horn_knight' ||
+          e.kind === 'magma_flame_brute';
         e.animState =
           e.hurtTimer > 0
             ? 'hurt'
-            : (e.blockTimer ?? 0) > 0 || (isShieldedType && e.shieldHp > 0 && e.attackTimer <= 0)
+            : (e.blockTimer ?? 0) > 0
             ? 'block'
             : e.attackTimer > 0
             ? 'attack'
+            : isShieldedType && e.shieldHp > 0 && Math.abs(e.vx) < 8
+            ? 'block'
             : e.idlePauseTimer > 0
             ? 'idle'
             : 'walk';
@@ -6384,7 +8122,7 @@ export class ShadowOfAetherEngine {
       e.y = footTy * TILE - e.h;
       e.vy = 0;
       const cx = e.x + e.w / 2;
-      if (e.kind === 'briar_brute' || e.kind === 'mushroom_brute' || e.kind === 'storm_slammer') {
+      if (e.kind === 'venom_reptile_brute' || e.kind === 'swamp_horror' || e.kind === 'thunder_fiend') {
         this.spawnMagicFx({
           kind: 'flame_ring',
           x: cx,
@@ -6450,14 +8188,15 @@ export class ShadowOfAetherEngine {
     if ((e.deathTimer ?? 0) > 0 || e.dead) return;
     let guardReduced = false;
     if (
-      (e.kind === 'armored_demon' ||
+      (e.kind === 'steel_juggernaut' ||
         e.kind === 'astral_templar' ||
-        e.kind === 'royal_guard' ||
-        e.kind === 'shield_bearer' ||
+        e.kind === 'phantom_rider' ||
+        e.kind === 'frost_wraith' ||
+        e.kind === 'rune_breaker' ||
         e.kind === 'iron_anchorite' ||
-        e.kind === 'obsidian_guardian' ||
-        e.kind === 'abyssal_knight' ||
-        e.kind === 'obsidian_colossus') &&
+        e.kind === 'obsidian_golem' ||
+        e.kind === 'dread_horn_knight' ||
+        e.kind === 'magma_flame_brute') &&
       (e.blockTimer ?? 0) > 0 &&
       knockDir !== e.facing
     ) {
@@ -6579,6 +8318,8 @@ export class ShadowOfAetherEngine {
       const noWhiteImpact = isPhase2World || sword?.rarity === 'demon';
       if (isCrit) audio.playSfx('crit');
       this.hitstopTimer = Math.max(this.hitstopTimer, 0.024);
+      const kickSign = e.x + e.w / 2 >= this.player.x + this.player.w / 2 ? 1 : -1;
+      this.triggerCamKick(kickSign * 1.4, -0.7);
       this.spawnCombatBeam({
         kind: 'echo_slash',
         x1: e.x + e.w / 2,
@@ -6695,23 +8436,22 @@ export class ShadowOfAetherEngine {
       this.onEnemySlainCallback?.(e.kind);
       audio.playSfx('enemyDefeat');
       const isTitan =
-        e.kind === 'core_juggernaut' ||
+        e.kind === 'crystal_behemoth' ||
         e.kind === 'astral_templar' ||
-        e.kind === 'armored_demon' ||
-        e.kind === 'bio_juggernaut' ||
-        e.kind === 'royal_guard' ||
-        e.kind === 'obsidian_guardian' ||
-        e.kind === 'crimson_executioner' ||
-        e.kind === 'abyssal_knight' ||
-        e.kind === 'obsidian_colossus';
+        e.kind === 'rune_breaker' ||
+        e.kind === 'phantom_rider' ||
+        e.kind === 'obsidian_golem' ||
+        e.kind === 'crimson_butcher' ||
+        e.kind === 'dread_horn_knight' ||
+        e.kind === 'magma_flame_brute';
       const isBrute =
-        e.kind === 'briar_brute' ||
-        e.kind === 'bulwark_demon' ||
+        e.kind === 'venom_reptile_brute' ||
+        e.kind === 'steel_juggernaut' ||
         e.kind === 'forest_warden' ||
-        e.kind === 'mushroom_brute' ||
-        e.kind === 'shield_bearer' ||
+        e.kind === 'swamp_horror' ||
+        e.kind === 'frost_wraith' ||
         e.kind === 'iron_anchorite' ||
-        e.kind === 'storm_slammer' ||
+        e.kind === 'thunder_fiend' ||
         e.kind === 'void_vaulter' ||
         e.kind === 'crimson_pouncer';
       const pts = isTitan ? 350 : e.kind === 'void_vaulter' || e.kind === 'crimson_pouncer' ? 280 : isBrute ? 260 : 150;
@@ -7197,11 +8937,11 @@ export class ShadowOfAetherEngine {
             ? '#e879f9'
             : b.kind === 'plague_leviathan'
             ? '#a3e635'
-            : b.kind === 'dread_captain' || b.kind === 'brimstone_warden' || b.kind === 'magma_colossus' || b.kind === 'hellforge_titan' || b.kind === 'inferno_overlord'
+            : b.kind === 'dread_captain' || b.kind === 'brimstone_warden' || b.kind === 'magma_colossus' || b.kind === 'hellforge_titan' || b.kind === 'drakthar_hydra'
             ? '#fb923c'
             : b.kind === 'crimson_archfiend' || b.kind === 'hell_emperor'
             ? '#f43f5e'
-            : b.kind === 'void_serpent_lord' || b.kind === 'nightmare_ducal' || b.kind === 'obsidian_monarch'
+            : b.kind === 'void_serpent_lord' || b.kind === 'seraphiel_fallen' || b.kind === 'malgrath_abyssblade'
             ? '#a855f7'
             : '#38bdf8';
         const shieldMsg =
@@ -7224,7 +8964,7 @@ export class ShadowOfAetherEngine {
       }
     }
 
-    if ((b.kind === 'crystal_tyrant' && b.phase === 2) || b.kind === 'malakor' || b.kind === 'hell_emperor' || b.kind === 'inferno_overlord') {
+    if ((b.kind === 'vorthak_core' && b.phase === 2) || b.kind === 'malakor' || b.kind === 'hell_emperor' || b.kind === 'drakthar_hydra') {
       b.orbitTimer -= dt;
       if (b.orbitTimer <= 0) {
         const isMalakor = b.kind === 'malakor';
@@ -7251,7 +8991,7 @@ export class ShadowOfAetherEngine {
             damage: isMalakor ? 20 : isSecretEmperor ? 36 : 26,
             life: 2.3,
             pierce: 1,
-            tint: isMalakor ? '#fde047' : isSecretEmperor ? '#f43f5e' : '#67e8f9',
+            tint: isMalakor ? '#fde047' : isSecretEmperor ? '#f43f5e' : b.kind === 'drakthar_hydra' ? '#fb923c' : '#67e8f9',
             dead: false,
           });
         }
@@ -7272,28 +9012,37 @@ export class ShadowOfAetherEngine {
         : 1;
 
     if ((b.phase === 2 || b.kind === 'malakor') && Math.random() < 0.5) {
-      this.particles.push({
+      const bossAuraCol =
+        b.kind === 'malakor'
+          ? '#fde047'
+          : b.kind === 'portal_keeper' || b.kind === 'chimera'
+          ? '#c084fc'
+          : b.kind === 'yggdrasil'
+          ? '#a855f7'
+          : b.kind === 'vorthak_core' || b.kind === 'timekeeper'
+          ? '#67e8f9'
+          : b.kind === 'plague_leviathan'
+          ? '#84cc16'
+          : '#fbbf24';
+      this.spawnNiagaraEmitter({
         x: b.x + 4 + Math.random() * (b.w - 8),
         y: b.y + b.h - 4,
-        vx: (Math.random() - 0.5) * 30,
-        vy: -25 - Math.random() * 35,
-        size: 2,
-        color:
-          b.kind === 'malakor'
-            ? '#fde047'
-            : b.kind === 'portal_keeper' || b.kind === 'chimera'
-            ? '#c084fc'
-            : b.kind === 'yggdrasil'
-            ? '#a855f7'
-            : b.kind === 'crystal_tyrant' || b.kind === 'timekeeper'
-            ? '#67e8f9'
-            : b.kind === 'plague_leviathan'
-            ? '#84cc16'
-            : '#fbbf24',
-        life: 0.35,
-        maxLife: 0.35,
+        primaryColor: bossAuraCol,
+        secondaryColor: b.kind === 'malakor' ? '#fb923c' : '#e879f9',
+        count: 1,
+        speedMin: 10,
+        speedMax: 24,
+        upwardBias: -30,
+        sizeMin: 1.8,
+        sizeMax: 2.5,
+        lifeMin: 0.28,
+        lifeMax: 0.4,
         gravity: -20,
-        glow: true,
+        drag: 1.5,
+        curl: 28,
+        jitter: 14,
+        shape: (this.level.phase ?? 1) === 2 ? 'ember' : b.kind === 'malakor' ? 'feather' : 'spark',
+        glow: (this.level.phase ?? 1) !== 2,
       });
     }
 
@@ -7424,8 +9173,8 @@ export class ShadowOfAetherEngine {
           this.stepChainWardenAI(b, floorY);
         } else if (b.kind === 'portal_keeper') {
           this.stepPortalKeeperAI(b, floorY);
-        } else if (b.kind === 'crystal_tyrant') {
-          this.stepCrystalTyrantAI(b, floorY);
+        } else if (b.kind === 'vorthak_core') {
+          this.stepVorthakCoreAI(b, floorY);
         } else if (b.kind === 'yggdrasil') {
           this.stepYggdrasilAI(b, floorY);
         } else if (b.kind === 'chimera') {
@@ -7572,7 +9321,7 @@ export class ShadowOfAetherEngine {
             });
             this.spawnBurst(bossCenter, b.y + b.h, '#fde047', 18, 130, true);
             this.spawnBurst(bossCenter, b.y + b.h, '#f43f5e', 16, 120, true);
-            if (b.kind === 'crystal_tyrant') {
+            if (b.kind === 'vorthak_core') {
               this.spawnCrystalSpikeLanes(b);
             } else {
               const waveDmg = b.kind === 'chain_warden' || b.kind === 'ruins_sentinel' ? (b.phase === 2 ? 22 : 15) : b.phase === 2 ? 36 : 24;
@@ -7848,7 +9597,7 @@ export class ShadowOfAetherEngine {
     }
   }
 
-  private stepCrystalTyrantAI(b: Boss, floorY: number): void {
+  private stepVorthakCoreAI(b: Boss, floorY: number): void {
     const cycle = b.attackCycle % (b.phase === 1 ? 3 : 4);
     if (cycle === 0) {
       // Crystal shard spread patterns
@@ -8491,14 +10240,14 @@ export class ShadowOfAetherEngine {
     const predPx = Math.max(b.arenaMinX + 24, Math.min(b.arenaMaxX - 44, this.player.x + this.player.vx * 0.38));
     const predPy = this.player.y + this.player.h * 0.5;
     const cycle = b.attackCycle % (b.phase === 2 ? 6 : 5);
-    const isEmperor = b.kind === 'hell_emperor' || b.kind === 'inferno_overlord';
+    const isEmperor = b.kind === 'hell_emperor' || b.kind === 'drakthar_hydra';
     const isSecretEmperor = b.kind === 'hell_emperor';
-    const isHeavy = b.kind === 'magma_colossus' || b.kind === 'hellforge_titan' || b.kind === 'obsidian_monarch';
+    const isHeavy = b.kind === 'magma_colossus' || b.kind === 'hellforge_titan' || b.kind === 'malgrath_abyssblade';
     const dmgScale = isSecretEmperor ? (b.phase === 2 ? 74 : 58) : b.phase === 2 ? 56 : 44;
 
     if (cycle === 0) {
       // Signature Boss Ability 1: Boomerang Scythes / Lava Geysers / Hellfire Meteors
-      if (b.kind === 'ash_reaper' || b.kind === 'nightmare_ducal') {
+      if (b.kind === 'ash_reaper' || b.kind === 'seraphiel_fallen') {
         const dir = predPx >= b.x ? 1 : -1;
         const count = b.phase === 2 ? 2 : 1;
         for (let i = 0; i < count; i++) {
@@ -8516,15 +10265,15 @@ export class ShadowOfAetherEngine {
             maxTimer: 2.2,
             telegraph: 0.2,
             dir: dir as 1 | -1,
-            tint: b.kind === 'nightmare_ducal' ? '#a855f7' : '#f43f5e',
+            tint: b.kind === 'seraphiel_fallen' ? '#a855f7' : '#f43f5e',
             dead: false,
           });
         }
-        this.addFloatingText(b.x - 6, b.y - 10, 'REAPER BOOMERANG!', '#f43f5e');
+        this.addFloatingText(b.x - 6, b.y - 10, b.kind === 'seraphiel_fallen' ? 'FALLEN JUDGEMENT!' : 'REAPER BOOMERANG!', b.kind === 'seraphiel_fallen' ? '#e879f9' : '#f43f5e');
         b.state = 'cast';
         b.stateTimer = 0.52;
         audio.playSfx('bossCast');
-      } else if (b.kind === 'brimstone_warden' || b.kind === 'magma_colossus' || b.kind === 'inferno_overlord') {
+      } else if (b.kind === 'brimstone_warden' || b.kind === 'magma_colossus' || b.kind === 'drakthar_hydra') {
         const geysers = b.phase === 2 ? 5 : 3;
         const span = b.arenaMaxX - b.arenaMinX - 54;
         for (let i = 0; i < geysers; i++) {
@@ -8646,7 +10395,7 @@ export class ShadowOfAetherEngine {
         b.state = 'cast';
         b.stateTimer = 0.5;
         audio.playSfx('bossCast');
-      } else if (isEmperor || b.kind === 'void_serpent_lord' || b.kind === 'obsidian_monarch') {
+      } else if (isEmperor || b.kind === 'void_serpent_lord' || b.kind === 'malgrath_abyssblade') {
         const beamY = Math.max(floorY - 72, Math.min(floorY - 20, predPy));
         this.arenaHazards.push({
           id: this.nextEntityId++,
@@ -9069,16 +10818,23 @@ export class ShadowOfAetherEngine {
           hz.x += hz.vx * dt;
           hz.y += hz.vy * dt;
           if (Math.random() < 0.8) {
-            this.particles.push({
+            this.spawnNiagaraEmitter({
               x: hz.x + hz.w / 2,
               y: hz.y + hz.h / 2,
-              vx: 0,
-              vy: 0,
-              size: 2.2,
-              color: hz.tint || (isHell ? '#f97316' : '#fde047'),
-              life: 0.22,
-              maxLife: 0.22,
+              primaryColor: hz.tint || (isHell ? '#f97316' : '#fde047'),
+              secondaryColor: isHell ? '#fb923c' : '#fef3c7',
+              count: 1,
+              speedMin: 4,
+              speedMax: 14,
+              upwardBias: 0,
+              sizeMin: 1.9,
+              sizeMax: 2.5,
+              lifeMin: 0.18,
+              lifeMax: 0.24,
               gravity: 0,
+              drag: 2.4,
+              shape: 'spark',
+              velocityAlign: true,
               glow: !isHell,
             });
           }
@@ -9183,7 +10939,7 @@ export class ShadowOfAetherEngine {
     this.showBanner(`${b.name} — Phase II Awakened!`, 2.8);
 
     if (b.kind === 'chain_warden') {
-      const im = this.createEnemy('ember_imp', Math.min(b.arenaMaxX - 36, cx + 64), b.arenaFloorY - 20);
+      const im = this.createEnemy('imp_archer', Math.min(b.arenaMaxX - 36, cx + 64), b.arenaFloorY - 20);
       im.patrolMinX = b.arenaMinX + 16;
       im.patrolMaxX = b.arenaMaxX - 24;
       this.enemies.push(im);
@@ -9200,7 +10956,7 @@ export class ShadowOfAetherEngine {
       f2.patrolMinX = b.arenaMinX + 20;
       f2.patrolMaxX = b.arenaMaxX - 24;
       this.enemies.push(f1, f2);
-    } else if (b.kind === 'crystal_tyrant') {
+    } else if (b.kind === 'vorthak_core') {
       const d1 = this.createEnemy('aether_drainer', Math.max(b.arenaMinX + 24, cx - 80), b.arenaFloorY - 20);
       const d2 = this.createEnemy('aether_drainer', Math.min(b.arenaMaxX - 36, cx + 80), b.arenaFloorY - 20);
       d1.patrolMinX = b.arenaMinX + 18;
@@ -9224,7 +10980,7 @@ export class ShadowOfAetherEngine {
       c1.patrolMaxX = b.arenaMaxX - 24;
       this.enemies.push(c1);
     } else if (b.kind === 'plague_leviathan') {
-      const n1 = this.createEnemy('necromancer_acolyte', b.arenaMinX + 48, b.arenaFloorY - 78);
+      const n1 = this.createEnemy('soul_leech', b.arenaMinX + 48, b.arenaFloorY - 78);
       n1.patrolMinX = b.arenaMinX + 20;
       n1.patrolMaxX = b.arenaMaxX - 24;
       this.enemies.push(n1);
@@ -9241,18 +10997,18 @@ export class ShadowOfAetherEngine {
       this.enemies.push(g1);
     } else if (b.kind === 'malakor') {
       b.shieldHp = b.maxShieldHp;
-      const p1 = this.createEnemy('prism_seraph', Math.min(b.arenaMaxX - 42, cx + 64), b.arenaFloorY - 80);
+      const p1 = this.createEnemy('star_devourer', Math.min(b.arenaMaxX - 42, cx + 64), b.arenaFloorY - 80);
       p1.patrolMinX = b.arenaMinX + 18;
       p1.patrolMaxX = b.arenaMaxX - 24;
       this.enemies.push(p1);
     } else if ((this.level.phase ?? 1) === 2) {
       b.shieldHp = b.maxShieldHp;
       const isSecretEmperor = b.kind === 'hell_emperor';
-      const h1 = this.createEnemy(isSecretEmperor ? 'abyssal_knight' : 'hell_imp', Math.max(b.arenaMinX + 28, cx - 62), b.arenaFloorY - 22);
+      const h1 = this.createEnemy(isSecretEmperor ? 'dread_horn_knight' : 'crimson_wing_imp', Math.max(b.arenaMinX + 28, cx - 62), b.arenaFloorY - 22);
       const h2 = this.createEnemy(
-        b.kind === 'hell_emperor' || b.kind === 'obsidian_monarch' ? 'obsidian_colossus' : 'inferno_warlock',
+        b.kind === 'hell_emperor' || b.kind === 'malgrath_abyssblade' || b.kind === 'drakthar_hydra' ? 'magma_flame_brute' : 'twin_flame_warlock',
         Math.min(b.arenaMaxX - 42, cx + 62),
-        b.kind === 'hell_emperor' || b.kind === 'obsidian_monarch' ? b.arenaFloorY - 22 : b.arenaFloorY - 80
+        b.kind === 'hell_emperor' || b.kind === 'malgrath_abyssblade' || b.kind === 'drakthar_hydra' ? b.arenaFloorY - 22 : b.arenaFloorY - 80
       );
       h1.patrolMinX = b.arenaMinX + 18;
       h1.patrolMaxX = b.arenaMaxX - 24;
@@ -9261,7 +11017,7 @@ export class ShadowOfAetherEngine {
       this.enemies.push(h1, h2);
       if (isSecretEmperor) {
         const arenaMidX = (b.arenaMinX + b.arenaMaxX) / 2;
-        const h3 = this.createEnemy('inferno_warlock', Math.min(b.arenaMaxX - 44, arenaMidX), b.arenaFloorY - 84);
+        const h3 = this.createEnemy('twin_flame_warlock', Math.min(b.arenaMaxX - 44, arenaMidX), b.arenaFloorY - 84);
         h3.patrolMinX = b.arenaMinX + 18;
         h3.patrolMaxX = b.arenaMaxX - 24;
         this.enemies.push(h3);
@@ -9553,6 +11309,9 @@ export class ShadowOfAetherEngine {
       const noWhiteImpact = isPhase2World || sword?.rarity === 'demon';
       if (isCrit) audio.playSfx('crit');
       this.hitstopTimer = Math.max(this.hitstopTimer, 0.025);
+      const bossKickSign = b.x + b.w / 2 >= this.player.x + this.player.w / 2 ? 1 : -1;
+      this.triggerCamKick(bossKickSign * 2.1, -1.0);
+      this.triggerShake(0.11, 1.8);
       this.spawnCombatBeam({
         kind: 'echo_slash',
         x1: b.x + b.w / 2,
@@ -9738,6 +11497,14 @@ export class ShadowOfAetherEngine {
           this.onEnemySlainCallback?.(other.kind);
         }
       }
+    }
+    if (this.arenaMode && dmg > 0) {
+      this.tryHitArenaRivalCircle(tx, ty, radius, dmg, false, {
+        burn: Boolean(opts?.burn),
+        burnDps: opts?.burnDps ?? 10,
+        slow: Boolean(opts?.slow),
+        fxKind: 'ability_aoe',
+      });
     }
   }
 
@@ -10153,7 +11920,7 @@ export class ShadowOfAetherEngine {
 
   private damagePlayer(amount: number, sourceX: number): void {
     const p = this.player;
-    if (this.isOwnerMode) {
+    if (this.isEffectiveOwnerGod()) {
       p.hp = p.maxHp;
       p.mp = p.maxMp;
       return;
@@ -10701,17 +12468,28 @@ export class ShadowOfAetherEngine {
   // -------------------------------------------------------------------------
 
   private updateParticles(dt: number): void {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const pt = this.particles[i];
-      pt.life -= dt;
-      if (pt.life <= 0) {
-        this.particles.splice(i, 1);
-        continue;
-      }
-      pt.vy += pt.gravity * dt;
-      pt.x += pt.vx * dt;
-      pt.y += pt.vy * dt;
-    }
+    updateNiagaraParticles(
+      this.particles,
+      dt,
+      this.worldTime,
+      this.camX,
+      this.camY,
+      WORLD_W,
+      WORLD_H,
+      this.player.x + this.player.w / 2,
+      this.player.y + this.player.h / 2
+    );
+  }
+
+  private spawnNiagaraEmitter(params: VfxEmitterUserParams): void {
+    const isHell = (this.level.phase ?? 1) === 2;
+    spawnNiagaraBurst(
+      this.particles,
+      params,
+      this.player.x + this.player.w / 2,
+      this.player.y + this.player.h / 2,
+      isHell
+    );
   }
 
   private updateFloatingTexts(dt: number): void {
@@ -10726,16 +12504,26 @@ export class ShadowOfAetherEngine {
 
   private updateCamera(dt: number): void {
     const p = this.player;
-    const lookAhead = p.facing * 42;
+    const speedLead = Math.max(-24, Math.min(24, p.vx * 0.13));
+    const lookAhead = p.facing * 36 + speedLead;
     const targetX = p.x + p.w / 2 + lookAhead - WORLD_W / 2;
     const maxCamX = Math.max(0, this.mapW * TILE - WORLD_W);
     const clampedTargetX = Math.max(0, Math.min(maxCamX, targetX));
-    this.camX += (clampedTargetX - this.camX) * Math.min(1, dt * 8.5);
+    this.camX += (clampedTargetX - this.camX) * Math.min(1, dt * 8.2);
 
-    const targetY = p.y + p.h / 2 - WORLD_H * 0.54;
+    const fallLead = p.vy > 195 ? Math.min(26, (p.vy - 195) * 0.08) : p.vy < -240 ? -6 : 0;
+    const targetY = p.y + p.h / 2 + fallLead - WORLD_H * 0.54;
     const maxCamY = Math.max(0, this.mapH * TILE - WORLD_H);
     const clampedTargetY = Math.max(0, Math.min(maxCamY, targetY));
-    this.camY += (clampedTargetY - this.camY) * Math.min(1, dt * 7);
+    this.camY += (clampedTargetY - this.camY) * Math.min(1, dt * 7.4);
+
+    if (this.camKickX !== 0 || this.camKickY !== 0) {
+      const kickDecay = Math.exp(-15 * dt);
+      this.camKickX *= kickDecay;
+      this.camKickY *= kickDecay;
+      if (Math.abs(this.camKickX) < 0.03) this.camKickX = 0;
+      if (Math.abs(this.camKickY) < 0.03) this.camKickY = 0;
+    }
   }
 
   private spawnBurst(
@@ -10744,25 +12532,110 @@ export class ShadowOfAetherEngine {
     color: string,
     count: number,
     speed: number,
-    glow = false
+    glow = false,
+    opts?: Partial<VfxEmitterUserParams>
   ): void {
-    const budget = Math.max(0, 160 - this.particles.length);
-    const actualCount = Math.min(count, budget);
-    for (let i = 0; i < actualCount; i++) {
-      const ang = (Math.PI * 2 * i) / Math.max(1, actualCount) + Math.random() * 0.5;
-      const spd = speed * (0.35 + Math.random() * 0.75);
-      this.particles.push({
+    const isHell = (this.level.phase ?? 1) === 2;
+    const pal =
+      opts?.palette && opts.palette.length > 0
+        ? opts.palette
+        : expandChromaticPalette(color, opts?.secondaryColor, isHell);
+    const pCx = this.player.x + this.player.w / 2;
+    const pCy = this.player.y + this.player.h / 2;
+
+    spawnNiagaraBurst(
+      this.particles,
+      {
         x,
         y,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 20,
-        size: Math.random() < 0.45 ? 2.5 : 1.5,
-        color,
-        life: 0.25 + Math.random() * 0.3,
-        maxLife: 0.55,
-        gravity: 160,
+        primaryColor: color,
+        secondaryColor: opts?.secondaryColor ?? pal[1] ?? color,
+        palette: pal,
+        count,
+        speedMin: speed * 0.36,
+        speedMax: speed * 1.15,
+        upwardBias: opts?.upwardBias ?? -20,
+        sizeMin: opts?.sizeMin ?? 1.65,
+        sizeMax: opts?.sizeMax ?? 2.95,
+        lifeMin: opts?.lifeMin ?? 0.25,
+        lifeMax: opts?.lifeMax ?? 0.56,
+        gravity: opts?.gravity ?? 150,
+        drag: opts?.drag ?? 2.05,
+        curl: opts?.curl ?? (glow ? 28 : 14),
+        jitter: opts?.jitter ?? (glow ? 18 : 8),
+        rampInFrac: opts?.rampInFrac ?? 0.08,
+        rampOutFrac: opts?.rampOutFrac ?? 0.5,
+        shape: opts?.shape ?? (isHell ? 'ember' : glow ? 'spark' : 'shard'),
+        velocityAlign: opts?.velocityAlign ?? glow,
         glow,
-      });
+        attachPlayer: opts?.attachPlayer,
+      },
+      pCx,
+      pCy,
+      isHell
+    );
+
+    // Niagara Spawn-By-Trigger Sub-Emitter: adds luminous star glints & ribbon wakes on significant bursts
+    if (
+      count >= 8 &&
+      opts?.shape !== 'star_glint' &&
+      opts?.shape !== 'ring_pulse'
+    ) {
+      const glintCount = Math.min(5, Math.max(2, Math.ceil(count * 0.28)));
+      spawnNiagaraBurst(
+        this.particles,
+        {
+          x,
+          y,
+          primaryColor: pal[0] ?? color,
+          palette: pal,
+          count: glintCount,
+          speedMin: speed * 0.18,
+          speedMax: speed * 0.65,
+          upwardBias: (opts?.upwardBias ?? -20) - 10,
+          sizeMin: 1.8,
+          sizeMax: 3.1,
+          lifeMin: 0.22,
+          lifeMax: 0.42,
+          gravity: (opts?.gravity ?? 150) * 0.45,
+          drag: 2.6,
+          curl: 22,
+          shape: 'star_glint',
+          glow: !isHell,
+          attachPlayer: opts?.attachPlayer,
+        },
+        pCx,
+        pCy,
+        isHell
+      );
+      if (count >= 14 && opts?.shape !== 'ribbon_arc') {
+        spawnNiagaraBurst(
+          this.particles,
+          {
+            x,
+            y,
+            primaryColor: pal[1] ?? color,
+            palette: pal,
+            count: Math.min(4, Math.ceil(count * 0.16)),
+            speedMin: speed * 0.65,
+            speedMax: speed * 1.15,
+            upwardBias: opts?.upwardBias ?? -16,
+            sizeMin: 1.7,
+            sizeMax: 2.5,
+            lifeMin: 0.2,
+            lifeMax: 0.36,
+            gravity: 70,
+            drag: 1.9,
+            curl: 34,
+            shape: 'ribbon_arc',
+            velocityAlign: true,
+            glow: !isHell,
+          },
+          pCx,
+          pCy,
+          isHell
+        );
+      }
     }
   }
 
@@ -10790,6 +12663,11 @@ export class ShadowOfAetherEngine {
   private triggerShake(duration: number, intensity: number): void {
     this.shakeTimer = Math.max(this.shakeTimer, duration);
     this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+  }
+
+  private triggerCamKick(dx: number, dy: number): void {
+    this.camKickX = Math.max(-7.5, Math.min(7.5, this.camKickX + dx));
+    this.camKickY = Math.max(-6, Math.min(6, this.camKickY + dy));
   }
 
   private rectsOverlap(
@@ -10988,8 +12866,8 @@ export class ShadowOfAetherEngine {
 
     ctx.save();
     ctx.translate(
-      Math.round(-this.camX * RENDER_SCALE) + sx,
-      Math.round(-this.camY * RENDER_SCALE) + sy
+      Math.round((-this.camX + this.camKickX) * RENDER_SCALE) + sx,
+      Math.round((-this.camY + this.camKickY) * RENDER_SCALE) + sy
     );
     ctx.scale(RENDER_SCALE, RENDER_SCALE);
 
@@ -10997,12 +12875,14 @@ export class ShadowOfAetherEngine {
     this.renderTilesHD(ctx, pal);
     this.renderMovingPlatformsHD(ctx, pal);
     this.renderArenaHazardsHD(ctx);
-    this.renderInteractablesHD(ctx, pal);
-    this.renderCheckpointsHD(ctx);
-    this.renderPortalHD(ctx);
-    this.renderCollectiblesHD(ctx);
-    this.renderEnemiesHD(ctx);
-    this.renderBossHD(ctx);
+    if (!this.arenaMode) {
+      this.renderInteractablesHD(ctx, pal);
+      this.renderCheckpointsHD(ctx);
+      this.renderPortalHD(ctx);
+      this.renderCollectiblesHD(ctx);
+      this.renderEnemiesHD(ctx);
+      this.renderBossHD(ctx);
+    }
     if (this.player.shadowDomainTimer > 0) {
       const dx = this.player.shadowDomainX;
       const dy = this.player.shadowDomainY;
@@ -11010,51 +12890,128 @@ export class ShadowOfAetherEngine {
       const domAlpha = Math.min(1, this.player.shadowDomainTimer * 1.4);
       ctx.save();
       ctx.globalAlpha = domAlpha;
-      const domGrad = ctx.createRadialGradient(dx, dy, 12, dx, dy, radius);
-      domGrad.addColorStop(0, 'rgba(3, 1, 10, 0.52)');
-      domGrad.addColorStop(0.68, 'rgba(76, 29, 149, 0.34)');
-      domGrad.addColorStop(0.95, 'rgba(139, 92, 246, 0.16)');
-      domGrad.addColorStop(1, 'rgba(139, 92, 246, 0)');
+
+      // Abyssal sanctuary ambient haze
+      const domGrad = ctx.createRadialGradient(dx, dy, 10, dx, dy, radius);
+      domGrad.addColorStop(0, 'rgba(3, 1, 10, 0.64)');
+      domGrad.addColorStop(0.55, 'rgba(76, 29, 149, 0.38)');
+      domGrad.addColorStop(0.88, 'rgba(147, 51, 234, 0.2)');
+      domGrad.addColorStop(1, 'rgba(147, 51, 234, 0)');
       ctx.fillStyle = domGrad;
       ctx.beginPath();
       ctx.arc(dx, dy, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Double eclipsed domain perimeter ring
-      ctx.strokeStyle = 'rgba(192, 132, 252, 0.78)';
-      ctx.lineWidth = 2.0;
+      // Colossal Purple Eclipse Portal Sphere rising behind domain center
+      const portalCy = dy - 38;
+      const portalR = 56;
+      const portalGlow = ctx.createRadialGradient(dx, portalCy, portalR * 0.25, dx, portalCy, portalR * 1.4);
+      portalGlow.addColorStop(0, 'rgba(5, 2, 16, 0.85)');
+      portalGlow.addColorStop(0.62, 'rgba(109, 40, 217, 0.56)');
+      portalGlow.addColorStop(0.84, 'rgba(232, 121, 249, 0.34)');
+      portalGlow.addColorStop(1, 'rgba(147, 51, 234, 0)');
+      ctx.fillStyle = portalGlow;
       ctx.beginPath();
-      ctx.arc(dx, dy, radius - 2, 0, Math.PI * 2);
+      ctx.arc(dx, portalCy, portalR * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(232, 121, 249, 0.78)';
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.arc(dx, portalCy, portalR, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(103, 232, 249, 0.52)';
-      ctx.setLineDash([7, 5]);
-      ctx.lineWidth = 1.2;
+      // Swirling inner vortex spiral arcs inside Eclipse Portal sphere
+      for (let sp = 0; sp < 3; sp++) {
+        const sa = this.worldTime * 2.4 + (sp * Math.PI * 2) / 3;
+        ctx.strokeStyle = sp % 2 === 0 ? 'rgba(240, 171, 252, 0.62)' : 'rgba(139, 92, 246, 0.72)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(dx, portalCy, portalR * (0.42 + sp * 0.12), sa, sa + Math.PI * 0.8);
+        ctx.stroke();
+      }
+
+      // 4 Shadow Monolith pillars flanking portal perimeter with glowing amethyst runes
+      for (const mxOff of [-125, -72, 72, 125]) {
+        const mx = dx + mxOff;
+        const mh = Math.abs(mxOff) < 100 ? 78 : 62;
+        const mw = Math.abs(mxOff) < 100 ? 11 : 9;
+        ctx.fillStyle = 'rgba(12, 4, 24, 0.9)';
+        ctx.beginPath();
+        ctx.moveTo(mx - mw, dy + 16);
+        ctx.lineTo(mx - mw * 0.72, dy + 16 - mh);
+        ctx.lineTo(mx + mw * 0.15, dy + 16 - mh - 10);
+        ctx.lineTo(mx + mw, dy + 16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(168, 85, 247, 0.72)';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+
+        // Etched vertical void rune spine
+        ctx.strokeStyle = Math.abs(mxOff) < 100 ? 'rgba(240, 171, 252, 0.85)' : 'rgba(192, 132, 252, 0.75)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(mx, dy + 10);
+        ctx.lineTo(mx, dy + 16 - mh * 0.72);
+        ctx.stroke();
+      }
+
+      // Draped heavy obsidian chains on left and right sides
+      for (const side of [-1, 1] as const) {
+        const cx0 = dx + side * 48;
+        const cx1 = dx + side * 142;
+        const cyTop = dy - 56;
+        const cyLow = dy + 4;
+        ctx.strokeStyle = '#1e1038';
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.moveTo(cx0, cyTop);
+        ctx.quadraticCurveTo(dx + side * 96, dy - 6, cx1, cyLow);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(216, 180, 254, 0.82)';
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cx0, cyTop);
+        ctx.quadraticCurveTo(dx + side * 96, dy - 6, cx1, cyLow);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Double glowing purple floor rune circles
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.88)';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(dx, dy, radius - 8, this.worldTime * 0.8, this.worldTime * 0.8 + Math.PI * 2);
+      ctx.ellipse(dx, dy + 14, radius * 0.96, 30, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(232, 121, 249, 0.66)';
+      ctx.setLineDash([8, 5]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(dx, dy + 14, radius * 0.78, 22, 0, this.worldTime * 0.85, this.worldTime * 0.85 + Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Rotating central eclipse sigil
-      ctx.fillStyle = '#04010c';
-      ctx.beginPath();
-      ctx.arc(dx, dy, 18, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#c084fc';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-
-      // Void dimensional spokes
-      ctx.strokeStyle = 'rgba(139, 92, 246, 0.42)';
-      ctx.lineWidth = 1.2;
+      // Orbiting arcane sigil nodes along floor perimeter (pure purple/magenta)
       for (let i = 0; i < 6; i++) {
-        const ang = this.worldTime * 0.9 + (i * Math.PI) / 3;
+        const na = -this.worldTime * 1.05 + (i * Math.PI) / 3;
+        const nx = dx + Math.cos(na) * (radius * 0.92);
+        const ny = dy + 14 + Math.sin(na) * 26;
+        ctx.fillStyle = i % 2 === 0 ? '#e879f9' : '#a855f7';
         ctx.beginPath();
-        ctx.moveTo(dx + Math.cos(ang) * 20, dy + Math.sin(ang) * 20);
-        ctx.lineTo(dx + Math.cos(ang) * (radius - 6), dy + Math.sin(ang) * (radius - 6));
-        ctx.stroke();
+        ctx.moveTo(nx, ny - 4);
+        ctx.lineTo(nx + 4, ny);
+        ctx.lineTo(nx, ny + 4);
+        ctx.lineTo(nx - 4, ny);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.restore();
+    }
+    if (this.arenaMode) {
+      this.renderArenaRivalHD(ctx);
     }
     this.renderPlayerHD(ctx);
     this.renderProjectilesHD(ctx);
@@ -11064,34 +13021,98 @@ export class ShadowOfAetherEngine {
     this.renderFloatingTextsHD(ctx);
 
     if (this.burstRing) {
+      const isHellRing = (this.level.phase ?? 1) === 2;
+      const ringAlpha = Math.max(0, Math.min(1, this.burstRing.alpha));
+      const ringSpectrum = isHellRing
+        ? ['#fde047', '#fb923c', '#f43f5e', '#c084fc']
+        : ['#ffffff', '#67e8f9', '#fde047', '#e879f9'];
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = Math.max(0, this.burstRing.alpha);
+      ctx.globalCompositeOperation = isHellRing ? 'source-over' : 'lighter';
+      ctx.globalAlpha = ringAlpha;
       for (let i = 0; i < 8; i++) {
         const ang = (Math.PI * 2 * i) / 8 + this.worldTime * 2.5;
-        ctx.strokeStyle = i % 2 === 0 ? '#fde047' : '#38bdf8';
-        ctx.lineWidth = 2;
+        const rCol = ringSpectrum[i % ringSpectrum.length];
+        ctx.strokeStyle = rCol;
+        ctx.lineWidth = 2.1;
         ctx.beginPath();
         ctx.moveTo(
           this.burstRing.x + Math.cos(ang) * (this.burstRing.radius * 0.25),
           this.burstRing.y + Math.sin(ang) * (this.burstRing.radius * 0.25)
         );
-        ctx.lineTo(
-          this.burstRing.x + Math.cos(ang) * (this.burstRing.radius * 1.15),
-          this.burstRing.y + Math.sin(ang) * (this.burstRing.radius * 1.15)
-        );
+        const tipX = this.burstRing.x + Math.cos(ang) * (this.burstRing.radius * 1.18);
+        const tipY = this.burstRing.y + Math.sin(ang) * (this.burstRing.radius * 1.18);
+        ctx.lineTo(tipX, tipY);
+        ctx.stroke();
+
+        // Crisp 4-point diamond flare at each radial ray tip
+        ctx.fillStyle = ringSpectrum[(i + 1) % ringSpectrum.length];
+        const ds = 2.4 * ringAlpha;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY - ds);
+        ctx.lineTo(tipX + ds, tipY);
+        ctx.lineTo(tipX, tipY + ds);
+        ctx.lineTo(tipX - ds, tipY);
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (isHellRing) {
+        // Angular octagonal shockwave in Phase 2 Hell (zero circular halo rings / zero #ffffff)
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const ka = (k * Math.PI) / 4 + this.worldTime * 1.6;
+          const kr = this.burstRing.radius * (k % 2 === 0 ? 1.06 : 0.88);
+          const kx = this.burstRing.x + Math.cos(ka) * kr;
+          const ky = this.burstRing.y + Math.sin(ka) * kr * 0.82;
+          if (k === 0) ctx.moveTo(kx, ky);
+          else ctx.lineTo(kx, ky);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const ka = (k * Math.PI) / 2 - this.worldTime * 2.4;
+          const kx = this.burstRing.x + Math.cos(ka) * (this.burstRing.radius * 0.78);
+          const ky = this.burstRing.y + Math.sin(ka) * (this.burstRing.radius * 0.64);
+          if (k === 0) ctx.moveTo(kx, ky);
+          else ctx.lineTo(kx, ky);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const ka = Math.PI / 4 + (k * Math.PI) / 2 + this.worldTime * 2.0;
+          const kx = this.burstRing.x + Math.cos(ka) * (this.burstRing.radius * 0.52);
+          const ky = this.burstRing.y + Math.sin(ka) * (this.burstRing.radius * 0.44);
+          if (k === 0) ctx.moveTo(kx, ky);
+          else ctx.lineTo(kx, ky);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(this.burstRing.x, this.burstRing.y, this.burstRing.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.arc(this.burstRing.x, this.burstRing.y, this.burstRing.radius * 0.78, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(this.burstRing.x, this.burstRing.y, this.burstRing.radius * 0.56, 0, Math.PI * 2);
         ctx.stroke();
       }
-      ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(this.burstRing.x, this.burstRing.y, this.burstRing.radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(this.burstRing.x, this.burstRing.y, this.burstRing.radius * 0.72, 0, Math.PI * 2);
-      ctx.stroke();
       ctx.restore();
     }
 
@@ -14407,21 +16428,41 @@ export class ShadowOfAetherEngine {
       WORLD_H
     );
 
-    // 8. 3D Specular Ambient Fireflies / Embers / Starlight Motes
+    // 8. Volumetric 2.5D Ambient Fireflies / Embers / Starlight Motes (Multi-Hue Chromatic Shimmer)
     const isHell = (this.level.phase ?? 1) === 2;
+    const motePalette = isHell
+      ? ['#fde047', '#fb923c', '#f43f5e', '#c084fc']
+      : [pal.ambientParticle, '#67e8f9', '#fde047', '#e879f9', '#34d399'];
     ctx.save();
     if (!isHell) ctx.globalCompositeOperation = 'lighter';
-    for (const m of this.ambientMotes) {
-      const alpha = 0.34 + 0.48 * Math.sin(t * 3 + m.phase);
-      ctx.globalAlpha = Math.max(0.12, alpha);
-      const r = Math.max(0.75, m.size * 0.52);
-      ctx.fillStyle = pal.ambientParticle;
+    for (let mi = 0; mi < this.ambientMotes.length; mi++) {
+      const m = this.ambientMotes[mi];
+      const alpha = 0.38 + 0.5 * Math.sin(t * 3.1 + m.phase);
+      ctx.globalAlpha = Math.max(0.14, alpha);
+      const r = Math.max(0.95, m.size * 0.62);
+      const outerCol = motePalette[mi % motePalette.length];
+      const innerCol = isHell ? '#fde047' : motePalette[(mi + 2) % motePalette.length];
+
+      ctx.fillStyle = outerCol;
       ctx.beginPath();
-      ctx.arc(m.x, m.y, r * 1.4, 0, Math.PI * 2);
+      ctx.moveTo(m.x, m.y - r * 2.1);
+      ctx.lineTo(m.x + r * 0.42, m.y - r * 0.42);
+      ctx.lineTo(m.x + r * 1.9, m.y);
+      ctx.lineTo(m.x + r * 0.42, m.y + r * 0.42);
+      ctx.lineTo(m.x, m.y + r * 2.1);
+      ctx.lineTo(m.x - r * 0.42, m.y + r * 0.42);
+      ctx.lineTo(m.x - r * 1.9, m.y);
+      ctx.lineTo(m.x - r * 0.42, m.y - r * 0.42);
+      ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = isHell ? '#fb923c' : '#ffffff';
+
+      ctx.fillStyle = innerCol;
       ctx.beginPath();
-      ctx.arc(m.x - r * 0.25, m.y - r * 0.25, r * 0.55, 0, Math.PI * 2);
+      ctx.moveTo(m.x, m.y - r * 0.85);
+      ctx.lineTo(m.x + r * 0.72, m.y);
+      ctx.lineTo(m.x, m.y + r * 0.85);
+      ctx.lineTo(m.x - r * 0.72, m.y);
+      ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
@@ -14437,8 +16478,69 @@ export class ShadowOfAetherEngine {
     const theme = this.level.theme;
     const isHell = (this.level.phase ?? 1) === 2;
 
+    const propDark = pal.tileBodyDark;
+    const propBody = pal.tileBody;
+    const propLight = pal.tileBodyLight;
+    const propRim = pal.tileTrim;
+    const isOrganicVine = theme === 'forest' || theme === 'yggdrasil';
+    const flameOuter =
+      theme === 'caves'
+        ? '#38bdf8'
+        : theme === 'alchemy_lab'
+        ? '#e879f9'
+        : theme === 'necropolis'
+        ? '#84cc16'
+        : theme === 'yggdrasil' || theme === 'forest'
+        ? '#34d399'
+        : theme === 'armada'
+        ? '#38bdf8'
+        : theme === 'sanctum'
+        ? '#2dd4bf'
+        : theme === 'secret'
+        ? '#fde047'
+        : theme === 'hell_void' || theme === 'hell_nightmare'
+        ? '#c084fc'
+        : theme === 'hell_obsidian'
+        ? '#2dd4bf'
+        : theme === 'hell_crimson' || theme === 'hell_throne'
+        ? '#f43f5e'
+        : '#f97316';
+    const flameInner = isHell
+      ? theme === 'hell_void' || theme === 'hell_nightmare'
+        ? '#f0abfc'
+        : theme === 'hell_obsidian'
+        ? '#5eead4'
+        : theme === 'hell_crimson'
+        ? '#fb7185'
+        : '#fde047'
+      : theme === 'caves' || theme === 'armada'
+      ? '#e0f2fe'
+      : theme === 'necropolis' || theme === 'forest'
+      ? '#ecfccb'
+      : '#fef08a';
+    const glowRgba =
+      theme === 'caves' || theme === 'armada'
+        ? 'rgba(56, 189, 248, 0.5)'
+        : theme === 'alchemy_lab'
+        ? 'rgba(232, 121, 249, 0.5)'
+        : theme === 'necropolis'
+        ? 'rgba(132, 204, 22, 0.48)'
+        : theme === 'forest' || theme === 'yggdrasil'
+        ? 'rgba(52, 211, 153, 0.48)'
+        : theme === 'sanctum'
+        ? 'rgba(45, 212, 191, 0.5)'
+        : theme === 'secret'
+        ? 'rgba(253, 224, 71, 0.54)'
+        : theme === 'hell_void' || theme === 'hell_nightmare'
+        ? 'rgba(192, 132, 252, 0.52)'
+        : theme === 'hell_obsidian'
+        ? 'rgba(45, 212, 191, 0.5)'
+        : theme === 'hell_crimson' || theme === 'stronghold' || theme === 'hell_throne'
+        ? 'rgba(244, 63, 94, 0.5)'
+        : 'rgba(251, 146, 60, 0.54)';
+
     for (let tx = startTx; tx <= endTx; tx++) {
-      // 1. Heavy Forged Elliptical-Link Hanging Chains, Lantern Cages & Rune Pendulums
+      // 1. Biome-Adapted Hanging Chains / Forest Vines, Lantern Cages & Rune Pendulums
       if (tx % 7 === 3) {
         for (let ty = 1; ty < this.mapH - 4; ty++) {
           if (
@@ -14449,21 +16551,71 @@ export class ShadowOfAetherEngine {
           ) {
             const x = tx * TILE + 8;
             const topY = (ty + 1) * TILE;
-            const isLongChain = theme === 'stronghold' && tx % 2 === 0;
+            const isLongChain = (theme === 'stronghold' || theme === 'hell_chains') && tx % 2 === 0;
             const chainLen = isLongChain ? 44 + ((tx * 5) % 24) : 22 + ((tx * 7) % 16);
-            const sway = isLongChain ? 0 : Math.sin(t * 2.1 + tx * 0.7) * 1.6;
+            const sway = isLongChain ? 0 : Math.sin(t * 2.1 + tx * 0.7) * 1.8;
 
-            // Anchor iron ring bolted into ceiling architrave
-            ctx.fillStyle = '#0f172a';
+            if (isOrganicVine) {
+              // Lush swaying mossy forest vine with side leaves & glowing blossom bud
+              ctx.strokeStyle = pal.tileTopDark;
+              ctx.lineWidth = 1.8;
+              ctx.beginPath();
+              ctx.moveTo(x, topY);
+              ctx.quadraticCurveTo(x + sway * 0.5, topY + chainLen * 0.55, x + sway, topY + chainLen);
+              ctx.stroke();
+              ctx.strokeStyle = pal.tileTopBase;
+              ctx.lineWidth = 0.9;
+              ctx.stroke();
+              for (let vy = 5; vy < chainLen - 3; vy += 7) {
+                const vx = x + (vy / chainLen) * sway;
+                const dir = vy % 14 < 7 ? 1 : -1;
+                ctx.fillStyle = pal.tileTopLight;
+                ctx.beginPath();
+                ctx.ellipse(vx + dir * 2.2, topY + vy, 2.0, 0.95, dir * 0.45, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              if (tx % 2 === 1) {
+                const cx = x + sway;
+                const cy = topY + chainLen;
+                ctx.fillStyle = flameOuter;
+                ctx.beginPath();
+                ctx.arc(cx, cy + 2, 2.4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = flameInner;
+                ctx.beginPath();
+                ctx.arc(cx, cy + 1.6, 1.1, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                const g = ctx.createRadialGradient(cx, cy + 2, 1, cx, cy + 2, 16);
+                g.addColorStop(0, glowRgba);
+                g.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = g;
+                ctx.beginPath();
+                ctx.arc(cx, cy + 2, 16, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+              }
+              break;
+            }
+
+            // Anchor ring bolted into ceiling architrave (gold/brass in clocktower/ruins/sanctum/secret)
+            const metalHi =
+              theme === 'clocktower' || theme === 'ruins' || theme === 'sanctum' || theme === 'secret'
+                ? '#fbbf24'
+                : isHell
+                ? '#64748b'
+                : '#cbd5e1';
+            ctx.fillStyle = propDark;
             ctx.fillRect(x - 3, topY - 1, 6, 3);
-            ctx.fillStyle = '#94a3b8';
+            ctx.fillStyle = metalHi;
             ctx.fillRect(x - 2, topY - 0.5, 4, 1.5);
 
-            // Smooth interlocking elliptical iron chain links
+            // Smooth interlocking elliptical chain links
             for (let py = 0; py < chainLen; py += 4.5) {
               const ox = (py / chainLen) * sway;
               const isEdge = Math.floor(py / 4.5) % 2 === 0;
-              ctx.strokeStyle = '#0f172a';
+              ctx.strokeStyle = propDark;
               ctx.lineWidth = 2;
               ctx.beginPath();
               if (isEdge) {
@@ -14474,7 +16626,7 @@ export class ShadowOfAetherEngine {
               }
               ctx.stroke();
 
-              ctx.strokeStyle = isEdge ? '#94a3b8' : isHell ? '#64748b' : '#cbd5e1';
+              ctx.strokeStyle = isEdge ? metalHi : propLight;
               ctx.lineWidth = 0.9;
               ctx.beginPath();
               if (isEdge) {
@@ -14490,11 +16642,9 @@ export class ShadowOfAetherEngine {
               const cx = x + sway;
               const cy = topY + chainLen;
               const isPendulum = (tx + ty) % 3 === 0;
-              const glowCol =
-                theme === 'stronghold' ? '#fb7185' : theme === 'caves' ? '#c084fc' : '#38bdf8';
               if (isPendulum) {
-                // Beveled faceted Aether Rune Pendulum
-                ctx.fillStyle = '#0c1021';
+                // Beveled faceted Rune Pendulum matching biome glow
+                ctx.fillStyle = propDark;
                 ctx.beginPath();
                 ctx.moveTo(cx, cy - 1);
                 ctx.lineTo(cx + 7, cy + 6.5);
@@ -14502,7 +16652,7 @@ export class ShadowOfAetherEngine {
                 ctx.lineTo(cx - 7, cy + 6.5);
                 ctx.closePath();
                 ctx.fill();
-                ctx.fillStyle = '#475569';
+                ctx.fillStyle = propBody;
                 ctx.beginPath();
                 ctx.moveTo(cx, cy + 0.5);
                 ctx.lineTo(cx + 5.5, cy + 6.5);
@@ -14510,24 +16660,24 @@ export class ShadowOfAetherEngine {
                 ctx.lineTo(cx - 5.5, cy + 6.5);
                 ctx.closePath();
                 ctx.fill();
-                ctx.fillStyle = '#94a3b8';
+                ctx.fillStyle = propLight;
                 ctx.beginPath();
                 ctx.moveTo(cx, cy + 0.5);
                 ctx.lineTo(cx - 5.5, cy + 6.5);
                 ctx.lineTo(cx, cy + 6.5);
                 ctx.closePath();
                 ctx.fill();
-                ctx.fillStyle = glowCol;
+                ctx.fillStyle = flameOuter;
                 ctx.beginPath();
                 ctx.arc(cx, cy + 6.5, 2.2, 0, Math.PI * 2);
                 ctx.fill();
-                ctx.fillStyle = isHell ? '#fb923c' : '#ffffff';
+                ctx.fillStyle = flameInner;
                 ctx.beginPath();
                 ctx.arc(cx, cy + 6.5, 1, 0, Math.PI * 2);
                 ctx.fill();
               } else {
-                // Ornate Gothic Peaked Lantern Cage
-                ctx.fillStyle = '#0f172a';
+                // Ornate Peaked Lantern Cage
+                ctx.fillStyle = propDark;
                 ctx.beginPath();
                 ctx.moveTo(cx - 5.5, cy + 2);
                 ctx.lineTo(cx, cy - 2);
@@ -14536,8 +16686,8 @@ export class ShadowOfAetherEngine {
                 ctx.lineTo(cx - 4.5, cy + 11.5);
                 ctx.closePath();
                 ctx.fill();
-                ctx.strokeStyle = '#64748b';
-                ctx.lineWidth = 1;
+                ctx.strokeStyle = metalHi;
+                ctx.lineWidth = 0.9;
                 ctx.strokeRect(cx - 4, cy + 2, 8, 8.5);
                 ctx.beginPath();
                 ctx.moveTo(cx - 1.5, cy + 2);
@@ -14545,26 +16695,19 @@ export class ShadowOfAetherEngine {
                 ctx.moveTo(cx + 1.5, cy + 2);
                 ctx.lineTo(cx + 1.5, cy + 10.5);
                 ctx.stroke();
-                ctx.fillStyle = glowCol;
+                ctx.fillStyle = flameOuter;
                 ctx.beginPath();
                 ctx.arc(cx, cy + 6.2, 2.2, 0, Math.PI * 2);
                 ctx.fill();
-                ctx.fillStyle = isHell ? '#fb923c' : '#ffffff';
+                ctx.fillStyle = flameInner;
                 ctx.beginPath();
                 ctx.arc(cx, cy + 6, 1, 0, Math.PI * 2);
                 ctx.fill();
               }
               ctx.save();
-              ctx.globalCompositeOperation = 'lighter';
+              ctx.globalCompositeOperation = isHell ? 'source-over' : 'lighter';
               const g = ctx.createRadialGradient(cx, cy + 6, 1, cx, cy + 6, 18);
-              g.addColorStop(
-                0,
-                theme === 'stronghold'
-                  ? 'rgba(244, 63, 94, 0.45)'
-                  : theme === 'caves'
-                  ? 'rgba(192, 132, 252, 0.45)'
-                  : 'rgba(56, 189, 248, 0.45)'
-              );
+              g.addColorStop(0, glowRgba);
               g.addColorStop(1, 'rgba(0,0,0,0)');
               ctx.fillStyle = g;
               ctx.beginPath();
@@ -14577,7 +16720,7 @@ export class ShadowOfAetherEngine {
         }
       }
 
-      // 2. Monumental Surface Courtyard Structures: Ruined Archways, Barred Crypt Alcoves, Crystals, Obelisks & Braziers
+      // 2. Monumental Surface Courtyard Structures: Biome-Tinted Archways, Crypt Alcoves, Crystals, Obelisks & Braziers
       if (tx % 5 === 2) {
         for (let ty = 3; ty < this.mapH - 1; ty++) {
           if (
@@ -14592,15 +16735,15 @@ export class ShadowOfAetherEngine {
             const fy = (ty + 1) * TILE;
             const variant = tx % 5;
             if (variant === 0) {
-              // Weathered Gothic Memorial Arch Pillar & Smooth Mossy Rubble
-              ctx.fillStyle = '#1b2333';
+              // Weathered Biome Memorial Arch Pillar & Rubble
+              ctx.fillStyle = propBody;
               ctx.fillRect(fx + 3, fy - 24, 6, 24);
               ctx.fillRect(fx + 18, fy - 18, 6, 18);
-              ctx.fillStyle = '#334155';
+              ctx.fillStyle = propLight;
               ctx.fillRect(fx + 4, fy - 23, 2, 22);
               ctx.fillRect(fx + 19, fy - 17, 2, 16);
               // Broken arch lintel atop left column
-              ctx.fillStyle = '#475569';
+              ctx.fillStyle = propLight;
               ctx.beginPath();
               ctx.moveTo(fx + 1, fy - 24);
               ctx.lineTo(fx + 16, fy - 24);
@@ -14610,25 +16753,25 @@ export class ShadowOfAetherEngine {
               ctx.fill();
               ctx.fillStyle = pal.tileTopBase;
               ctx.fillRect(fx + 2, fy - 29, 10, 1.8);
-              // Smooth mossy rubble mound
-              ctx.fillStyle = '#0f172a';
+              // Smooth biome rubble mound
+              ctx.fillStyle = propDark;
               ctx.beginPath();
               ctx.moveTo(fx + 1, fy);
               ctx.quadraticCurveTo(fx + 10, fy - 11, fx + 25, fy);
               ctx.closePath();
               ctx.fill();
-              ctx.fillStyle = '#475569';
+              ctx.fillStyle = propBody;
               ctx.beginPath();
               ctx.roundRect(fx + 7, fy - 8, 8, 8, 2);
               ctx.roundRect(fx + 16, fy - 5, 6, 5, 1.5);
               ctx.fill();
-              ctx.fillStyle = '#94a3b8';
+              ctx.fillStyle = propLight;
               ctx.fillRect(fx + 8, fy - 8, 6, 1.4);
             } else if (variant === 1) {
-              // Recessed Arched Crypt Alcove with Wrought-Iron Gate & Flickering Vigil Candle
+              // Recessed Arched Alcove with Gate & Flickering Biome Vigil Flame
               const alcGrad = ctx.createLinearGradient(fx, fy - 26, fx, fy);
-              alcGrad.addColorStop(0, '#293548');
-              alcGrad.addColorStop(1, '#141a26');
+              alcGrad.addColorStop(0, propLight);
+              alcGrad.addColorStop(1, propDark);
               ctx.fillStyle = alcGrad;
               ctx.beginPath();
               ctx.moveTo(fx + 1, fy);
@@ -14637,13 +16780,12 @@ export class ShadowOfAetherEngine {
               ctx.lineTo(fx + 23, fy);
               ctx.closePath();
               ctx.fill();
-              // Carved bevel arch outline
-              ctx.strokeStyle = '#64748b';
-              ctx.lineWidth = 1.2;
+              ctx.strokeStyle = propRim;
+              ctx.lineWidth = 1.05;
               ctx.stroke();
 
               // Recessed dark chamber & iron bars
-              ctx.fillStyle = '#090d16';
+              ctx.fillStyle = propDark;
               ctx.beginPath();
               ctx.moveTo(fx + 5, fy);
               ctx.lineTo(fx + 5, fy - 15);
@@ -14652,24 +16794,24 @@ export class ShadowOfAetherEngine {
               ctx.closePath();
               ctx.fill();
 
-              // Warm flickering sanctuary vigil flame inside alcove
+              // Warm flickering vigil flame inside alcove
               ctx.save();
-              ctx.globalCompositeOperation = 'lighter';
+              ctx.globalCompositeOperation = isHell ? 'source-over' : 'lighter';
               const cGlow = ctx.createRadialGradient(fx + 12, fy - 5, 0.5, fx + 12, fy - 5, 9);
-              cGlow.addColorStop(0, 'rgba(251, 191, 36, 0.55)');
+              cGlow.addColorStop(0, glowRgba);
               cGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
               ctx.fillStyle = cGlow;
               ctx.beginPath();
               ctx.arc(fx + 12, fy - 5, 9, 0, Math.PI * 2);
               ctx.fill();
               ctx.restore();
-              ctx.fillStyle = '#fbbf24';
+              ctx.fillStyle = flameInner;
               ctx.beginPath();
               ctx.arc(fx + 12, fy - 4.5 + Math.sin(t * 9 + fx) * 0.4, 1.3, 0, Math.PI * 2);
               ctx.fill();
 
               // Wrought-iron gate bars
-              ctx.strokeStyle = '#475569';
+              ctx.strokeStyle = propLight;
               ctx.lineWidth = 1;
               for (let bx = 7.5; bx <= 16.5; bx += 3) {
                 ctx.beginPath();
@@ -14677,23 +16819,20 @@ export class ShadowOfAetherEngine {
                 ctx.lineTo(fx + bx, fy);
                 ctx.stroke();
               }
-              ctx.fillStyle = '#d6c39c';
+              ctx.fillStyle = propRim;
               ctx.beginPath();
               ctx.roundRect(fx + 24, fy - 4, 6, 4, 1);
               ctx.fill();
             } else if (variant === 2) {
-              // Multi-Faceted Glowing Aether Crystal Geode Cluster
-              ctx.fillStyle = '#1b2230';
+              // Multi-Faceted Glowing Biome Crystal Geode Cluster
+              ctx.fillStyle = propDark;
               ctx.beginPath();
               ctx.roundRect(fx + 2, fy - 4, 17, 4, 1.5);
               ctx.fill();
               ctx.save();
-              ctx.globalCompositeOperation = 'lighter';
+              ctx.globalCompositeOperation = isHell ? 'source-over' : 'lighter';
               const cg = ctx.createRadialGradient(fx + 10, fy - 10, 1, fx + 10, fy - 10, 20);
-              cg.addColorStop(
-                0,
-                theme === 'caves' ? 'rgba(192, 132, 252, 0.52)' : 'rgba(34, 211, 238, 0.55)'
-              );
+              cg.addColorStop(0, glowRgba);
               cg.addColorStop(1, 'rgba(0,0,0,0)');
               ctx.fillStyle = cg;
               ctx.beginPath();
@@ -14701,9 +16840,9 @@ export class ShadowOfAetherEngine {
               ctx.fill();
               ctx.restore();
 
-              const cDark = theme === 'caves' ? '#7e22ce' : isHell ? '#9f1239' : '#0284c7';
-              const cMid = theme === 'caves' ? '#c084fc' : isHell ? '#f97316' : '#22d3ee';
-              const cHi = theme === 'caves' ? '#f5d0fe' : isHell ? '#fde047' : '#e0f2fe';
+              const cDark = pal.spikeDark;
+              const cMid = pal.spikeMid;
+              const cHi = pal.spikeLight;
               const drawCrystal = (cx: number, h: number, w: number, tilt: number) => {
                 ctx.fillStyle = cDark;
                 ctx.beginPath();
@@ -14733,12 +16872,12 @@ export class ShadowOfAetherEngine {
               drawCrystal(fx + 10.5, 19, 3.2, 0.3);
               drawCrystal(fx + 15.5, 11, 2.3, 1.8);
             } else if (variant === 3) {
-              // Stepped Carved Waystone Obelisk & Ivy Vines
-              ctx.fillStyle = pal.nearLayer;
+              // Stepped Carved Waystone Obelisk (or Horned Abyssal Monolith in Hell; zero crosses!)
+              ctx.fillStyle = propDark;
               ctx.beginPath();
               ctx.roundRect(fx + 1, fy - 5, 22, 5, 1);
               ctx.fill();
-              ctx.fillStyle = '#334155';
+              ctx.fillStyle = propBody;
               ctx.beginPath();
               ctx.moveTo(fx + 5, fy - 5);
               ctx.lineTo(fx + 7, fy - 23);
@@ -14747,7 +16886,7 @@ export class ShadowOfAetherEngine {
               ctx.lineTo(fx + 19, fy - 5);
               ctx.closePath();
               ctx.fill();
-              ctx.fillStyle = '#64748b';
+              ctx.fillStyle = propLight;
               ctx.beginPath();
               ctx.moveTo(fx + 5, fy - 5);
               ctx.lineTo(fx + 7, fy - 23);
@@ -14757,13 +16896,18 @@ export class ShadowOfAetherEngine {
               ctx.fill();
               ctx.fillStyle = pal.tileTopBase;
               ctx.fillRect(fx + 1, fy - 6, 22, 1.8);
-              // Glowing etched rune line on obelisk
-              ctx.fillStyle = theme === 'stronghold' ? '#fb7185' : '#38bdf8';
-              ctx.fillRect(fx + 11.2, fy - 20, 1.6, 8);
-              ctx.fillRect(fx + 9.5, fy - 17, 5, 1.5);
+              // Glowing etched diamond sigil on obelisk (no cross lines)
+              ctx.fillStyle = propRim;
+              ctx.beginPath();
+              ctx.moveTo(fx + 12, fy - 21);
+              ctx.lineTo(fx + 15, fy - 16.5);
+              ctx.lineTo(fx + 12, fy - 12);
+              ctx.lineTo(fx + 9, fy - 16.5);
+              ctx.closePath();
+              ctx.fill();
             } else {
-              // Ornate Courtyard Iron Brazier Tripod with Warm Animated Fire
-              ctx.fillStyle = '#1e293b';
+              // Ornate Courtyard Brazier Tripod with Animated Biome Flame
+              ctx.fillStyle = propDark;
               ctx.beginPath();
               ctx.moveTo(fx + 5, fy);
               ctx.lineTo(fx + 7, fy - 10);
@@ -14775,29 +16919,29 @@ export class ShadowOfAetherEngine {
               ctx.lineTo(fx + 7, fy);
               ctx.closePath();
               ctx.fill();
-              ctx.fillStyle = '#475569';
+              ctx.fillStyle = propLight;
               ctx.beginPath();
               ctx.roundRect(fx + 4.5, fy - 13, 13, 4, 1.5);
               ctx.fill();
               const fFlicker = Math.sin(t * 10 + fx) * 1.2;
               ctx.save();
-              ctx.globalCompositeOperation = 'lighter';
+              ctx.globalCompositeOperation = isHell ? 'source-over' : 'lighter';
               const fg = ctx.createRadialGradient(fx + 11, fy - 15, 1, fx + 11, fy - 15, 15);
-              fg.addColorStop(0, 'rgba(251, 191, 36, 0.7)');
-              fg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+              fg.addColorStop(0, glowRgba);
+              fg.addColorStop(1, 'rgba(0, 0, 0, 0)');
               ctx.fillStyle = fg;
               ctx.beginPath();
               ctx.arc(fx + 11, fy - 15, 15, 0, Math.PI * 2);
               ctx.fill();
               ctx.restore();
-              render3DFlameCore(ctx, fx + 11, fy - 15.8 + fFlicker * 0.25, 3.2, t + fx * 0.1, '#f97316', isHell ? '#fde047' : '#fef08a', isHell);
+              render3DFlameCore(ctx, fx + 11, fy - 15.8 + fFlicker * 0.25, 3.2, t + fx * 0.1, flameOuter, flameInner, isHell);
             }
             break;
           }
         }
       }
 
-      // 3. Classical Undercroft Fluted Columns with Carved Capitals & Arched Ceiling Corbels
+      // 3. Classical Undercroft Fluted Columns with Biome-Matched Capitals & Ceiling Corbels
       if (tx % 9 === 5) {
         for (let ty = 6; ty < this.mapH - 1; ty++) {
           if (this.grid[ty][tx] === '.' && this.grid[ty + 1][tx] === '#' && this.grid[ty - 4][tx] === '.') {
@@ -14813,34 +16957,32 @@ export class ShadowOfAetherEngine {
               }
             }
             const colH = Math.max(34, floorY - ceilingY);
-            // Fluted teal-slate shaft with smooth lighting gradient
             const colGrad = ctx.createLinearGradient(px, 0, px + 11, 0);
-            colGrad.addColorStop(0, '#475569');
-            colGrad.addColorStop(0.28, '#2b3e54');
-            colGrad.addColorStop(0.75, '#182433');
-            colGrad.addColorStop(1, '#0f172a');
+            colGrad.addColorStop(0, propLight);
+            colGrad.addColorStop(0.35, propBody);
+            colGrad.addColorStop(1, propDark);
             ctx.fillStyle = colGrad;
             ctx.fillRect(px, floorY - colH, 11, colH);
 
             // Recessed vertical flutes
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
             ctx.fillRect(px + 2.5, floorY - colH + 4, 1.2, colH - 8);
             ctx.fillRect(px + 5.5, floorY - colH + 4, 1.2, colH - 8);
             ctx.fillRect(px + 8.5, floorY - colH + 4, 1.2, colH - 8);
 
-            // Stepped plinth base & ornate Corinthian-style flared capital
-            ctx.fillStyle = '#475569';
+            // Stepped plinth base & ornate flared capital
+            ctx.fillStyle = propLight;
             ctx.beginPath();
             ctx.roundRect(px - 2.5, floorY - 4, 16, 4, 1);
             ctx.roundRect(px - 2.5, floorY - colH, 16, 4, 1);
             ctx.fill();
-            ctx.fillStyle = isHell ? '#64748b' : '#cbd5e1';
+            ctx.fillStyle = propRim;
             ctx.fillRect(px - 2.5, floorY - colH, 16, 1.1);
             ctx.fillRect(px - 2.5, floorY - 4, 16, 0.9);
 
             // Curved stone spandrel arch braces if anchored under a terrace
             if (hasCeiling) {
-              ctx.fillStyle = '#182433';
+              ctx.fillStyle = propBody;
               ctx.beginPath();
               ctx.moveTo(px - 2, floorY - colH);
               ctx.lineTo(px - 9, floorY - colH);
@@ -14856,8 +16998,9 @@ export class ShadowOfAetherEngine {
             }
 
             // Pulsing diamond rune etched onto column center
-            const rPulse = 0.5 + 0.35 * Math.sin(t * 3.5 + tx);
-            ctx.fillStyle = isHell ? `rgba(249, 115, 22, ${rPulse})` : `rgba(56, 189, 248, ${rPulse})`;
+            ctx.save();
+            ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t * 3.5 + tx);
+            ctx.fillStyle = propRim;
             ctx.beginPath();
             ctx.moveTo(px + 5.5, floorY - colH * 0.55 - 3);
             ctx.lineTo(px + 8, floorY - colH * 0.55);
@@ -14865,6 +17008,7 @@ export class ShadowOfAetherEngine {
             ctx.lineTo(px + 3, floorY - colH * 0.55);
             ctx.closePath();
             ctx.fill();
+            ctx.restore();
             break;
           }
         }
@@ -14887,7 +17031,7 @@ export class ShadowOfAetherEngine {
             if (side !== 0) {
               const wx = side === -1 ? tx * TILE : (tx + 1) * TILE;
               const wy = ty * TILE + 8;
-              ctx.strokeStyle = '#334155';
+              ctx.strokeStyle = propLight;
               ctx.lineWidth = 1.6;
               ctx.beginPath();
               ctx.moveTo(wx, wy + 2);
@@ -14897,14 +17041,10 @@ export class ShadowOfAetherEngine {
 
               const fx = wx + side * 5;
               const fy = wy - 6;
-              const flk = Math.sin(t * 11 + tx * 2) * 0.8;
               ctx.save();
-              ctx.globalCompositeOperation = 'lighter';
+              ctx.globalCompositeOperation = isHell ? 'source-over' : 'lighter';
               const tg = ctx.createRadialGradient(fx, fy - 2, 0.5, fx, fy - 2, 16);
-              tg.addColorStop(
-                0,
-                theme === 'caves' ? 'rgba(125, 211, 252, 0.72)' : 'rgba(251, 146, 60, 0.72)'
-              );
+              tg.addColorStop(0, glowRgba);
               tg.addColorStop(1, 'rgba(0, 0, 0, 0)');
               ctx.fillStyle = tg;
               ctx.beginPath();
@@ -14918,8 +17058,8 @@ export class ShadowOfAetherEngine {
                 fy - 1.5,
                 2.5,
                 t + tx * 0.2,
-                theme === 'caves' ? '#38bdf8' : '#f97316',
-                isHell ? '#fb923c' : '#fef08a',
+                flameOuter,
+                flameInner,
                 isHell
               );
               break;
@@ -15186,6 +17326,79 @@ export class ShadowOfAetherEngine {
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
+
+    // Kinetic peripheral speedlines during high-velocity Dash, Shadow Step, or Combo Finisher surges
+    const p = this.player;
+    const isSurging =
+      this.gameState === 'PLAYING' &&
+      (p.dashTimer > 0 ||
+        p.shadowStepTimer > 0 ||
+        (p.attackStyle === 'combo_finisher' && p.swordSlashTimer > 0.14));
+    if (isSurging) {
+      const surgeIntensity =
+        p.attackStyle === 'combo_finisher' && p.swordSlashTimer > 0.14
+          ? 0.42
+          : p.shadowStepTimer > 0
+          ? 0.36
+          : 0.28;
+      const streakCol = isHell
+        ? '#fb923c'
+        : this.selectedRace === 'shadow'
+        ? '#c084fc'
+        : p.attackStyle === 'combo_finisher'
+        ? '#fde047'
+        : '#67e8f9';
+      ctx.save();
+      ctx.strokeStyle = streakCol;
+      for (let i = 0; i < 8; i++) {
+        const fromRight = i % 2 === 1;
+        const yPos = 18 + ((i * 31 + Math.floor(t * 280)) % (WORLD_H - 36));
+        const len = 18 + ((i * 11) % 16);
+        const startX = fromRight ? WORLD_W : 0;
+        const endX = fromRight ? WORLD_W - len : len;
+        ctx.globalAlpha = surgeIntensity * (0.55 + 0.45 * Math.sin(t * 42 + i));
+        ctx.lineWidth = i % 3 === 0 ? 1.3 : 0.85;
+        ctx.beginPath();
+        ctx.moveTo(startX, yPos);
+        ctx.lineTo(endX, yPos);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Crisp Blade-Clash / Parry peripheral diamond bracket flash (zero #ffffff / zero circles in Hell!)
+    if (this.gameState === 'PLAYING' && this.parryFlashTimer > 0) {
+      const pAlpha = Math.min(1, this.parryFlashTimer / 0.24);
+      const pCol = isHell ? '#fb923c' : '#fde047';
+      const pAcc = isHell ? '#f43f5e' : '#67e8f9';
+      ctx.save();
+      ctx.globalAlpha = pAlpha * 0.45;
+      ctx.strokeStyle = pCol;
+      ctx.lineWidth = 1.6;
+      const inset = 6 + (1 - pAlpha) * 6;
+      const arm = 14;
+      // 4 crisp corner framing brackets
+      ctx.beginPath();
+      ctx.moveTo(inset, inset + arm);
+      ctx.lineTo(inset, inset);
+      ctx.lineTo(inset + arm, inset);
+      ctx.moveTo(WORLD_W - inset - arm, inset);
+      ctx.lineTo(WORLD_W - inset, inset);
+      ctx.lineTo(WORLD_W - inset, inset + arm);
+      ctx.moveTo(inset, WORLD_H - inset - arm);
+      ctx.lineTo(inset, WORLD_H - inset);
+      ctx.lineTo(inset + arm, WORLD_H - inset);
+      ctx.moveTo(WORLD_W - inset - arm, WORLD_H - inset);
+      ctx.lineTo(WORLD_W - inset, WORLD_H - inset);
+      ctx.lineTo(WORLD_W - inset, WORLD_H - inset - arm);
+      ctx.stroke();
+
+      ctx.globalAlpha = pAlpha * 0.22;
+      ctx.fillStyle = pAcc;
+      ctx.fillRect(0, 0, WORLD_W, 2);
+      ctx.fillRect(0, WORLD_H - 2, WORLD_W, 2);
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -15240,6 +17453,25 @@ export class ShadowOfAetherEngine {
         c.lineTo(x + 5.5, y + 5.5);
         c.lineTo(x + 7, y + 5);
         c.stroke();
+      }
+
+      // Biome-specific architectural masonry detailing (zero pure white in Hell)
+      if (theme === 'clocktower' || theme === 'armada' || theme === 'hell_chains' || theme === 'hell_forge') {
+        c.fillStyle = pal.tileBodyDark;
+        c.fillRect(x + 1.4, y + 1.4, 1.1, 1.1);
+        c.fillRect(x + w - 2.5, y + 1.4, 1.1, 1.1);
+        c.fillStyle = theme === 'clocktower' || theme === 'hell_forge' ? pal.tileTrim : pal.tileBodyLight;
+        c.fillRect(x + 1.4, y + 1.4, 0.6, 0.6);
+      } else if (theme === 'ruins' || theme === 'sanctum') {
+        c.fillStyle = pal.tileTopDark;
+        c.fillRect(x + 1.5, y + 13.4, w - 3, 0.75);
+      } else if (theme === 'alchemy_lab') {
+        c.strokeStyle = 'rgba(232, 121, 249, 0.22)';
+        c.lineWidth = 0.65;
+        c.strokeRect(x + 2.5, y + 2.5, 4.5, 4.5);
+      } else if (theme === 'secret') {
+        c.fillStyle = 'rgba(253, 224, 71, 0.24)';
+        c.fillRect(x + 1, y + 13.5, w - 2, 0.75);
       }
 
       if ((tx * 11 + ty * 7) % 5 === 0) {
@@ -15445,20 +17677,44 @@ export class ShadowOfAetherEngine {
             c.fillStyle = pal.tileTopDark;
             c.fillRect(x + 7.5, y, 0.9, 4.2);
             c.fillRect(x + 15.1, y, 0.9, 4.2);
-            c.fillStyle = isHell ? 'rgba(251, 146, 60, 0.2)' : 'rgba(255, 255, 255, 0.25)';
+            c.fillStyle = isHell ? 'rgba(251, 146, 60, 0.22)' : 'rgba(255, 255, 255, 0.28)';
             c.fillRect(x + 0.6, y + 0.3, 6.4, 0.8);
             c.fillRect(x + 8.6, y + 0.3, 6, 0.8);
 
-            if ((tx * 13 + ty * 5) % 3 !== 1 && theme !== 'stronghold') {
+            // Biome-specific carved slab cap inlays (cornice dentils / brass rivets / hex trim)
+            if (theme === 'ruins' || theme === 'sanctum') {
+              c.fillStyle = pal.tileTrim;
+              c.fillRect(x + 3.2, y + 2.4, 2.2, 1.1);
+              c.fillRect(x + 10.6, y + 2.4, 2.2, 1.1);
+            } else if (theme === 'clocktower' || theme === 'armada') {
+              c.fillStyle = pal.tileTopLight;
+              c.fillRect(x + 3.2, y + 1.6, 1.2, 1.2);
+              c.fillRect(x + 11.4, y + 1.6, 1.2, 1.2);
+            } else if (theme === 'secret' || theme === 'alchemy_lab') {
+              c.fillStyle = pal.tileTrim;
+              c.fillRect(x + 2, y + 2.8, 12, 0.7);
+            }
+
+            if ((tx * 13 + ty * 5) % 3 !== 1 && theme !== 'stronghold' && theme !== 'clocktower' && theme !== 'armada') {
               const gx = x + 3 + (tx % 3) * 4;
-              c.fillStyle = theme === 'caves' ? '#a855f7' : pal.tileTopDark;
+              c.fillStyle = theme === 'caves' ? '#a855f7' : isHell ? pal.tileTrim : pal.tileTopDark;
               c.beginPath();
-              c.moveTo(gx - 2, y + 0.5);
-              c.quadraticCurveTo(gx - 2.5, y - 3, gx - 1, y - 4.2);
-              c.quadraticCurveTo(gx - 0.5, y - 1.5, gx, y + 0.5);
-              c.moveTo(gx + 0.5, y + 0.5);
-              c.quadraticCurveTo(gx + 2, y - 3.2, gx + 3, y - 3.8);
-              c.quadraticCurveTo(gx + 2, y - 1, gx + 1.8, y + 0.5);
+              if (isHell) {
+                // Sharp volcanic cinder / obsidian spur on Hell ledges (no soft grass blades)
+                c.moveTo(gx - 1.5, y + 0.4);
+                c.lineTo(gx - 0.5, y - 3.6);
+                c.lineTo(gx + 0.6, y + 0.4);
+                c.moveTo(gx + 1.2, y + 0.4);
+                c.lineTo(gx + 2.1, y - 2.6);
+                c.lineTo(gx + 3.0, y + 0.4);
+              } else {
+                c.moveTo(gx - 2, y + 0.5);
+                c.quadraticCurveTo(gx - 2.5, y - 3, gx - 1, y - 4.2);
+                c.quadraticCurveTo(gx - 0.5, y - 1.5, gx, y + 0.5);
+                c.moveTo(gx + 0.5, y + 0.5);
+                c.quadraticCurveTo(gx + 2, y - 3.2, gx + 3, y - 3.8);
+                c.quadraticCurveTo(gx + 2, y - 1, gx + 1.8, y + 0.5);
+              }
               c.fill();
               if (tx % 4 === 0) {
                 c.fillStyle = isHell
@@ -15471,11 +17727,13 @@ export class ShadowOfAetherEngine {
                     : '#fb923c'
                   : theme === 'caves'
                   ? '#e879f9'
+                  : theme === 'alchemy_lab'
+                  ? '#f0abfc'
                   : theme === 'secret'
                   ? '#fde047'
                   : '#bae6fd';
                 c.beginPath();
-                c.arc(gx - 1, y - 4.3, 0.85, 0, Math.PI * 2);
+                c.arc(gx - 0.6, y - 4.1, 0.85, 0, Math.PI * 2);
                 c.fill();
               }
             }
@@ -15997,10 +18255,41 @@ export class ShadowOfAetherEngine {
       ctx.fill();
       ctx.restore();
 
+      // Glowing carved arch rune pips lining the stone gate perimeter
+      ctx.save();
+      ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
+      for (let rp = 0; rp < 5; rp++) {
+        const ra = Math.PI + (rp / 4) * Math.PI;
+        const rpx = cx + Math.cos(ra) * (pt.w * 0.44);
+        const rpy = pt.y + 16 + Math.sin(ra) * 14;
+        const flicker = 0.55 + 0.45 * Math.sin(t * 4.5 + rp * 1.3);
+        ctx.globalAlpha = flicker * scale;
+        ctx.fillStyle = isHellGate || isHellPhase ? '#fb923c' : '#e879f9';
+        ctx.beginPath();
+        ctx.moveTo(rpx, rpy - 1.8);
+        ctx.lineTo(rpx + 1.4, rpy);
+        ctx.lineTo(rpx, rpy + 1.8);
+        ctx.lineTo(rpx - 1.4, rpy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
       const pulse = Math.sin(t * 7) * 1.8;
       ctx.fillStyle = isHellGate ? '#dc2626' : '#9333ea';
       ctx.beginPath();
-      ctx.ellipse(cx, cy, (13 + pulse * 0.4) * scale, (21 + pulse * 0.5) * scale, 0, 0, Math.PI * 2);
+      if (isHellPhase || isHellGate) {
+        for (let k = 0; k < 6; k++) {
+          const ka = (k * Math.PI) / 3 + t * 0.8;
+          const kx = cx + Math.cos(ka) * (13.5 + pulse * 0.4) * scale;
+          const ky = cy + Math.sin(ka) * (21.5 + pulse * 0.5) * scale;
+          if (k === 0) ctx.moveTo(kx, ky);
+          else ctx.lineTo(kx, ky);
+        }
+        ctx.closePath();
+      } else {
+        ctx.ellipse(cx, cy, (13 + pulse * 0.4) * scale, (21 + pulse * 0.5) * scale, 0, 0, Math.PI * 2);
+      }
       ctx.fill();
 
       ctx.save();
@@ -16017,6 +18306,7 @@ export class ShadowOfAetherEngine {
       ctx.stroke();
       ctx.restore();
 
+      // Inner counter-rotating vortex core + rising ambient portal embers
       ctx.fillStyle = isHellGate ? '#fb923c' : '#d8b4fe';
       ctx.beginPath();
       ctx.ellipse(cx, cy, 7.5 * scale, 12.5 * scale, 0, 0, Math.PI * 2);
@@ -16028,10 +18318,10 @@ export class ShadowOfAetherEngine {
       ctx.fill();
 
       // Orbiting 3D rune diamond crystals framing the active dimensional gate
-      for (let i = 0; i < 3; i++) {
-        const ang = t * 2.4 + (i * Math.PI * 2) / 3;
-        const rx = cx + Math.cos(ang) * 14 * scale;
-        const ry = cy + Math.sin(ang) * 20 * scale;
+      for (let i = 0; i < 4; i++) {
+        const ang = t * 2.4 + (i * Math.PI * 2) / 4;
+        const rx = cx + Math.cos(ang) * 14.5 * scale;
+        const ry = cy + Math.sin(ang) * 20.5 * scale;
         render3DCrystalParticle(ctx, rx, ry, 2.3 * scale, t, i * 1.3, isHellGate || isHellPhase ? '#fb923c' : '#e879f9', isHellPhase);
       }
     }
@@ -16087,17 +18377,17 @@ export class ShadowOfAetherEngine {
         ctx.save();
         ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
         const auraColor =
-          e.kind === 'ember_imp' || e.kind === 'core_juggernaut' || e.kind === 'bombardier' || e.kind === 'barrel_grenadier' || e.kind === 'ash_priest' || e.kind === 'hell_imp' || e.kind === 'magma_hound' || e.kind === 'cinder_wraith'
+          e.kind === 'crystal_behemoth' || e.kind === 'bombardier' || e.kind === 'barrel_grenadier' || e.kind === 'lava_stalker' || e.kind === 'obsidian_golem' || e.kind === 'hellfire_hound' || e.kind === 'magma_flame_brute' || e.kind === 'flame_whip_knight'
             ? 'rgba(249, 115, 22, 0.24)'
-            : e.kind === 'lantern_wisp' || e.kind === 'briar_brute' || e.kind === 'mushroom_brute' || e.kind === 'thorn_weaver' || e.kind === 'moss_zombie' || e.kind === 'forest_warden'
+            : e.kind === 'venom_reptile_brute' || e.kind === 'swamp_horror' || e.kind === 'thorn_weaver' || e.kind === 'forest_warden'
             ? 'rgba(52, 211, 153, 0.2)'
-            : e.kind === 'sun_pyromancer' || e.kind === 'astral_templar' || e.kind === 'starlight_wraith' || e.kind === 'gold_gorgon' || e.kind === 'obsidian_guardian' || e.kind === 'scarab_swarm' || e.kind === 'sun_spearman' || e.kind === 'royal_guard' || e.kind === 'automaton'
+            : e.kind === 'sun_pyromancer' || e.kind === 'astral_templar' || e.kind === 'starlight_wraith' || e.kind === 'gold_gorgon' || e.kind === 'scarab_swarm' || e.kind === 'sand_reaver' || e.kind === 'automaton'
             ? 'rgba(251, 191, 36, 0.22)'
-            : e.kind === 'razor_moth' || e.kind === 'bulwark_demon' || e.kind === 'prism_seraph' || e.kind === 'pirate_cannoneer' || e.kind === 'harpy_crossbow' || e.kind === 'sea_wraith' || e.kind === 'iron_anchorite' || e.kind === 'tentacle_horror' || e.kind === 'void_vaulter'
+            : e.kind === 'soul_censer_wraith' || e.kind === 'razor_moth' || e.kind === 'steel_juggernaut' || e.kind === 'frost_wraith' || e.kind === 'thunder_fiend' || e.kind === 'phantom_rider' || e.kind === 'rune_breaker' || e.kind === 'frostfang_beast' || e.kind === 'pirate_cannoneer' || e.kind === 'harpy_crossbow' || e.kind === 'sea_wraith' || e.kind === 'iron_anchorite' || e.kind === 'abyssal_tendril_horror' || e.kind === 'void_vaulter'
             ? 'rgba(56, 189, 248, 0.24)'
-            : e.kind === 'aether_drainer' || e.kind === 'plague_rat' || e.kind === 'slime_larva' || e.kind === 'plague_alchemist' || e.kind === 'toxic_spitter' || e.kind === 'spore_eye' || e.kind === 'bio_juggernaut'
+            : e.kind === 'aether_drainer' || e.kind === 'plague_rat' || e.kind === 'plague_doctor' || e.kind === 'toxic_spitter' || e.kind === 'spore_eye'
             ? 'rgba(163, 230, 53, 0.2)'
-            : e.kind === 'armored_demon' || e.kind === 'void_valkyrie' || e.kind === 'crimson_executioner' || e.kind === 'dual_slasher' || e.kind === 'storm_slammer' || e.kind === 'dark_tracker' || e.kind === 'crimson_pouncer' || e.kind === 'blood_gargoyle' || e.kind === 'abyssal_knight'
+            : e.kind === 'crimson_wing_imp' || e.kind === 'blood_raven' || e.kind === 'crimson_butcher' || e.kind === 'dual_slasher' || e.kind === 'dark_tracker' || e.kind === 'crimson_pouncer' || e.kind === 'obsidian_gargoyle' || e.kind === 'dread_horn_knight'
             ? 'rgba(244, 63, 94, 0.26)'
             : 'rgba(168, 85, 247, 0.24)';
         ctx.fillStyle = auraColor;
@@ -16125,7 +18415,7 @@ export class ShadowOfAetherEngine {
       if (e.animState !== 'death') {
         renderGroundShadow25D(ctx, cx, e.y + e.h + 0.4, Math.max(6, e.w * 0.56));
       }
-      if (e.kind === 'phase_stalker' && e.specialState === 'telegraph' && Math.floor(this.worldTime * 24) % 2 === 0) {
+      if (e.kind === 'shadow_blade_fiend' && e.specialState === 'telegraph' && Math.floor(this.worldTime * 24) % 2 === 0) {
         ctx.globalAlpha = 0.45;
       } else if (e.hurtTimer > 0 && Math.floor(this.worldTime * 32) % 2 === 0) {
         ctx.globalAlpha = 0.78;
@@ -16227,14 +18517,63 @@ export class ShadowOfAetherEngine {
 
       if (e.shieldHp > 0 && e.animState !== 'death') {
         const sc =
-          e.kind === 'astral_templar' || e.kind === 'obsidian_guardian' || e.kind === 'gold_gorgon' || e.kind === 'royal_guard'
+          e.kind === 'astral_templar' || e.kind === 'gold_gorgon'
             ? '#fde047'
-            : e.kind === 'core_juggernaut' || e.kind === 'iron_anchorite' || e.kind === 'storm_slammer' || isHellBar
+            : e.kind === 'crystal_behemoth' || e.kind === 'iron_anchorite' || e.kind === 'obsidian_golem' || isHellBar
             ? '#fb923c'
-            : e.kind === 'briar_brute' || e.kind === 'forest_warden' || e.kind === 'shield_bearer'
+            : e.kind === 'venom_reptile_brute' || e.kind === 'forest_warden'
             ? '#34d399'
             : '#67e8f9';
         renderShieldDome25D(ctx, cx, cy, 11.5, this.worldTime, sc, isHellBar ? '#f43f5e' : '#ffffff', isHellBar);
+      }
+
+      // Crisp Enemy Parry-Window / Telegraph Strike Glint & Stagger Feedback
+      if (e.animState !== 'death') {
+        const isParryableStrike =
+          (e.staggerTimer ?? 0) <= 0 &&
+          (e.specialState === 'telegraph' ||
+            e.specialState === 'dashing' ||
+            e.specialState === 'diving' ||
+            e.attackTimer > 0.14);
+        if (isParryableStrike) {
+          const ty = e.y - 11.5;
+          const glintPulse = 0.72 + 0.28 * Math.sin(this.worldTime * 28 + e.id);
+          ctx.save();
+          ctx.translate(cx, ty);
+          ctx.globalAlpha = glintPulse;
+          // 4-point sharp diamond spark (matches parryable melee clash window!)
+          ctx.fillStyle = isHellBar ? '#fb923c' : '#fde047';
+          ctx.beginPath();
+          ctx.moveTo(0, -4.4);
+          ctx.lineTo(1.2, -1.1);
+          ctx.lineTo(4.4, 0);
+          ctx.lineTo(1.2, 1.1);
+          ctx.lineTo(0, 4.4);
+          ctx.lineTo(-1.2, 1.1);
+          ctx.lineTo(-4.4, 0);
+          ctx.lineTo(-1.2, -1.1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = isHellBar ? '#f43f5e' : '#fef08a';
+          ctx.fillRect(-0.7, -0.7, 1.4, 1.4);
+          ctx.restore();
+        } else if ((e.staggerTimer ?? 0) > 0) {
+          ctx.save();
+          ctx.fillStyle = '#fbbf24';
+          for (let s = 0; s < 2; s++) {
+            const ang = this.worldTime * 8.5 + s * Math.PI;
+            const sx = cx + Math.cos(ang) * 6.5;
+            const sy = e.y - 10.5 + Math.sin(ang) * 1.8;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy - 1.6);
+            ctx.lineTo(sx + 1.6, sy);
+            ctx.lineTo(sx, sy + 1.6);
+            ctx.lineTo(sx - 1.6, sy);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+        }
       }
 
       if (e.animState !== 'death') {
@@ -16298,13 +18637,15 @@ export class ShadowOfAetherEngine {
     if (!b || b.defeated) return;
     const isHell = (this.level.phase ?? 1) === 2;
     const isTitan =
+      b.kind === 'vorthak_core' ||
       b.kind === 'yggdrasil' ||
       b.kind === 'chimera' ||
       b.kind === 'plague_leviathan' ||
       b.kind === 'sandstone_golem' ||
       b.kind === 'magma_colossus' ||
       b.kind === 'hellforge_titan' ||
-      b.kind === 'obsidian_monarch' ||
+      b.kind === 'malgrath_abyssblade' ||
+      b.kind === 'drakthar_hydra' ||
       b.kind === 'hell_emperor';
     const shakeX = b.dying ? (Math.random() - 0.5) * 4.5 : 0;
     const shakeY = b.dying ? (Math.random() - 0.5) * 4.5 : 0;
@@ -16439,6 +18780,31 @@ export class ShadowOfAetherEngine {
     }
     renderBoss25D(ctx, b, this.worldTime, playerCx, playerCy, isHell);
 
+    // Crisp Boss Clash-Parry Telegraph Spark when charging or slamming
+    if (!b.dying && (b.staggerTimer ?? 0) <= 0 && (b.state === 'charge' || b.state === 'slam')) {
+      const gx = cx + b.facing * (b.w * 0.42);
+      const gy = b.y + 5;
+      const gPulse = 0.78 + 0.22 * Math.sin(this.worldTime * 30);
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.globalAlpha = gPulse;
+      ctx.fillStyle = isHell ? '#fb923c' : '#fde047';
+      ctx.beginPath();
+      ctx.moveTo(0, -6.5);
+      ctx.lineTo(1.7, -1.6);
+      ctx.lineTo(6.5, 0);
+      ctx.lineTo(1.7, 1.6);
+      ctx.lineTo(0, 6.5);
+      ctx.lineTo(-1.7, 1.6);
+      ctx.lineTo(-6.5, 0);
+      ctx.lineTo(-1.7, -1.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = isHell ? '#f43f5e' : '#fef08a';
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
+
     // 3. Universal 2.5D Boss Shield Barrier & Sovereign Ward Adaptive Immunity Dome
     if (!b.dying && ((b.maxShieldHp > 0 && b.shieldHp > 0) || (b.immuneTimer ?? 0) > 0)) {
       const shieldHex =
@@ -16540,6 +18906,133 @@ export class ShadowOfAetherEngine {
       }
       ctx.restore();
     }
+  }
+
+  private renderArenaRivalHD(ctx: CanvasRenderingContext2D): void {
+    if (!this.arenaRival || !this.arenaMeta) return;
+    const r = this.arenaRival;
+    const rivalRace = this.arenaMeta.rivalRace;
+    const eqSword = getSwordById(this.arenaMeta.rivalSwordId);
+    const isDemonSword = eqSword?.rarity === 'demon';
+    const flareCol = eqSword?.glowColor ?? '#fb7185';
+    const accentCol = eqSword?.accentColor ?? '#fde047';
+
+    for (const img of r.afterimages) {
+      renderHero25DAfterimage(ctx, img.x, img.y, 12, 15, img.facing, img.alpha, img.tint, isDemonSword, rivalRace);
+    }
+
+    const footX = r.x + 6;
+    const footY = r.y + 15;
+    const scarfFake = Array.from({ length: 4 }, (_, i) => ({
+      x: footX - r.facing * (i * 2.5 + 2),
+      y: r.y + 5 + Math.sin(this.worldTime * 8 + i) * 1.2,
+    }));
+    renderHero25DBackPass(
+      ctx,
+      footX,
+      footY,
+      r.facing,
+      r.vx,
+      r.vy,
+      this.worldTime,
+      scarfFake,
+      flareCol,
+      accentCol,
+      isDemonSword,
+      rivalRace
+    );
+
+    const attacking = r.slashTimer > 0 || r.castTimer > 0 || r.slashAnimTimer > 0;
+    const swingProg = r.slashAnimTimer > 0 ? Math.max(0, Math.min(1, 1 - r.slashAnimTimer / 0.24)) : attacking ? 0.5 : 0;
+    let rivalAnimState: HeroAnimState = 'idle';
+    if (r.hurtTimer > 0) rivalAnimState = 'hurt';
+    else if (r.slashTimer > 0 || r.slashAnimTimer > 0) rivalAnimState = 'sword_slash';
+    else if (r.castTimer > 0) rivalAnimState = 'cast_burst';
+    else if (r.dashTimer > 0 || r.shadowTimer > 0) rivalAnimState = 'dash';
+    else if (Math.abs(r.vy) > 15) rivalAnimState = 'jump';
+    else if (Math.abs(r.vx) > 15) rivalAnimState = 'run';
+
+    const grip = renderHeroKael25DBody(ctx, {
+      footX,
+      footY,
+      facing: r.facing,
+      vx: r.vx,
+      vy: r.vy,
+      squashX: 1,
+      squashY: 1,
+      animState: rivalAnimState,
+      animTime: r.animTime,
+      worldTime: this.worldTime,
+      slashProg: swingProg,
+      castProg: r.castTimer > 0 ? 0.5 : 0,
+      comboStep: (r.attackStyle % 3) as 0 | 1 | 2 | 3,
+      attackStyle: attacking ? 'slash_sweep' : undefined,
+      finisherPose: 'ascend_slam',
+      attacking,
+      swordColor: flareCol,
+      accentColor: accentCol,
+      hurtTimer: r.hurtTimer,
+      isPlunging: false,
+      parryFlash: 0,
+      isDemonWeapon: isDemonSword,
+      isHellPhase: false,
+      race: rivalRace,
+      angelsGraceActive: r.angelsGraceTimer > 0,
+      demonicFormActive: r.demonicFormTimer > 0,
+      hybridOverdriveActive: r.balanceAuraTimer > 0,
+      shadowDomainActive: r.shadowDomainTimer > 0,
+      rageRatio: rivalRace === 'demon' && r.maxHp > 0 ? Math.max(0, Math.min(1, 1 - r.hp / r.maxHp)) : 0,
+    });
+
+    renderHero25DFrontRim(ctx, footX, footY, r.facing, 1, 1, accentCol, isDemonSword, rivalRace);
+
+    if (eqSword) {
+      if (attacking) {
+        renderSwordSwingTrailHD(
+          ctx,
+          eqSword,
+          footX,
+          r.y + 7.5,
+          r.facing,
+          swingProg,
+          0,
+          'slash_sweep',
+          getSwordChoreography(eqSword)
+        );
+      }
+      renderSwordInWorldHD(
+        ctx,
+        eqSword,
+        grip.handX,
+        grip.handY,
+        grip.swordAngle,
+        this.worldTime,
+        attacking,
+        r.facing,
+        attacking ? 'slash_sweep' : undefined,
+        swingProg
+      );
+    }
+
+    renderHeroKael25DFrontGauntlet(ctx, grip, r.facing, r.hurtTimer, this.worldTime, rivalRace);
+
+    // Floating crisp PvP rival nameplate + HP bar above opponent head
+    const barW = 28;
+    const barX = footX - barW / 2;
+    const barY = r.y - 10;
+    const hpRatio = Math.max(0, Math.min(1, r.hp / Math.max(1, r.maxHp)));
+    ctx.save();
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(barX - 1, barY - 1, barW + 2, 5, 1.5);
+    ctx.fill();
+    ctx.fillStyle = hpRatio > 0.35 ? '#f43f5e' : '#ef4444';
+    ctx.fillRect(barX, barY, barW * hpRatio, 3);
+    ctx.font = 'bold 5.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(this.arenaMeta.rivalNickname.slice(0, 14), footX, barY - 2.5);
+    ctx.restore();
   }
 
   private renderPlayerHD(ctx: CanvasRenderingContext2D): void {
@@ -16845,11 +19338,16 @@ export class ShadowOfAetherEngine {
     if (raceProfile.darkAuraRadius > 0) {
       const rx = p.x + p.w / 2;
       ctx.save();
-      ctx.strokeStyle = 'rgba(139, 92, 246, 0.45)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(147, 51, 234, 0.56)';
+      ctx.lineWidth = 1.3;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
-      ctx.ellipse(rx, p.y + p.h - 1, raceProfile.darkAuraRadius * 0.48, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(rx, p.y + p.h - 1, raceProfile.darkAuraRadius * 0.48, 8.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(232, 121, 249, 0.45)';
+      ctx.lineDashOffset = -this.worldTime * 18;
+      ctx.beginPath();
+      ctx.ellipse(rx, p.y + p.h - 1, raceProfile.darkAuraRadius * 0.36, 6, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
@@ -16859,53 +19357,141 @@ export class ShadowOfAetherEngine {
       const ry = p.y + p.h / 2;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const colGrad = ctx.createLinearGradient(rx - 18, 0, rx + 18, 0);
-      colGrad.addColorStop(0, 'rgba(251, 191, 36, 0)');
-      colGrad.addColorStop(0.5, 'rgba(253, 224, 71, 0.34)');
-      colGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      const colGrad = ctx.createLinearGradient(rx - 24, 0, rx + 24, 0);
+      colGrad.addColorStop(0, 'rgba(217, 119, 6, 0)');
+      colGrad.addColorStop(0.24, 'rgba(251, 146, 60, 0.28)');
+      colGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.48)');
+      colGrad.addColorStop(0.76, 'rgba(186, 230, 253, 0.3)');
+      colGrad.addColorStop(1, 'rgba(217, 119, 6, 0)');
       ctx.fillStyle = colGrad;
-      ctx.fillRect(rx - 18, p.y - 54, 36, p.h + 54);
-      // Orbiting celestial crystals
+      ctx.fillRect(rx - 24, p.y - 62, 48, p.h + 62);
+
+      // Radiant Pearl-Sky-Gold Seraph Sun-Halo + 4-point Sun Star overhead (ZERO cross symbols)
+      const haloY = p.y - 16 + Math.sin(this.worldTime * 4) * 1.4;
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.92)';
+      ctx.lineWidth = 1.75;
+      ctx.beginPath();
+      ctx.ellipse(rx, haloY, 11.2, 3.8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.78)';
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.ellipse(rx, haloY, 8.2, 2.7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(rx, haloY - 7);
+      ctx.lineTo(rx + 2, haloY - 2);
+      ctx.lineTo(rx + 7, haloY);
+      ctx.lineTo(rx + 2, haloY + 2);
+      ctx.lineTo(rx, haloY + 7);
+      ctx.lineTo(rx - 2, haloY + 2);
+      ctx.lineTo(rx - 7, haloY);
+      ctx.lineTo(rx - 2, haloY - 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Orbiting Pearl, Sky-Ice, Champagne & Warm Amber celestial crystals
       for (let i = 0; i < 4; i++) {
-        const a = this.worldTime * 4.2 + (i * Math.PI) / 2;
-        render3DCrystalParticle(ctx, rx + Math.cos(a) * 16, ry + Math.sin(a) * 7, 2.3, this.worldTime, i, i % 2 === 0 ? '#fde047' : '#ffffff', false);
+        const a = this.worldTime * 4.4 + (i * Math.PI) / 2;
+        const cCol = i === 0 ? '#ffffff' : i === 1 ? '#bae6fd' : i === 2 ? '#fef3c7' : '#f59e0b';
+        render3DCrystalParticle(ctx, rx + Math.cos(a) * 18.0, ry + Math.sin(a) * 7.8, 2.5, this.worldTime, i, cCol, false);
       }
       ctx.restore();
     }
     if (p.demonicFormTimer > 0) {
       const rx = p.x + p.w / 2;
       const ry = p.y + p.h / 2;
-      const pulseR = 17 + Math.sin(this.worldTime * 15) * 1.8;
+      const pulseR = 18.5 + Math.sin(this.worldTime * 15) * 1.9;
       ctx.save();
-      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
-      ctx.lineWidth = 1.8;
+      // Fiery 8-point demonic octagram seal + molten ember nodes
+      ctx.translate(rx, ry);
+      ctx.rotate(this.worldTime * 2.2);
+      ctx.strokeStyle = 'rgba(225, 29, 72, 0.9)';
+      ctx.lineWidth = 1.65;
+      for (let sq = 0; sq < 2; sq++) {
+        ctx.save();
+        if (sq === 1) ctx.rotate(Math.PI / 4);
+        ctx.strokeRect(-pulseR * 0.7, -pulseR * 0.7, pulseR * 1.4, pulseR * 1.4);
+        ctx.restore();
+      }
       ctx.beginPath();
-      ctx.arc(rx, ry, pulseR, 0, Math.PI * 2);
+      ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(249, 115, 22, 0.6)';
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.82)';
+      ctx.lineWidth = 1.15;
       ctx.beginPath();
-      ctx.arc(rx, ry, pulseR * 0.78, 0, Math.PI * 2);
+      ctx.arc(0, 0, pulseR * 0.8, 0, Math.PI * 2);
       ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        ctx.fillStyle = i % 2 === 0 ? '#fbbf24' : '#fb923c';
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * pulseR, Math.sin(a) * pulseR, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
     if (p.balanceAuraTimer > 0) {
       const rx = p.x + p.w / 2;
       const ry = p.y + p.h / 2;
       ctx.save();
+      // Dual-polarity rotating Frost-Cyan + Neon-Orchid orbital ring
       ctx.translate(rx, ry);
-      ctx.rotate(this.worldTime * 4.0);
-      ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 1.5;
+      ctx.rotate(this.worldTime * 4.2);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.75;
       ctx.beginPath();
-      ctx.arc(0, 0, 16, 0, Math.PI);
+      ctx.arc(0, 0, 17.5, 0, Math.PI);
       ctx.stroke();
-      ctx.strokeStyle = '#a855f7';
+      ctx.strokeStyle = '#e879f9';
       ctx.beginPath();
-      ctx.arc(0, 0, 16, Math.PI, Math.PI * 2);
+      ctx.arc(0, 0, 17.5, Math.PI, Math.PI * 2);
       ctx.stroke();
-      render3DCrystalParticle(ctx, 16, 0, 2.2, this.worldTime, 0, '#fde047', false);
-      render3DCrystalParticle(ctx, -16, 0, 2.2, this.worldTime, 2, '#c084fc', false);
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.6)';
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12.8, 0, Math.PI * 2);
+      ctx.stroke();
+      render3DCrystalParticle(ctx, 17.5, 0, 2.4, this.worldTime, 0, '#67e8f9', false);
+      render3DCrystalParticle(ctx, -17.5, 0, 2.4, this.worldTime, 2, '#f0abfc', false);
+      ctx.restore();
+
+      // 5 glowing Balance Crown Star-Orbs arched overhead with dual aura halos
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const bowG = ctx.createLinearGradient(rx - 24, ry - 4, rx + 24, ry - 4);
+      bowG.addColorStop(0, 'rgba(56, 189, 248, 0.56)');
+      bowG.addColorStop(0.5, 'rgba(240, 249, 255, 0.52)');
+      bowG.addColorStop(1, 'rgba(232, 121, 249, 0.56)');
+      ctx.strokeStyle = bowG;
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.arc(rx, ry - 4, 24, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+      for (let oi = 0; oi < 5; oi++) {
+        const ang = Math.PI * 1.12 + (oi / 4) * (Math.PI * 0.76);
+        const bob = Math.sin(this.worldTime * 5 + oi * 0.9) * 1.6;
+        const ox = rx + Math.cos(ang) * 24;
+        const oy = ry - 4 + Math.sin(ang) * 24 + bob;
+        const haloCol = oi === 0 ? 'rgba(37, 99, 235, 0.48)' : oi === 1 ? 'rgba(56, 189, 248, 0.48)' : oi === 2 ? 'rgba(240, 249, 255, 0.52)' : oi === 3 ? 'rgba(168, 85, 247, 0.48)' : 'rgba(232, 121, 249, 0.48)';
+        ctx.fillStyle = haloCol;
+        ctx.beginPath();
+        ctx.arc(ox, oy, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = oi === 0 ? '#2563eb' : oi === 1 ? '#67e8f9' : oi === 2 ? '#ffffff' : oi === 3 ? '#c084fc' : '#e879f9';
+        ctx.beginPath();
+        ctx.arc(ox, oy, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+        ctx.lineWidth = 0.95;
+        ctx.beginPath();
+        ctx.moveTo(ox - 4.4, oy);
+        ctx.lineTo(ox + 4.4, oy);
+        ctx.moveTo(ox, oy - 4.4);
+        ctx.lineTo(ox, oy + 4.4);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -16916,9 +19502,9 @@ export class ShadowOfAetherEngine {
       const shieldVar =
         p.raceShieldKind === 'divine' ? 'divine' : p.raceShieldKind === 'fusion' ? 'fusion' : 'aether';
       const sPrim =
-        shieldVar === 'divine' ? '#fde047' : shieldVar === 'fusion' ? '#e879f9' : isHell ? '#fb923c' : '#67e8f9';
+        shieldVar === 'divine' ? '#fbbf24' : shieldVar === 'fusion' ? '#38bdf8' : isHell ? '#fb923c' : '#67e8f9';
       const sAcc =
-        shieldVar === 'divine' ? '#fffbeb' : shieldVar === 'fusion' ? '#fde047' : '#fef08a';
+        shieldVar === 'divine' ? '#e0f2fe' : shieldVar === 'fusion' ? '#e879f9' : '#fef08a';
       renderShieldDome25D(ctx, cx, cy, 13.5, this.worldTime, sPrim, sAcc, isHell, shieldVar);
       renderShieldPulseRings25D(ctx, cx, cy, 13.5, this.worldTime);
     }
@@ -16986,15 +19572,366 @@ export class ShadowOfAetherEngine {
 
         if (pr.fromPlayer) {
           const dir = pr.vx >= 0 ? 1 : -1;
-          ctx.fillStyle = isDemonProj ? 'rgba(76, 5, 25, 0.78)' : `${pr.tint ?? '#67e8f9'}88`;
-          ctx.fillRect(cx - dir * 13, cy - 1.5, 11, 3);
-          ctx.fillStyle = isDemonProj ? '#9f1239' : noWhite ? '#fb923c' : '#ffffff';
-          ctx.fillRect(cx - dir * 7, cy - 0.5, 6, 1);
+          const tailLen = Math.min(24, Math.max(13, Math.hypot(pr.vx, pr.vy) * 0.065));
+          const tailGrad = ctx.createLinearGradient(cx, cy, cx - dir * tailLen, cy);
+          tailGrad.addColorStop(0, isDemonProj ? '#e11d48' : pr.tint ?? '#67e8f9');
+          tailGrad.addColorStop(0.55, isDemonProj ? 'rgba(159, 18, 57, 0.55)' : `${pr.tint ?? '#38bdf8'}66`);
+          tailGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = tailGrad;
+          ctx.beginPath();
+          ctx.moveTo(cx + dir * 2, cy - 2.3);
+          ctx.lineTo(cx - dir * tailLen, cy);
+          ctx.lineTo(cx + dir * 2, cy + 2.3);
+          ctx.closePath();
+          ctx.fill();
+
+          const jitterY = Math.sin(this.worldTime * 48 + pr.id * 3.1) * 0.9;
+          ctx.strokeStyle = isDemonProj ? '#fb923c' : noWhite ? '#fde047' : '#e0f2fe';
+          ctx.lineWidth = 1.05;
+          ctx.beginPath();
+          ctx.moveTo(cx + dir * 1.5, cy);
+          ctx.lineTo(cx - dir * (tailLen * 0.48), cy + jitterY);
+          ctx.lineTo(cx - dir * (tailLen * 0.8), cy);
+          ctx.stroke();
         }
         ctx.restore();
       }
 
-      if (pr.kind === 'crescent_wave') {
+      if (pr.projStyle) {
+        const ang = Math.atan2(pr.vy, pr.vx);
+        const col = pr.tint ?? '#e879f9';
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (pr.spinSpeed) {
+          ctx.rotate(this.worldTime * pr.spinSpeed);
+        } else {
+          ctx.rotate(ang);
+        }
+        switch (pr.projStyle) {
+          case 'demon_arrow': {
+            const streak = Math.sin(this.worldTime * 36 + pr.id) * 1.4;
+            // Trailing energy feather streak
+            const tGrad = ctx.createLinearGradient(5, 0, -14, 0);
+            tGrad.addColorStop(0, col);
+            tGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = tGrad;
+            ctx.beginPath();
+            ctx.moveTo(4, -2.1);
+            ctx.lineTo(-14, streak * 0.4);
+            ctx.lineTo(4, 2.1);
+            ctx.closePath();
+            ctx.fill();
+            // Barbed fletching tail
+            ctx.fillStyle = '#1e0b36';
+            ctx.beginPath();
+            ctx.moveTo(-4, 0);
+            ctx.lineTo(-9, -3.4);
+            ctx.lineTo(-6.5, 0);
+            ctx.lineTo(-9, 3.4);
+            ctx.closePath();
+            ctx.fill();
+            // Tapered shaft
+            ctx.fillStyle = '#0f0518';
+            ctx.beginPath();
+            ctx.moveTo(6, -1.6);
+            ctx.lineTo(-7, -0.9);
+            ctx.lineTo(-7, 0.9);
+            ctx.lineTo(6, 1.6);
+            ctx.closePath();
+            ctx.fill();
+            // Razor arrowhead + inner luminous spine
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.moveTo(10, 0);
+            ctx.lineTo(1.5, -3.8);
+            ctx.lineTo(3.4, 0);
+            ctx.lineTo(1.5, 3.8);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.moveTo(7.5, 0);
+            ctx.lineTo(-5.5, -0.7);
+            ctx.lineTo(-5.5, 0.7);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+          case 'soul_flame': {
+            const p = 1 + Math.sin(this.worldTime * 18 + pr.id) * 0.16;
+            const wag = Math.sin(this.worldTime * 26 + pr.id) * 2.2;
+            ctx.fillStyle = 'rgba(14, 165, 233, 0.34)';
+            ctx.beginPath();
+            ctx.moveTo(8 * p, 0);
+            ctx.quadraticCurveTo(0, -6.5 * p, -12 * p, wag * 0.4);
+            ctx.quadraticCurveTo(0, 6.5 * p, 8 * p, 0);
+            ctx.fill();
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.moveTo(7 * p, 0);
+            ctx.quadraticCurveTo(0, -4.6 * p, -9.5 * p, -wag * 0.25);
+            ctx.quadraticCurveTo(0, 4.6 * p, 7 * p, 0);
+            ctx.fill();
+            ctx.fillStyle = noWhite ? '#bae6fd' : '#e0f2fe';
+            ctx.beginPath();
+            ctx.moveTo(4.2 * p, 0);
+            ctx.lineTo(0.8, -2.0 * p);
+            ctx.lineTo(-3.2, 0);
+            ctx.lineTo(0.8, 2.0 * p);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+          case 'scythe_wave': {
+            // Tapered crescent reaping wave (thick spine tapering to sharp cusps)
+            ctx.fillStyle = '#1e0b36';
+            ctx.beginPath();
+            ctx.moveTo(9.5, 0);
+            ctx.quadraticCurveTo(3, -10.5, -5.5, -9.5);
+            ctx.quadraticCurveTo(2.5, -4, 3.2, 0);
+            ctx.quadraticCurveTo(2.5, 4, -5.5, 9.5);
+            ctx.quadraticCurveTo(3, 10.5, 9.5, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.moveTo(8.5, 0);
+            ctx.quadraticCurveTo(2.5, -9.2, -4.2, -8.5);
+            ctx.quadraticCurveTo(3.2, -3.5, 4.2, 0);
+            ctx.quadraticCurveTo(3.2, 3.5, -4.2, 8.5);
+            ctx.quadraticCurveTo(2.5, 9.2, 8.5, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = noWhite ? '#f5d0fe' : '#fae8ff';
+            ctx.beginPath();
+            ctx.moveTo(7.4, 0);
+            ctx.quadraticCurveTo(3.5, -5.8, -1.2, -5.8);
+            ctx.quadraticCurveTo(4.0, -2.0, 5.0, 0);
+            ctx.quadraticCurveTo(4.0, 2.0, -1.2, 5.8);
+            ctx.quadraticCurveTo(3.5, 5.8, 7.4, 0);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+          case 'flame_whip': {
+            const w1 = Math.sin(this.worldTime * 32 + pr.id) * 3.2;
+            const w2 = Math.cos(this.worldTime * 28 + pr.id) * 2.8;
+            ctx.fillStyle = '#7c2d12';
+            ctx.beginPath();
+            ctx.moveTo(9, 0);
+            ctx.quadraticCurveTo(2, -4.5 + w2 * 0.3, -11, w1 * 0.7);
+            ctx.quadraticCurveTo(2, 4.5 + w2 * 0.3, 9, 0);
+            ctx.fill();
+            ctx.fillStyle = '#fb923c';
+            ctx.beginPath();
+            ctx.moveTo(8, 0);
+            ctx.quadraticCurveTo(2, -3.1 + w2 * 0.2, -9, w1 * 0.5);
+            ctx.quadraticCurveTo(2, 3.1 + w2 * 0.2, 8, 0);
+            ctx.fill();
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.moveTo(8.5, 0);
+            ctx.lineTo(4.5, -2.0);
+            ctx.lineTo(1.5, 0);
+            ctx.lineTo(4.5, 2.0);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+          case 'venom_spine': {
+            ctx.fillStyle = '#062c15';
+            ctx.beginPath();
+            ctx.moveTo(9, 0);
+            ctx.lineTo(-2, -4.0);
+            ctx.lineTo(-4.5, -2.2);
+            ctx.lineTo(-8, -3.5);
+            ctx.lineTo(-5.5, 0);
+            ctx.lineTo(-8, 3.5);
+            ctx.lineTo(-4.5, 2.2);
+            ctx.lineTo(-2, 4.0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#84cc16';
+            ctx.beginPath();
+            ctx.moveTo(7.8, 0);
+            ctx.lineTo(-1.8, -2.6);
+            ctx.lineTo(-5.5, 0);
+            ctx.lineTo(-1.8, 2.6);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#d9f99d';
+            ctx.beginPath();
+            ctx.moveTo(5.8, 0);
+            ctx.lineTo(-2.5, -0.9);
+            ctx.lineTo(-2.5, 0.9);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+          case 'crimson_fang': {
+            ctx.fillStyle = '#24040c';
+            ctx.beginPath();
+            ctx.moveTo(9, 0);
+            ctx.lineTo(-1.5, -3.8);
+            ctx.lineTo(-6.5, -2.5);
+            ctx.lineTo(-3.5, 0);
+            ctx.lineTo(-6.5, 2.5);
+            ctx.lineTo(-1.5, 3.8);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#f43f5e';
+            ctx.beginPath();
+            ctx.moveTo(7.8, 0);
+            ctx.lineTo(-1.5, -2.5);
+            ctx.lineTo(-4.2, 0);
+            ctx.lineTo(-1.5, 2.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#fda4af';
+            ctx.beginPath();
+            ctx.moveTo(6.2, 0);
+            ctx.lineTo(0, -1.0);
+            ctx.lineTo(-2.0, 0);
+            ctx.lineTo(0, 1.0);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+          case 'void_tendril': {
+            const wriggle = Math.sin(this.worldTime * 24 + pr.id) * 2.8;
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = '#082f49';
+            ctx.lineWidth = 4.6;
+            ctx.beginPath();
+            ctx.moveTo(-9, -wriggle);
+            ctx.quadraticCurveTo(-1, wriggle * 1.15, 8, 0);
+            ctx.stroke();
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+            ctx.fillStyle = '#a5f3fc';
+            ctx.beginPath();
+            ctx.moveTo(9.5, 0);
+            ctx.lineTo(5, -2.2);
+            ctx.lineTo(6, 0);
+            ctx.lineTo(5, 2.2);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+          case 'magma_meteor': {
+            // Roaring tapered flame tail behind jagged volcanic boulder
+            const tailJ = Math.sin(this.worldTime * 28 + pr.id) * 2.2;
+            ctx.fillStyle = 'rgba(249, 115, 22, 0.55)';
+            ctx.beginPath();
+            ctx.moveTo(1, -4.8);
+            ctx.lineTo(-13, tailJ);
+            ctx.lineTo(1, 4.8);
+            ctx.closePath();
+            ctx.fill();
+            // Jagged obsidian boulder hull
+            ctx.fillStyle = '#2b0903';
+            ctx.beginPath();
+            ctx.moveTo(6.0, -1.2);
+            ctx.lineTo(3.2, -5.2);
+            ctx.lineTo(-2.5, -4.6);
+            ctx.lineTo(-5.8, -1.0);
+            ctx.lineTo(-4.4, 4.2);
+            ctx.lineTo(1.8, 5.2);
+            ctx.lineTo(5.6, 2.2);
+            ctx.closePath();
+            ctx.fill();
+            // Molten magma fissures
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.moveTo(4.4, -0.8);
+            ctx.lineTo(1.8, -3.4);
+            ctx.lineTo(-3.2, -2.0);
+            ctx.lineTo(-2.6, 2.4);
+            ctx.lineTo(2.4, 3.2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.moveTo(2.8, -0.6);
+            ctx.lineTo(0.8, -2.0);
+            ctx.lineTo(-1.2, 0.4);
+            ctx.lineTo(1.4, 1.8);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+          case 'violet_fire': {
+            // Spinning 4-tongue violet vortex star
+            ctx.save();
+            ctx.rotate(this.worldTime * 9 + pr.id);
+            ctx.fillStyle = 'rgba(168, 85, 247, 0.45)';
+            ctx.beginPath();
+            for (let k = 0; k < 8; k++) {
+              const a = (k * Math.PI) / 4;
+              const rr = k % 2 === 0 ? 7.8 : 3.2;
+              if (k === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+              else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#c084fc';
+            ctx.beginPath();
+            ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#f5d0fe';
+            ctx.beginPath();
+            ctx.moveTo(0, -2.4);
+            ctx.lineTo(2.2, 0);
+            ctx.lineTo(0, 2.4);
+            ctx.lineTo(-2.2, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+            break;
+          }
+          case 'bone_shard': {
+            // Carved beveled bone rib shard with dark outline
+            ctx.fillStyle = '#1e293b';
+            ctx.beginPath();
+            ctx.moveTo(7.5, 0);
+            ctx.lineTo(1.5, -3.2);
+            ctx.lineTo(-6.5, -2.2);
+            ctx.lineTo(-4.5, 0);
+            ctx.lineTo(-6.5, 2.2);
+            ctx.lineTo(1.5, 3.2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = noWhite ? '#cbd5e1' : '#e2e8f0';
+            ctx.beginPath();
+            ctx.moveTo(6.2, 0);
+            ctx.lineTo(1.2, -2.1);
+            ctx.lineTo(-5.0, -1.2);
+            ctx.lineTo(-3.2, 0);
+            ctx.lineTo(-5.0, 1.2);
+            ctx.lineTo(1.2, 2.1);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#94a3b8';
+            ctx.beginPath();
+            ctx.moveTo(6.2, 0);
+            ctx.lineTo(-3.2, 0);
+            ctx.lineTo(-5.0, 1.2);
+            ctx.lineTo(1.2, 2.1);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+          case 'crystal_spike':
+          case 'shockwave_crest':
+          default: {
+            ctx.restore();
+            renderBossWave25D(ctx, pr, this.worldTime, noWhite);
+            continue;
+          }
+        }
+        ctx.restore();
+      } else if (pr.kind === 'crescent_wave') {
         if (!renderSwordProjectileHD(ctx, pr, this.worldTime)) {
           renderBossWave25D(ctx, pr, this.worldTime, noWhite);
         }
@@ -17038,31 +19975,16 @@ export class ShadowOfAetherEngine {
   }
 
   private renderParticlesHD(ctx: CanvasRenderingContext2D): void {
-    const t = this.worldTime;
-    const isHell = (this.level.phase ?? 1) === 2;
-    for (const pt of this.particles) {
-      ctx.save();
-      if (pt.glow && !isHell) ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / pt.maxLife));
-      if (pt.glow || pt.size >= 2.1) {
-        render3DCrystalParticle(
-          ctx,
-          pt.x,
-          pt.y,
-          Math.max(1.1, pt.size * 0.65),
-          t,
-          pt.x * 0.31 + pt.y * 0.17,
-          pt.color,
-          isHell
-        );
-      } else {
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, Math.max(0.45, pt.size * 0.52), 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
+    renderNiagaraParticles25D(
+      ctx,
+      this.particles,
+      this.worldTime,
+      this.camX,
+      this.camY,
+      WORLD_W,
+      WORLD_H,
+      (this.level.phase ?? 1) === 2
+    );
   }
 
   private renderFloatingTextsHD(ctx: CanvasRenderingContext2D): void {
@@ -17188,14 +20110,26 @@ export class ShadowOfAetherEngine {
         ctx.fillStyle = ft.color;
         ctx.fillText(ft.text, -bw / 2 + iconPad + 2.2, -1.2);
       } else if (badge === 'damage') {
-        ctx.font = 'bold 7.4px "Silkscreen", monospace';
+        const isCritHit = ft.text.includes('!') || ft.text.includes('CRIT');
+        const dmgScale = isCritHit ? 1.18 : 1.0;
+        ctx.save();
+        ctx.scale(dmgScale, dmgScale);
+        ctx.font = isCritHit ? 'bold 7.9px "Silkscreen", monospace' : 'bold 7.4px "Silkscreen", monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = 'rgba(5, 7, 17, 0.95)';
+        ctx.fillStyle = 'rgba(2, 4, 12, 0.78)';
+        ctx.fillText(ft.text, 0.65, 0.95);
+        ctx.lineWidth = isCritHit ? 1.9 : 1.6;
+        ctx.strokeStyle = isCritHit ? '#2e0b05' : 'rgba(5, 7, 17, 0.96)';
         ctx.strokeText(ft.text, 0, 0);
         ctx.fillStyle = ft.color;
         ctx.fillText(ft.text, 0, 0);
+        if (isCritHit && !isHell) {
+          ctx.globalAlpha = Math.max(0, Math.min(0.45, alpha * 0.45));
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText(ft.text, 0, -0.35);
+        }
+        ctx.restore();
       } else {
         ctx.font = 'bold 6.5px "Silkscreen", monospace';
         ctx.textAlign = 'center';

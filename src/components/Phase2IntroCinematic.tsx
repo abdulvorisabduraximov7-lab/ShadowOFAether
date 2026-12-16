@@ -179,8 +179,8 @@ function safeRadialGradient(
 }
 
 function makeHellEnemy(id: number, kind: EnemyKind, x: number, facing: 1 | -1, isFlyer = false): Enemy {
-  const w = kind === 'obsidian_colossus' || kind === 'abyssal_knight' ? 16 : 14;
-  const h = kind === 'obsidian_colossus' || kind === 'abyssal_knight' ? 22 : 18;
+  const w = kind === 'magma_flame_brute' || kind === 'dread_horn_knight' ? 16 : 14;
+  const h = kind === 'magma_flame_brute' || kind === 'dread_horn_knight' ? 22 : 18;
   const y = isFlyer ? FLOOR_Y - 46 : FLOOR_Y - h;
   return {
     id,
@@ -671,14 +671,14 @@ export function Phase2IntroCinematic({ onComplete, lang, t: translations }: Phas
     const horde: Array<
       Enemy & { emergeAt: number; killAt: number; spawnX: number; isFlyer: boolean }
     > = [
-      { ...makeHellEnemy(1, 'hell_imp', 208, -1, true), emergeAt: 5.5, killAt: 7.45, spawnX: 208, isFlyer: true },
-      { ...makeHellEnemy(2, 'magma_hound', 238, -1, false), emergeAt: 5.65, killAt: 7.75, spawnX: 238, isFlyer: false },
-      { ...makeHellEnemy(3, 'cinder_wraith', 274, -1, true), emergeAt: 5.85, killAt: 9.25, spawnX: 274, isFlyer: true },
-      { ...makeHellEnemy(4, 'blood_gargoyle', 308, -1, true), emergeAt: 6.0, killAt: 9.55, spawnX: 308, isFlyer: true },
-      { ...makeHellEnemy(5, 'inferno_warlock', 332, -1, false), emergeAt: 6.15, killAt: 9.85, spawnX: 332, isFlyer: false },
-      { ...makeHellEnemy(6, 'chain_fiend', 352, -1, false), emergeAt: 6.3, killAt: 13.05, spawnX: 352, isFlyer: false },
-      { ...makeHellEnemy(7, 'abyssal_knight', 386, -1, false), emergeAt: 6.45, killAt: 13.28, spawnX: 386, isFlyer: false },
-      { ...makeHellEnemy(8, 'obsidian_colossus', 420, -1, false), emergeAt: 6.6, killAt: 13.52, spawnX: 420, isFlyer: false },
+      { ...makeHellEnemy(1, 'crimson_wing_imp', 208, -1, true), emergeAt: 5.5, killAt: 7.45, spawnX: 208, isFlyer: true },
+      { ...makeHellEnemy(2, 'hellfire_hound', 238, -1, false), emergeAt: 5.65, killAt: 7.75, spawnX: 238, isFlyer: false },
+      { ...makeHellEnemy(3, 'rune_scythe_reaper', 274, -1, true), emergeAt: 5.85, killAt: 9.25, spawnX: 274, isFlyer: true },
+      { ...makeHellEnemy(4, 'obsidian_gargoyle', 308, -1, true), emergeAt: 6.0, killAt: 9.55, spawnX: 308, isFlyer: true },
+      { ...makeHellEnemy(5, 'twin_flame_warlock', 332, -1, false), emergeAt: 6.15, killAt: 9.85, spawnX: 332, isFlyer: false },
+      { ...makeHellEnemy(6, 'flame_whip_knight', 352, -1, false), emergeAt: 6.3, killAt: 13.05, spawnX: 352, isFlyer: false },
+      { ...makeHellEnemy(7, 'dread_horn_knight', 386, -1, false), emergeAt: 6.45, killAt: 13.28, spawnX: 386, isFlyer: false },
+      { ...makeHellEnemy(8, 'magma_flame_brute', 420, -1, false), emergeAt: 6.6, killAt: 13.52, spawnX: 420, isFlyer: false },
     ];
 
     // Phase 2 World 1 Boss: Brimstone Warden
@@ -968,7 +968,7 @@ export function Phase2IntroCinematic({ onComplete, lang, t: translations }: Phas
           heroFacing = 1;
           heroState = 'idle';
         } else if (t < 8.15) {
-          // HIT 1: Shadow-Step Slash + Compact Demon Skill #1 slicing hell_imp & magma_hound!
+          // HIT 1: Shadow-Step Slash + Compact Demon Skill #1 slicing crimson_wing_imp & hellfire_hound!
           const sp = (t - 6.85) / 1.3;
           once('act2_hit1_swing', () => {
             safeSfx(() => {
@@ -1007,7 +1007,7 @@ export function Phase2IntroCinematic({ onComplete, lang, t: translations }: Phas
             });
           }
         } else if (t < 10.35) {
-          // HIT 2: Aerial Vault + Twin Compact Demon Skill #2 slicing cinder_wraith, blood_gargoyle & ember_serpent!
+          // HIT 2: Aerial Vault + Twin Compact Demon Skill #2 slicing rune_scythe_reaper, obsidian_gargoyle & twin_flame_warlock!
           const ap = (t - 8.15) / 2.2;
           once('act2_hit2_jump', () => {
             safeSfx(() => {

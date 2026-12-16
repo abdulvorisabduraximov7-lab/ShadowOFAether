@@ -4,6 +4,51 @@ import type { SwordChoreographyProfile, SwordSparkShape } from './swordChoreogra
 import type { SwordAbilityKind, SwordDef } from './swords';
 import type { Projectile, SwordAttackStyle } from './types';
 
+function drawTipStarGlint(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  outerCol: string,
+  innerCol: string,
+  noWhite: boolean
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  if (!noWhite) {
+    const g = ctx.createRadialGradient(0, 0, 0.2, 0, 0, size * 1.45);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.45, outerCol);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = outerCol;
+  ctx.beginPath();
+  ctx.moveTo(0, -size);
+  ctx.lineTo(size * 0.22, -size * 0.22);
+  ctx.lineTo(size, 0);
+  ctx.lineTo(size * 0.22, size * 0.22);
+  ctx.lineTo(0, size);
+  ctx.lineTo(-size * 0.22, size * 0.22);
+  ctx.lineTo(-size, 0);
+  ctx.lineTo(-size * 0.22, -size * 0.22);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = noWhite ? '#fde047' : innerCol;
+  ctx.beginPath();
+  ctx.moveTo(0, -size * 0.48);
+  ctx.lineTo(size * 0.48, 0);
+  ctx.lineTo(0, size * 0.48);
+  ctx.lineTo(-size * 0.48, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 function renderChoreoSpark(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -19,21 +64,23 @@ function renderChoreoSpark(
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rot);
-    render3DSpikePyramid(ctx, 0, size * 0.6, size * 0.65, size * 2.1, color, color, '#07020e', noWhite);
+    render3DSpikePyramid(ctx, 0, size * 0.6, size * 0.65, size * 2.1, color, noWhite ? '#fb923c' : '#fde047', '#07020e', noWhite);
     ctx.restore();
     return;
   }
   if (shape === 'orb') {
     ctx.save();
-    const r = Math.max(1.2, size * 0.95);
-    const g = ctx.createRadialGradient(x, y, 0.2, x, y, r * 1.45);
-    g.addColorStop(0, noWhite ? '#fb923c' : '#ffffff');
-    g.addColorStop(0.5, color);
+    const r = Math.max(1.2, size * 1.05);
+    const g = ctx.createRadialGradient(x, y, 0.2, x, y, r * 1.6);
+    g.addColorStop(0, noWhite ? '#fde047' : '#ffffff');
+    g.addColorStop(0.45, color);
+    g.addColorStop(0.8, noWhite ? 'rgba(244,63,94,0.42)' : 'rgba(103,232,249,0.42)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(x, y, r * 1.45, 0, Math.PI * 2);
+    ctx.arc(x, y, r * 1.6, 0, Math.PI * 2);
     ctx.fill();
+    drawTipStarGlint(ctx, x, y, r * 0.72, color, '#ffffff', noWhite);
     ctx.restore();
     return;
   }
@@ -41,15 +88,31 @@ function renderChoreoSpark(
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rot + Math.sin(phase) * 0.25);
-    ctx.fillStyle = color;
+    const fg = ctx.createLinearGradient(-size * 1.6, 0, size * 1.9, 0);
+    fg.addColorStop(0, color);
+    fg.addColorStop(0.65, noWhite ? '#fb923c' : '#e0f2fe');
+    fg.addColorStop(1, noWhite ? '#fde047' : '#ffffff');
+    ctx.fillStyle = fg;
     ctx.beginPath();
-    ctx.moveTo(size * 1.9, 0);
-    ctx.quadraticCurveTo(0, -size * 0.85, -size * 1.6, 0);
-    ctx.quadraticCurveTo(0, size * 0.85, size * 1.9, 0);
+    ctx.moveTo(size * 2.0, 0);
+    ctx.quadraticCurveTo(0, -size * 0.9, -size * 1.6, 0);
+    ctx.quadraticCurveTo(0, size * 0.9, size * 2.0, 0);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
     return;
+  }
+  if (!noWhite) {
+    ctx.save();
+    const hr = Math.max(1.8, size * 1.45);
+    const g = ctx.createRadialGradient(x, y, 0.2, x, y, hr);
+    g.addColorStop(0, `${color}aa`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, hr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
   render3DCrystalParticle(ctx, x, y, size, phase, rot, color, noWhite);
 }
@@ -144,16 +207,22 @@ export function renderSwordSwingTrailHD(
     ctx.arc(-4, 0, arcR, -1.08, 1.08);
     ctx.stroke();
 
-    // 2. Primary radiant launch crescent
-    ctx.strokeStyle = mainCol;
-    ctx.lineWidth = isDemon || isDivine || isImmortal ? 4.8 : 3.4;
+    // 2. Primary multi-stop chromatic launch crescent
+    const wGrad = ctx.createLinearGradient(-4, -arcR, -4, arcR);
+    wGrad.addColorStop(0, secCol);
+    wGrad.addColorStop(0.35, mainCol);
+    wGrad.addColorStop(0.5, isDemon ? '#fde047' : '#ffffff');
+    wGrad.addColorStop(0.65, mainCol);
+    wGrad.addColorStop(1, isDemon ? '#c084fc' : '#e879f9');
+    ctx.strokeStyle = wGrad;
+    ctx.lineWidth = isDemon || isDivine || isImmortal ? 5.2 : 3.8;
     ctx.beginPath();
-    ctx.arc(-4, 0, arcR, -1.02, 1.02);
+    ctx.arc(-4, 0, arcR, -1.04, 1.04);
     ctx.stroke();
 
     // 3. Bright razor inner edge
-    ctx.strokeStyle = isDemon ? secCol : sword.primaryColor;
-    ctx.lineWidth = 1.9;
+    ctx.strokeStyle = isDemon ? '#fde047' : sword.primaryColor;
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
     ctx.arc(-1.5, 0, arcR - 2.6, -0.84, 0.84);
     ctx.stroke();
@@ -163,7 +232,7 @@ export function renderSwordSwingTrailHD(
       const cxOff = 4 + snap * 10 + c * 7.5;
       const ch = (9.5 - c * 2.5) * (0.7 + snap * 0.45);
       ctx.strokeStyle = c === 0 ? secCol : mainCol;
-      ctx.lineWidth = 2.1 - c * 0.55;
+      ctx.lineWidth = 2.2 - c * 0.55;
       ctx.beginPath();
       ctx.moveTo(cxOff - 6, -ch);
       ctx.quadraticCurveTo(cxOff + 4, 0, cxOff - 6, ch);
@@ -174,8 +243,8 @@ export function renderSwordSwingTrailHD(
     ctx.save();
     ctx.translate(2, 0);
     ctx.strokeStyle = secCol;
-    ctx.lineWidth = 1.4;
-    ctx.globalAlpha = alpha * 0.78;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = alpha * 0.82;
     const sealR = 8.5 + snap * 5.0;
     ctx.beginPath();
     if (isDemon) {
@@ -190,12 +259,14 @@ export function renderSwordSwingTrailHD(
     ctx.stroke();
     ctx.restore();
 
-    // 6. Sword-matched launch shards along crescent horns
-    for (let i = 0; i < 6; i++) {
-      const a = -0.88 + i * 0.35;
-      const sx = -4 + Math.cos(a) * (arcR + 3.2);
-      const sy = Math.sin(a) * (arcR + 3.2);
-      renderChoreoSpark(ctx, sx, sy, 2.5 * alpha, swingProg * 5, a + 0.6, i % 2 === 0 ? mainCol : secCol, sparkShape, isDemon);
+    // 6. Sword-matched launch shards + muzzle star-flare along crescent horns
+    drawTipStarGlint(ctx, -4 + arcR, 0, 4.8 * alpha, mainCol, secCol, isDemon);
+    const waveCols = isDemon ? ['#fde047', '#fb923c', '#f43f5e', '#c084fc'] : [mainCol, secCol, '#fde047', '#67e8f9', '#e879f9'];
+    for (let i = 0; i < 7; i++) {
+      const a = -0.9 + i * 0.3;
+      const sx = -4 + Math.cos(a) * (arcR + 3.4);
+      const sy = Math.sin(a) * (arcR + 3.4);
+      renderChoreoSpark(ctx, sx, sy, 2.6 * alpha, swingProg * 5, a + 0.6, waveCols[i % waveCols.length], sparkShape, isDemon);
     }
     ctx.restore();
     return;
@@ -213,37 +284,45 @@ export function renderSwordSwingTrailHD(
 
     // 1. Dark sculpted 2.5D shadow rim for massive contrast
     ctx.strokeStyle = isDemon ? '#040108' : 'rgba(5, 8, 22, 0.72)';
-    ctx.lineWidth = 11.5;
+    ctx.lineWidth = 11.8;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(0, 2, reach, -1.65, 1.55);
     ctx.stroke();
 
-    // 2. Primary colossal crescent ribbon
-    ctx.strokeStyle = mainCol;
-    ctx.lineWidth = 7.4;
+    // 2. Primary colossal chromatic prism crescent ribbon
+    const fGrad = ctx.createLinearGradient(0, -reach, 0, reach);
+    fGrad.addColorStop(0, secCol);
+    fGrad.addColorStop(0.32, mainCol);
+    fGrad.addColorStop(0.52, isDemon ? '#fde047' : '#ffffff');
+    fGrad.addColorStop(0.75, mainCol);
+    fGrad.addColorStop(1, isDemon ? '#c084fc' : '#e879f9');
+    ctx.strokeStyle = fGrad;
+    ctx.lineWidth = 7.8;
     ctx.beginPath();
     ctx.arc(0, 0, reach, -1.6, 1.5);
     ctx.stroke();
 
     // 3. Secondary counter-ribbon & outer pressure wave
-    ctx.strokeStyle = secCol;
-    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = isDemon ? '#c084fc' : secCol;
+    ctx.lineWidth = 3.4;
     ctx.beginPath();
     ctx.arc(0, 0, reach + 5.8, -1.38, 1.65);
     ctx.stroke();
 
     ctx.strokeStyle = isDemon ? '#fb923c' : sword.primaryColor;
-    ctx.lineWidth = 2.0;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
     ctx.arc(2, 0, reach - 4.2, -1.45, 1.35);
     ctx.stroke();
 
-    for (let i = 0; i < 10; i++) {
-      const a = -1.45 + (i / 9) * 2.95;
+    const finCols = isDemon ? ['#fde047', '#fb923c', '#f43f5e', '#c084fc'] : ['#ffffff', mainCol, secCol, '#fde047', '#e879f9'];
+    drawTipStarGlint(ctx, Math.cos(1.45) * reach, Math.sin(1.45) * reach, 5.6 * alpha, mainCol, secCol, isDemon);
+    for (let i = 0; i < 11; i++) {
+      const a = -1.45 + (i / 10) * 2.95;
       const sx = Math.cos(a) * (reach + (i % 2 === 0 ? 5.2 : -2.2));
       const sy = Math.sin(a) * (reach + (i % 2 === 0 ? 5.2 : -2.2));
-      renderChoreoSpark(ctx, sx, sy, 3.1 * alpha, swingProg * 6, a + 1.2, i % 2 === 0 ? secCol : mainCol, sparkShape, isDemon);
+      renderChoreoSpark(ctx, sx, sy, 3.2 * alpha, swingProg * 6, a + 1.2, finCols[i % finCols.length], sparkShape, isDemon);
     }
     ctx.restore();
     return;
@@ -912,20 +991,24 @@ export function renderSwordSwingTrailHD(
       ctx.stroke();
     }
 
-    // Kinetic trailing motion echo arc behind main Demon slash
-    ctx.globalAlpha = alpha * 0.45;
-    ctx.strokeStyle = mainCol;
-    ctx.lineWidth = 1.8;
+    // Kinetic trailing motion echo arc + leading prism flare behind main Demon slash
+    ctx.globalAlpha = alpha * 0.56;
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.arc(-2.5, 0, reach + 4.8, startAng - 0.16, endAng - 0.18);
+    ctx.arc(-2.5, 0, reach + 5.0, startAng - 0.16, endAng - 0.18);
     ctx.stroke();
 
+    const dTipX = Math.cos(endAng) * reach;
+    const dTipY = Math.sin(endAng) * reach;
     ctx.globalAlpha = alpha * 0.96;
-    for (let i = 0; i < 6 + comboStep; i++) {
-      const a = endAng - i * 0.28;
-      const sx = Math.cos(a) * (reach + (i % 2 === 0 ? 3.5 : -1.5));
-      const sy = Math.sin(a) * (reach + (i % 2 === 0 ? 3.5 : -1.5));
-      renderChoreoSpark(ctx, sx, sy, 2.8, swingProg * 4.5, a + 1.2, i % 2 === 0 ? mainCol : secCol, sparkShape, true);
+    drawTipStarGlint(ctx, dTipX, dTipY, 4.2 + comboStep * 0.35, mainCol, '#fde047', true);
+    const demonSparkCols = ['#fde047', '#fb923c', mainCol, secCol, '#c084fc'];
+    for (let i = 0; i < 7 + comboStep; i++) {
+      const a = endAng - i * 0.25;
+      const sx = Math.cos(a) * (reach + (i % 2 === 0 ? 3.8 : -1.5));
+      const sy = Math.sin(a) * (reach + (i % 2 === 0 ? 3.8 : -1.5));
+      renderChoreoSpark(ctx, sx, sy, 2.9, swingProg * 4.5, a + 1.2, demonSparkCols[i % demonSparkCols.length], sparkShape, true);
     }
     ctx.restore();
     return;
@@ -933,32 +1016,40 @@ export function renderSwordSwingTrailHD(
 
   ctx.globalCompositeOperation = 'lighter';
 
-  // Outer elemental ribbon
-  ctx.globalAlpha = alpha * (sword.rarity === 'common' ? 0.58 : 0.92);
-  ctx.strokeStyle = mainCol;
-  ctx.lineWidth = isDivine ? 6.4 : isImmortal ? 5.6 : sword.rarity === 'mythic' || sword.rarity === 'legendary' ? 4.6 : 3.4;
+  // Outer multi-stop chromatic elemental ribbon
+  ctx.globalAlpha = alpha * (sword.rarity === 'common' ? 0.68 : 0.96);
+  const arcG = ctx.createLinearGradient(
+    Math.cos(startAng) * reach,
+    Math.sin(startAng) * reach,
+    Math.cos(endAng) * reach,
+    Math.sin(endAng) * reach
+  );
+  arcG.addColorStop(0, `${secCol}aa`);
+  arcG.addColorStop(0.32, mainCol);
+  arcG.addColorStop(0.68, secCol);
+  arcG.addColorStop(1, sword.primaryColor);
+  ctx.strokeStyle = arcG;
+  ctx.lineWidth = isDivine ? 6.8 : isImmortal ? 5.9 : sword.rarity === 'mythic' || sword.rarity === 'legendary' ? 4.9 : 3.8;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.arc(0, 0, reach, startAng, endAng);
   ctx.stroke();
 
   // Inner bright core arc
-  ctx.globalAlpha = alpha * 0.96;
+  ctx.globalAlpha = alpha * 0.98;
   ctx.strokeStyle = sword.primaryColor;
-  ctx.lineWidth = isDivine ? 2.8 : isImmortal ? 2.5 : 1.8;
+  ctx.lineWidth = isDivine ? 3.0 : isImmortal ? 2.6 : 1.95;
   ctx.beginPath();
-  ctx.arc(0, 0, reach - 2.2, startAng + 0.12, endAng - 0.04);
+  ctx.arc(0, 0, reach - 2.2, startAng + 0.1, endAng - 0.02);
   ctx.stroke();
 
-  // Secondary 3D rim arc for Uncommon+
-  if (sword.rarity !== 'common') {
-    ctx.globalAlpha = alpha * 0.78;
-    ctx.strokeStyle = secCol;
-    ctx.lineWidth = isDivine ? 2.1 : 1.65;
-    ctx.beginPath();
-    ctx.arc(0, 0, reach + 3.0, startAng + 0.25, endAng + 0.1);
-    ctx.stroke();
-  }
+  // Secondary iridescent 3D prism rim arc for ALL ranks (richer on higher tiers)
+  ctx.globalAlpha = alpha * (sword.rarity === 'common' ? 0.56 : 0.84);
+  ctx.strokeStyle = sword.rarity === 'common' ? '#67e8f9' : secCol;
+  ctx.lineWidth = isDivine ? 2.3 : 1.75;
+  ctx.beginPath();
+  ctx.arc(0, 0, reach + 3.2, startAng + 0.2, endAng + 0.12);
+  ctx.stroke();
 
   // Divine bespoke per-sword swing ribbons & plumes
   if (isDivine) {
@@ -1073,35 +1164,35 @@ export function renderSwordSwingTrailHD(
   ctx.arc(-2.5, 0, reach + 5.6 + comboStep * 1.0, startAng - 0.22, endAng - 0.12);
   ctx.stroke();
 
-  // Sharp forward tip glint at the leading edge of the crescent arc
+  // Sharp forward tip star-flare glint at the leading edge of the crescent arc
   const tipX = Math.cos(endAng) * reach;
   const tipY = Math.sin(endAng) * reach;
-  ctx.globalAlpha = alpha * 0.92;
+  ctx.globalAlpha = alpha * 0.96;
+  drawTipStarGlint(ctx, tipX, tipY, 4.4 + comboStep * 0.4, mainCol, sword.primaryColor, false);
   renderChoreoSpark(ctx, tipX, tipY, 3.2 + comboStep * 0.25, swingProg * 5, endAng + 0.9, sword.primaryColor, sparkShape, false);
 
-  // Spinning sword-matched spark particles (shard / orb / spike / feather) along arc tip
-  if (sword.rarity !== 'common' || comboStep >= 2) {
-    const count =
-      (isDivine ? 6 : isImmortal ? 5 : sword.rarity === 'mythic' || sword.rarity === 'legendary' ? 4 : 2) +
-      (style === 'heavy_cleave' ? 2 : 0) +
-      (comboStep === 3 ? 2 : comboStep >= 1 ? 1 : 0);
-    ctx.globalAlpha = alpha * 0.95;
-    for (let i = 0; i < count; i++) {
-      const a = endAng - i * 0.26;
-      const sx = Math.cos(a) * (reach + (i % 2 === 0 ? 2.9 : -1.2));
-      const sy = Math.sin(a) * (reach + (i % 2 === 0 ? 2.9 : -1.2));
-      renderChoreoSpark(
-        ctx,
-        sx,
-        sy,
-        (isDivine ? 3.0 : isImmortal ? 2.7 : 2.2) + comboStep * 0.14,
-        swingProg * 4.5,
-        a + 1.25,
-        i % 2 === 0 ? mainCol : secCol,
-        sparkShape,
-        false
-      );
-    }
+  // Spinning multi-hue spark particles (shard / orb / spike / feather) along arc tip
+  const count =
+    (isDivine ? 7 : isImmortal ? 6 : sword.rarity === 'mythic' || sword.rarity === 'legendary' ? 5 : 3) +
+    (style === 'heavy_cleave' ? 2 : 0) +
+    (comboStep === 3 ? 2 : comboStep >= 1 ? 1 : 0);
+  const trailSpectrum = [mainCol, secCol, sword.primaryColor, '#fde047', '#e879f9'];
+  ctx.globalAlpha = alpha * 0.96;
+  for (let i = 0; i < count; i++) {
+    const a = endAng - i * 0.24;
+    const sx = Math.cos(a) * (reach + (i % 2 === 0 ? 3.2 : -1.4));
+    const sy = Math.sin(a) * (reach + (i % 2 === 0 ? 3.2 : -1.4));
+    renderChoreoSpark(
+      ctx,
+      sx,
+      sy,
+      (isDivine ? 3.1 : isImmortal ? 2.8 : 2.3) + comboStep * 0.14,
+      swingProg * 4.5,
+      a + 1.25,
+      trailSpectrum[i % trailSpectrum.length],
+      sparkShape,
+      false
+    );
   }
 
   ctx.restore();
@@ -1115,7 +1206,7 @@ export function renderSwordProjectileHD(
   pr: Projectile,
   worldTime: number
 ): boolean {
-  const kind = pr.swordAbility as SwordAbilityKind | undefined;
+  const kind: string | undefined = pr.swordAbility;
   if (!pr.fromPlayer) return false;
 
   const cx = pr.x + pr.w / 2;
@@ -2525,6 +2616,78 @@ export function renderSwordProjectileHD(
           true
         );
       }
+      break;
+    }
+    case 'race_angel_holy_spear': {
+      // Celestial Feathered Pure White-Gold Seraph Crescent Wave
+      const wakeG = ctx.createLinearGradient(-22, 0, 14, 0);
+      wakeG.addColorStop(0, 'rgba(245, 158, 11, 0)');
+      wakeG.addColorStop(0.55, 'rgba(253, 224, 71, 0.58)');
+      wakeG.addColorStop(1, 'rgba(255, 255, 255, 0.94)');
+      ctx.fillStyle = wakeG;
+      ctx.beginPath();
+      ctx.moveTo(15, 0);
+      ctx.lineTo(-10, -12.5);
+      ctx.lineTo(-20, 0);
+      ctx.lineTo(-10, 12.5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 4.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-2, 0, 12.6, -1.1, 1.1);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(1, 0, 11.2, -0.92, 0.92);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(3, 0, 10.2, -0.78, 0.78);
+      ctx.stroke();
+
+      for (const fy of [-11, 11]) {
+        ctx.fillStyle = '#fffbeb';
+        ctx.beginPath();
+        ctx.ellipse(-9, fy, 4.0, 1.25, fy < 0 ? -0.45 : 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'race_hybrid_light_wave':
+    case 'race_hybrid_shadow_wave': {
+      const isLightSide = kind === 'race_hybrid_light_wave';
+      const mainC = isLightSide ? '#38bdf8' : '#a855f7';
+      const coreC = isLightSide ? '#ffffff' : '#e879f9';
+      if (!isLightSide) ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = isLightSide ? 'rgba(56, 189, 248, 0.28)' : 'rgba(168, 85, 247, 0.28)';
+      ctx.beginPath();
+      ctx.moveTo(13, 0);
+      ctx.quadraticCurveTo(3, -10.5, -10, -9.2);
+      ctx.quadraticCurveTo(-2, -3, -6, 0);
+      ctx.quadraticCurveTo(-2, 3, -10, 9.2);
+      ctx.quadraticCurveTo(3, 10.5, 13, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = mainC;
+      ctx.lineWidth = 3.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-1, 0, 10.4, -1.0, 1.0);
+      ctx.stroke();
+
+      ctx.strokeStyle = coreC;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(2, 0, 9.2, -0.8, 0.8);
+      ctx.stroke();
       break;
     }
     default: {

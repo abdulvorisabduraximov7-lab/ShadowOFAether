@@ -1180,555 +1180,69 @@ function demonSelOut(neighbor: string, isLightSide: boolean): string {
   return isLightSide ? '#4c1d95' : '#170726';
 }
 
-export function getSmallImpSprite(
-  state: 'idle' | 'walk' | 'attack' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const maxFrames = state === 'walk' ? 6 : state === 'hurt' ? 2 : 4;
-  const f = ((frame % maxFrames) + maxFrames) % maxFrames;
-  return buildShadedSprite(
-    `demon_imp_v2_${state}_${f}`,
-    36,
-    36,
-    demonSelOut,
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        // 4-frame violet-ember soul burst dissipation
-        const r = [6, 5, 3, 1][f];
-        if (f < 2) {
-          ellipse(18, 19 + f * 2, r, r, f === 0 ? '#581c87' : '#3b0764');
-          px(16, 18 + f * 2, '#fde047');
-          px(20, 18 + f * 2, '#fde047');
-        }
-        dither(11 - f * 2, 12 - f, 14 + f * 4, 15, f < 2 ? '#e879f9' : '#c084fc');
-        for (let i = 0; i < 8; i++) {
-          const ang = (Math.PI * 2 * i) / 8 + f * 0.35;
-          const dist = 4 + f * 3.6;
-          px(
-            Math.round(18 + Math.cos(ang) * dist),
-            Math.round(19 + Math.sin(ang) * dist),
-            i % 2 === 0 ? '#fde047' : '#f472b6'
-          );
-        }
-        return;
-      }
-
-      const bob =
-        state === 'idle'
-          ? [0, 1, 1, 0][f]
-          : state === 'walk'
-          ? [0, -1, 0, 1, -1, 0][f]
-          : state === 'hurt'
-          ? [-1, 1][f]
-          : [1, -1, 0, 1][f]; // crouch wind-up -> forward snap -> follow-through
-      const lungeX = state === 'attack' ? [-2, 3, 4, 1][f] : state === 'hurt' ? [-2, -1][f] : 0;
-      const tailWave = state === 'walk' ? [-1, 0, 1, 1, 0, -1][f] : state === 'attack' ? [2, -2, -1, 0][f] : [0, -1, -1, 1][f];
-
-      // Ambient shadow-aura behind imp on attack or walk
-      if (state === 'attack' && (f === 1 || f === 2)) {
-        dither(10 + lungeX, 11 + bob, 14, 16, '#9333ea');
-      }
-
-      // Dynamic whip-tail with blazing violet-gold diamond tip
-      line(12 + lungeX, 23 + bob, 8 + lungeX, 21 + bob + tailWave, '#4c1d95');
-      line(8 + lungeX, 21 + bob + tailWave, 5 + lungeX, 17 + bob + tailWave, '#7e22ce');
-      rect(4 + lungeX, 15 + bob + tailWave, 2, 2, '#f43f5e');
-      px(4 + lungeX, 15 + bob + tailWave, '#fde047');
-
-      // Athletic clawed legs (6-frame nimble stride)
-      if (state === 'walk') {
-        const legA = [-3, -2, 0, 3, 2, 0][f];
-        const legB = [3, 2, 0, -3, -2, 0][f];
-        line(15 + legA, 25 + bob, 13 + legA, 31, '#3b0764');
-        rect(13 + legA, 30, 3, 2, '#6b21a8');
-        line(20 + legB, 25 + bob, 21 + legB, 31, '#6b21a8');
-        rect(20 + legB, 30, 3, 2, '#a855f7');
-        px(23 + legB, 31, '#e9d5ff');
-      } else {
-        line(15 + Math.floor(lungeX * 0.5), 25 + bob, 14 + Math.floor(lungeX * 0.5), 31, '#3b0764');
-        rect(13 + Math.floor(lungeX * 0.5), 30, 3, 2, '#6b21a8');
-        line(20 + lungeX, 25 + bob, 21 + lungeX, 31, '#6b21a8');
-        rect(20 + lungeX, 30, 3, 2, '#a855f7');
-      }
-
-      // Sleek form-shaded torso + tattered arcane shoulder scarf + strong rim lighting
-      const bodyDark = state === 'hurt' && f === 0 ? '#9f1239' : '#4c1d95';
-      const bodyMid = state === 'hurt' && f === 0 ? '#e11d48' : '#7e22ce';
-      const bodyLit = state === 'hurt' && f === 0 ? '#fb7185' : '#a855f7';
-      ellipse(18 + lungeX, 21 + bob, 5, 5.2, bodyDark);
-      ellipse(17 + lungeX, 20 + bob, 3.6, 3.8, bodyMid);
-      rect(15 + lungeX, 17 + bob, 3, 2, bodyLit);
-      // Strong rim highlight on back/right edge
-      line(22 + lungeX, 18 + bob, 22 + lungeX, 23 + bob, '#e879f9');
-
-      // Pulsing chest energy core
-      const corePulse = state === 'idle' ? (f === 1 || f === 2 ? '#fde047' : '#fb7185') : '#fde047';
-      rect(17 + lungeX, 20 + bob, 2, 2, '#e11d48');
-      px(18 + lungeX, 20 + bob, corePulse);
-
-      // Tattered violet-crimson scarf trailing from neck
-      line(13 + lungeX, 16 + bob, 8 + lungeX, 17 + bob + Math.floor(tailWave * 0.5), '#be123c');
-      line(12 + lungeX, 17 + bob, 7 + lungeX, 19 + bob + Math.floor(tailWave * 0.5), '#e11d48');
-      px(7 + lungeX, 18 + bob + Math.floor(tailWave * 0.5), '#fda4af');
-
-      // Sharp horned head & glowing crest
-      ellipse(18 + lungeX, 12 + bob, 5.4, 4.4, '#3b0764');
-      ellipse(17 + lungeX, 11 + bob, 3.8, 3, bodyMid);
-      rect(15 + lungeX, 9 + bob, 4, 2, bodyLit);
-      px(23 + lungeX, 12 + bob, '#e879f9');
-
-      // Swept-back curved horns with crimson-gold ember tips
-      line(14 + lungeX, 9 + bob, 11 + lungeX, 5 + bob, '#991b1b');
-      line(13 + lungeX, 8 + bob, 9 + lungeX, 3 + bob, '#ef4444');
-      px(9 + lungeX, 3 + bob, '#fde047');
-
-      line(22 + lungeX, 9 + bob, 24 + lungeX, 5 + bob, '#991b1b');
-      line(23 + lungeX, 8 + bob, 26 + lungeX, 3 + bob, '#ef4444');
-      px(26 + lungeX, 3 + bob, '#fde047');
-
-      // Sharp expressive glowing eyes + brow rim
-      if (state === 'hurt') {
-        line(14 + lungeX, 12 + bob, 17 + lungeX, 13 + bob, '#fde047');
-        line(19 + lungeX, 13 + bob, 22 + lungeX, 12 + bob, '#fde047');
-      } else {
-        const eyeCore = (state === 'attack' && (f === 1 || f === 2)) || (state === 'idle' && f === 2) ? '#ffffff' : '#fef08a';
-        rect(14 + lungeX, 11 + bob, 3, 2, '#f59e0b');
-        px(16 + lungeX, 12 + bob, eyeCore);
-        rect(19 + lungeX, 11 + bob, 3, 2, '#f59e0b');
-        px(21 + lungeX, 12 + bob, eyeCore);
-      }
-
-      // Anticipation & Crescent Slash Attack Animation
-      if (state === 'attack') {
-        if (f === 0) {
-          // Coiled anticipation: claw pulled back glowing hot
-          line(18 + lungeX, 19 + bob, 12 + lungeX, 17 + bob, '#9333ea');
-          rect(10 + lungeX, 16 + bob, 3, 2, '#fb7185');
-          px(10 + lungeX, 16 + bob, '#fde047');
-        } else if (f === 1 || f === 2) {
-          // Explosive forward claw slash + crescent crimson-gold energy arc
-          line(20 + lungeX, 19 + bob, 28 + lungeX, 17 + bob, '#a855f7');
-          px(29 + lungeX, 17 + bob, '#ffffff');
-          dither(25 + lungeX, 11 + bob, 7, 13, '#f43f5e');
-          line(27 + lungeX, 10 + bob, 31 + lungeX, 17 + bob, '#fde047');
-          line(31 + lungeX, 17 + bob, 27 + lungeX, 24 + bob, '#fda4af');
-          px(31 + lungeX, 17 + bob, '#ffffff');
-        } else {
-          // Follow-through dissipation
-          line(20 + lungeX, 20 + bob, 27 + lungeX, 23 + bob, '#7e22ce');
-          px(28 + lungeX, 23 + bob, '#e879f9');
-        }
-      } else {
-        const armSwing = state === 'walk' ? (f % 2 === 0 ? 1 : -1) : 0;
-        line(21 + lungeX, 20 + bob, 25 + lungeX, 22 + bob + armSwing, '#9333ea');
-        px(26 + lungeX, 22 + bob + armSwing, '#fb7185');
-      }
-    },
-    facing === -1
-  );
-}
-
-export function getFlyingDemonSprite(
-  state: 'fly' | 'attack' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const maxFrames = state === 'fly' ? 6 : state === 'attack' ? 5 : state === 'hurt' ? 2 : 4;
-  const f = ((frame % maxFrames) + maxFrames) % maxFrames;
-  return buildShadedSprite(
-    `demon_flying_v2_${state}_${f}`,
-    36,
-    36,
-    demonSelOut,
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        const r = [6, 4, 2, 1][f];
-        if (f < 2) {
-          ellipse(18, 17 + f * 2, r, r, '#581c87');
-          px(18, 17 + f * 2, '#fde047');
-        }
-        dither(9 - f * 2, 9 - f, 18 + f * 4, 16, '#e879f9');
-        for (let i = 0; i < 8; i++) {
-          const ang = (Math.PI * 2 * i) / 8 + f * 0.28;
-          const dist = 5 + f * 3.6;
-          px(
-            Math.round(18 + Math.cos(ang) * dist),
-            Math.round(17 + Math.sin(ang) * dist),
-            i % 2 === 0 ? '#fb7185' : '#fde047'
-          );
-        }
-        return;
-      }
-
-      const wingOffsets = [-6, -4, 0, 5, 3, -2];
-      const wingY = state === 'fly' ? wingOffsets[f] : state === 'hurt' ? [4, -2][f] : [-4, -6, 0, 4, 1][f];
-      const hover = state === 'fly' ? [0, -1, -2, 0, 1, 1][f] : state === 'hurt' ? [-2, 1][f] : [0, -1, 0, 1, 0][f];
-      const recoil = state === 'hurt' ? [-2, -1][f] : state === 'attack' ? [-1, -2, 2, 1, 0][f] : 0;
-
-      // Sculpted Bat-Wyvern Wings with bony ribs, membrane shading & glowing arcane veins
-      for (const side of [-1, 1]) {
-        const wx = (side === -1 ? 14 : 21) + recoil;
-        const tipX = wx + side * 12;
-        const tipY = 8 + wingY + hover;
-        const midX = wx + side * 7;
-        const midY = 11 + Math.floor(wingY * 0.55) + hover;
-        // Wing membrane fill (layered ribs)
-        line(wx, 14 + hover, midX, midY, '#7e22ce');
-        line(midX, midY, tipX, tipY, '#6b21a8');
-        line(wx, 15 + hover, wx + side * 10, tipY + 3, '#581c87');
-        line(wx, 16 + hover, wx + side * 8, tipY + 6, '#4c1d95');
-        line(wx, 17 + hover, wx + side * 5, 20 + Math.floor(wingY * 0.3) + hover, '#3b0764');
-        // Glowing rim edge & bony wing claw tip
-        line(wx + side * 1, 13 + hover, tipX, tipY, '#e879f9');
-        px(tipX, tipY, '#fde047');
-        px(midX, midY - 1, '#f0abfc');
-      }
-
-      // Pulsing arcane aura around chest
-      dither(13 + recoil, 12 + hover, 10, 11, state === 'attack' && f <= 3 ? '#f43f5e' : '#9333ea');
-
-      // Tapered aerodynamic demon torso
-      ellipse(18 + recoil, 18 + hover, 4.4, 5.4, '#4c1d95');
-      ellipse(17 + recoil, 17 + hover, 3.2, 4, state === 'hurt' && f === 0 ? '#e11d48' : '#7e22ce');
-      px(21 + recoil, 19 + hover, '#e879f9');
-
-      // Pulsing chest furnace core
-      const corePulse = (state === 'attack' && (f === 1 || f === 2)) || (state === 'fly' && f % 3 === 0);
-      const coreR = corePulse ? 2.8 : 2.1;
-      ellipse(18 + recoil, 18 + hover, coreR, coreR, '#f43f5e');
-      px(18 + recoil, 18 + hover, '#fde047');
-      if (corePulse) {
-        rect(17 + recoil, 17 + hover, 2, 2, '#ffffff');
-      }
-
-      // Sharp crowned head & sweeping twin horns
-      ellipse(18 + recoil, 11 + hover, 5, 4, '#581c87');
-      ellipse(17 + recoil, 10 + hover, 3.4, 2.5, state === 'hurt' && f === 0 ? '#fb7185' : '#9333ea');
-      px(21 + recoil, 10 + hover, '#e879f9');
-
-      line(14 + recoil, 8 + hover, 9 + recoil, 2 + hover, '#991b1b');
-      line(13 + recoil, 8 + hover, 9 + recoil, 3 + hover, '#ef4444');
-      px(9 + recoil, 2 + hover, '#fde047');
-      line(22 + recoil, 8 + hover, 27 + recoil, 2 + hover, '#991b1b');
-      line(23 + recoil, 8 + hover, 27 + recoil, 3 + hover, '#ef4444');
-      px(27 + recoil, 2 + hover, '#fde047');
-
-      // Glowing eyes
-      if (state === 'hurt') {
-        line(14 + recoil, 11 + hover, 17 + recoil, 12 + hover, '#ffffff');
-        line(19 + recoil, 12 + hover, 22 + recoil, 11 + hover, '#ffffff');
-      } else {
-        rect(14 + recoil, 11 + hover, 3, 2, '#f59e0b');
-        px(15 + recoil, 11 + hover, '#ffffff');
-        rect(19 + recoil, 11 + hover, 3, 2, '#f59e0b');
-        px(20 + recoil, 11 + hover, '#ffffff');
-      }
-
-      // Anticipation & Crimson-Gold Arcane Orb Charge Attack
-      if (state === 'attack') {
-        if (f === 1) {
-          dither(22 + recoil, 14 + hover, 6, 6, '#fbbf24');
-          px(25 + recoil, 17 + hover, '#fde047');
-        } else if (f === 2 || f === 3) {
-          dither(23 + recoil, 13 + hover, 8, 8, '#f43f5e');
-          ellipse(27 + recoil, 17 + hover, 2.6, 2.6, '#fb7185');
-          rect(26 + recoil, 16 + hover, 2, 2, '#ffffff');
-        }
-      }
-
-      // Trailing ethereal energy wisps beneath legs
-      line(16 + recoil, 23 + hover, 14 + recoil, 27 + hover, '#4c1d95');
-      px(14 + recoil, 28 + hover, '#c084fc');
-      line(20 + recoil, 23 + hover, 22 + recoil, 27 + hover, '#4c1d95');
-      px(22 + recoil, 28 + hover, '#c084fc');
-    },
-    facing === -1
-  );
-}
-
-export function getArmoredDemonSprite(
-  state: 'idle' | 'walk' | 'attack' | 'block' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const maxFrames =
-    state === 'walk'
-      ? 6
-      : state === 'attack' || state === 'death'
-      ? 5
-      : state === 'block' || state === 'hurt'
-      ? 3
-      : 4;
-  const f = ((frame % maxFrames) + maxFrames) % maxFrames;
-  return buildShadedSprite(
-    `demon_armored_v2_${state}_${f}`,
-    36,
-    36,
-    (_n, isLightSide) => (isLightSide ? '#64748b' : '#0f1324'),
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        if (f < 3) {
-          const drop = f * 3;
-          ellipse(18, 22 + drop, 6 - f, 4 - Math.floor(f * 0.5), '#334155');
-          rect(14, 24 + drop, 8, 5 - f, '#1e293b');
-          px(18, 21 + drop, '#fde047');
-        }
-        dither(9 - f, 11 - f, 18 + f * 2, 17, f < 3 ? '#f43f5e' : '#a855f7');
-        for (let i = 0; i < 10; i++) {
-          const ang = (Math.PI * 2 * i) / 10 + f * 0.22;
-          const dist = 4 + f * 3.3;
-          px(
-            Math.round(18 + Math.cos(ang) * dist),
-            Math.round(20 + Math.sin(ang) * dist),
-            i % 2 === 0 ? '#fde047' : '#cbd5e1'
-          );
-        }
-        return;
-      }
-
-      const bob =
-        state === 'idle'
-          ? [0, 1, 1, 0][f]
-          : state === 'walk'
-          ? [0, 1, 0, 0, 1, 0][f]
-          : state === 'block'
-          ? [1, 1, 0][f]
-          : state === 'hurt'
-          ? [-1, 1, 0][f]
-          : [0, -1, 1, 1, 0][f];
-      const shiftX =
-        state === 'attack'
-          ? [-1, -2, 3, 2, 1][f]
-          : state === 'hurt'
-          ? [-2, -2, -1][f]
-          : state === 'block'
-          ? -1
-          : 0;
-
-      // Flowing Crimson War-Mantle with diagonal folds & gold hem glint
-      for (let r = 0; r < 15; r++) {
-        const wave = state === 'walk' ? Math.floor(Math.sin(f + r * 0.3) * 1.2) : state === 'idle' && f % 2 === 1 ? -1 : 0;
-        rect(6 + shiftX + wave, 15 + bob + r, 6, 1, r % 4 < 2 ? '#b91c1c' : '#7f1d1d');
-      }
-      px(6 + shiftX, 29 + bob, '#fde047');
-
-      // Heavy Greaves with knee guards & rim shine
-      if (state === 'walk') {
-        const legA = [-2, -1, 0, 2, 1, 0][f];
-        const legB = [2, 1, 0, -2, -1, 0][f];
-        rect(13 + legA, 26, 4, 6, '#1e293b');
-        rect(14 + legA, 27, 2, 4, '#475569');
-        px(14 + legA, 26, '#94a3b8');
-        rect(19 + legB, 26, 4, 6, '#1e293b');
-        rect(20 + legB, 27, 2, 4, '#64748b');
-        px(22 + legB, 30, '#e2e8f0');
-      } else {
-        rect(13, 26, 4, 6, '#1e293b');
-        rect(14, 27, 2, 4, '#475569');
-        rect(19 + Math.floor(shiftX * 0.5), 26, 4, 6, '#1e293b');
-        rect(20 + Math.floor(shiftX * 0.5), 27, 2, 4, '#64748b');
-        px(22 + Math.floor(shiftX * 0.5), 30, '#e2e8f0');
-      }
-
-      // Layered Obsidian Breastplate + crimson rune engravings + bright right steel rim
-      ellipse(18 + shiftX, 20 + bob, 6.5, 6, '#1e293b');
-      ellipse(17 + shiftX, 19 + bob, 4.5, 4.2, state === 'hurt' && f === 0 ? '#be123c' : '#334155');
-      rect(15 + shiftX, 16 + bob, 3, 3, state === 'hurt' && f === 0 ? '#fb7185' : '#64748b');
-      line(23 + shiftX, 17 + bob, 23 + shiftX, 23 + bob, '#e2e8f0');
-
-      // Glowing Pulsing Furnace Core
-      const coreBright = (state === 'idle' && (f === 1 || f === 2)) || (state === 'attack' && f <= 3);
-      ellipse(18 + shiftX, 20 + bob, coreBright ? 2.6 : 2.1, coreBright ? 2.6 : 2.1, '#e11d48');
-      px(18 + shiftX, 20 + bob, '#fde047');
-      if (coreBright) px(17 + shiftX, 19 + bob, '#ffffff');
-
-      // Spiked Metallic Pauldrons with golden rivets
-      ellipse(11 + shiftX, 14 + bob, 3.4, 2.5, '#334155');
-      rect(10 + shiftX, 13 + bob, 3, 2, '#94a3b8');
-      line(9 + shiftX, 12 + bob, 8 + shiftX, 9 + bob, '#e2e8f0');
-      px(11 + shiftX, 14 + bob, '#fbbf24');
-
-      ellipse(25 + shiftX, 14 + bob, 3.4, 2.5, '#334155');
-      rect(24 + shiftX, 13 + bob, 3, 2, '#94a3b8');
-      line(27 + shiftX, 12 + bob, 28 + shiftX, 9 + bob, '#e2e8f0');
-      px(25 + shiftX, 14 + bob, '#fbbf24');
-
-      // Horned Greathelm with crown crest
-      ellipse(18 + shiftX, 9 + bob, 5.2, 4.3, '#1e293b');
-      ellipse(17 + shiftX, 8 + bob, 3.6, 2.6, '#475569');
-      rect(15 + shiftX, 5 + bob, 4, 2, '#cbd5e1');
-      px(18 + shiftX, 4 + bob, '#fbbf24');
-      line(13 + shiftX, 7 + bob, 8 + shiftX, 2 + bob, '#b45309');
-      px(8 + shiftX, 2 + bob, '#fde047');
-      line(23 + shiftX, 7 + bob, 28 + shiftX, 2 + bob, '#b45309');
-      px(28 + shiftX, 2 + bob, '#fde047');
-
-      // Blazing Visor Slit
-      rect(15 + shiftX, 10 + bob, 7, 2, '#0f1324');
-      rect(16 + shiftX, 10 + bob, 2, 2, '#f43f5e');
-      px(17 + shiftX, 10 + bob, '#fde047');
-      rect(20 + shiftX, 10 + bob, 2, 2, '#f43f5e');
-      px(21 + shiftX, 10 + bob, '#fde047');
-
-      if (state === 'block') {
-        // 3-frame Heavy Rune Tower Shield + shimmering gold/rose ward field
-        rect(22 + shiftX, 11 + bob, 6, 16, '#1e293b');
-        rect(23 + shiftX, 12 + bob, 4, 14, '#475569');
-        rect(24 + shiftX, 14 + bob, 2, 10, '#e2e8f0');
-        dither(27 + shiftX, 10 + bob, 5, 17, f === 1 ? '#fde047' : '#fb7185');
-        rect(24 + shiftX, 17 + bob, 2, 2, '#fde047');
-      } else if (state === 'attack') {
-        if (f === 0 || f === 1) {
-          // Overhead charge wind-up: Demon Greatsword raised high, blade igniting
-          line(21 + shiftX, 14 + bob, 25 + shiftX, 4 + bob, '#94a3b8');
-          line(22 + shiftX, 14 + bob, 26 + shiftX, 4 + bob, '#e2e8f0');
-          px(26 + shiftX, 4 + bob, '#fde047');
-          if (f === 1) dither(23 + shiftX, 3 + bob, 5, 6, '#fbbf24');
-        } else if (f === 2 || f === 3) {
-          // Heavy downward cleave + wide crimson-gold crescent slash
-          line(22 + shiftX, 18 + bob, 31 + shiftX, 26 + bob, '#cbd5e1');
-          dither(26 + shiftX, 12 + bob, 7, 17, '#f43f5e');
-          line(29 + shiftX, 11 + bob, 33 + shiftX, 20 + bob, '#fde047');
-          line(33 + shiftX, 20 + bob, 28 + shiftX, 29 + bob, '#fde047');
-          px(33 + shiftX, 20 + bob, '#ffffff');
-        } else {
-          // Follow-through stance
-          line(23 + shiftX, 18 + bob, 28 + shiftX, 28 + bob, '#64748b');
-          px(28 + shiftX, 28 + bob, '#e2e8f0');
-        }
-      } else {
-        // Ready warblade at side with subtle rune glint
-        line(24 + shiftX, 17 + bob, 27 + shiftX, 27 + bob, '#475569');
-        line(25 + shiftX, 17 + bob, 28 + shiftX, 26 + bob, '#cbd5e1');
-        px(28 + shiftX, 18 + bob, '#f43f5e');
-        px(26 + shiftX, 21 + bob, '#fde047');
-      }
-    },
-    facing === -1
-  );
-}
-
-// ============================================================================
-// 8 NEW STYLIZED DEMON ARCHETYPES (36x36 Modern HD Pixel Art)
-// 1. Ember Imp / Spark Imp     5. Bulwark Demon / Shielded Brute
-// 2. Lantern Wisp / Glow Wisp  6. Rift Spitter / Portal Spitter
-// 3. Vault Crawler / Chain Crawler  7. Phase Stalker / Shadow Leaper
-// 4. Razor Moth / Crystal Bat  8. Aether Drainer / Aether Leech
-// ============================================================================
-
-function getEmberImpSprite(
-  state: 'idle' | 'walk' | 'attack' | 'hurt' | 'death',
+// Legacy demon helpers replaced by 16 high-detail asset demons (see demonAssetSprites.ts).
+// Compact 36x36 fallback helper used only while PNGs finish decoding on frame 0.
+function buildAssetDemonFallback(
+  kind: EnemyKind,
+  state: 'idle' | 'walk' | 'fly' | 'attack' | 'block' | 'hurt' | 'death',
   frame: number,
   facing: 1 | -1
 ): HTMLCanvasElement {
   const f = ((frame % 4) + 4) % 4;
   return buildShadedSprite(
-    `demon_ember_imp_${state}_${f}`,
+    `demon_fb_${kind}_${state}_${f}`,
     36,
     36,
     demonSelOut,
     ({ px, rect, line, ellipse, dither }) => {
       if (state === 'death') {
-        dither(10 - f, 12 - f, 16 + f * 2, 16, '#fb923c');
-        for (let i = 0; i < 8; i++) {
-          const ang = (Math.PI * 2 * i) / 8 + f * 0.4;
-          const dist = 4 + f * 3.4;
-          px(Math.round(18 + Math.cos(ang) * dist), Math.round(19 + Math.sin(ang) * dist), i % 2 === 0 ? '#fde047' : '#f97316');
-        }
+        dither(10 - f, 12 - f, 16 + f * 2, 16, '#c084fc');
         return;
       }
-      const bob = state === 'walk' ? [0, -1, 0, 1][f] : state === 'attack' ? [1, -2, 0, 1][f] : [0, 1, 1, 0][f];
-      const lunge = state === 'attack' ? [-2, 3, 4, 1][f] : 0;
-      const step = state === 'walk' ? [-2, 0, 2, 0][f] : 0;
-
-      // Ember sparks trailing behind
-      px(10 + lunge, 19 + bob, f % 2 === 0 ? '#fde047' : '#fb923c');
-      px(8 + lunge, 22 + bob, '#f97316');
-
-      // Nimble legs
-      line(15 + step, 25 + bob, 14 + step, 31, '#2e1065');
-      rect(13 + step, 30, 3, 2, '#581c87');
-      line(20 - step, 25 + bob, 21 - step, 31, '#581c87');
-      rect(20 - step, 30, 3, 2, '#9333ea');
-
-      // Obsidian torso with glowing orange magma cracks
-      ellipse(18 + lunge, 21 + bob, 4.8, 5, '#2e1065');
-      ellipse(17 + lunge, 20 + bob, 3.4, 3.6, state === 'hurt' ? '#e11d48' : '#4c1d95');
-      line(16 + lunge, 18 + bob, 19 + lunge, 23 + bob, '#f97316');
-      px(18 + lunge, 21 + bob, '#fde047');
-      line(22 + lunge, 18 + bob, 22 + lunge, 23 + bob, '#fb923c');
-
-      // Horned head + glowing magma eyes
-      ellipse(18 + lunge, 12 + bob, 5, 4.2, '#2e1065');
-      ellipse(17 + lunge, 11 + bob, 3.4, 2.8, '#581c87');
-      line(14 + lunge, 9 + bob, 10 + lunge, 4 + bob, '#c2410c');
-      px(10 + lunge, 4 + bob, '#fde047');
-      line(22 + lunge, 9 + bob, 26 + lunge, 4 + bob, '#c2410c');
-      px(26 + lunge, 4 + bob, '#fde047');
-      rect(15 + lunge, 11 + bob, 2, 2, '#fb923c');
-      px(16 + lunge, 11 + bob, '#ffffff');
-      rect(19 + lunge, 11 + bob, 2, 2, '#fb923c');
-      px(20 + lunge, 11 + bob, '#ffffff');
-
-      // Fiery lunge claw
-      if (state === 'attack' && (f === 1 || f === 2)) {
-        line(21 + lunge, 19 + bob, 29 + lunge, 17 + bob, '#fb923c');
-        px(30 + lunge, 17 + bob, '#ffffff');
-      } else {
-        line(21 + lunge, 20 + bob, 25 + lunge, 22 + bob, '#f97316');
-      }
-    },
-    facing === -1
-  );
-}
-
-function getLanternWispSprite(
-  state: 'fly' | 'attack' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const f = ((frame % 4) + 4) % 4;
-  return buildShadedSprite(
-    `demon_lantern_wisp_${state}_${f}`,
-    36,
-    36,
-    (_n, isLightSide) => (isLightSide ? '#c084fc' : '#2e1065'),
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        dither(11 - f, 11 - f, 14 + f * 2, 14 + f * 2, '#c084fc');
-        px(18, 17, '#ffffff');
-        return;
-      }
-      const hover = [0, -1, -2, -1][f];
-      const flameTip = [0, 1, -1, 1][f];
-
-      // Outer floating purple flame halo
-      dither(11, 10 + hover, 14, 15, '#9333ea');
-      ellipse(18, 18 + hover, 6.2, 6.8, '#581c87');
-      ellipse(17, 17 + hover, 4.8, 5.2, state === 'hurt' ? '#f43f5e' : '#7e22ce');
-      // Wispy upper flame tongue
-      line(18, 11 + hover, 17 + flameTip, 5 + hover, '#a855f7');
-      line(19, 12 + hover, 20 + flameTip, 7 + hover, '#e879f9');
-      px(17 + flameTip, 5 + hover, '#fde047');
-
-      // Lower trailing flame ribbons
-      line(15, 24 + hover, 13, 29 + hover, '#6b21a8');
-      line(18, 25 + hover, 18, 31 + hover, '#a855f7');
-      line(21, 24 + hover, 23, 29 + hover, '#6b21a8');
-
-      // Mischievous glowing demonic face inside the flame
-      rect(14, 16 + hover, 3, 2, '#fde047');
-      px(15, 16 + hover, '#ffffff');
-      rect(19, 16 + hover, 3, 2, '#fde047');
-      px(20, 16 + hover, '#ffffff');
-      line(15, 20 + hover, 17, 21 + hover, '#f0abfc');
-      line(18, 21 + hover, 21, 20 + hover, '#f0abfc');
-
-      if (state === 'attack' && (f === 1 || f === 2)) {
-        ellipse(25, 17 + hover, 3, 3, '#e879f9');
-        px(25, 17 + hover, '#ffffff');
-      }
+      const bob = state === 'fly' ? [0, -1, -2, -1][f] : state === 'walk' ? [0, -1, 0, 1][f] : 0;
+      const colMap: Partial<Record<EnemyKind, [string, string]>> = {
+        imp_archer: ['#7e22ce', '#fde047'],
+        soul_censer_wraith: ['#0284c7', '#67e8f9'],
+        venom_reptile_brute: ['#15803d', '#84cc16'],
+        steel_juggernaut: ['#334155', '#f43f5e'],
+        shadow_blade_fiend: ['#581c87', '#e879f9'],
+        crystal_behemoth: ['#4c1d95', '#f472b6'],
+        bone_reaver: ['#78350f', '#fde68a'],
+        abyssal_tendril_horror: ['#164e63', '#22d3ee'],
+        crimson_wing_imp: ['#9f1239', '#fb7185'],
+        hellfire_hound: ['#9a3412', '#fb923c'],
+        rune_scythe_reaper: ['#4c1d95', '#c084fc'],
+        flame_whip_knight: ['#7f1d1d', '#fb923c'],
+        dread_horn_knight: ['#450a0a', '#fbbf24'],
+        obsidian_gargoyle: ['#3f1d2b', '#e11d48'],
+        magma_flame_brute: ['#7c2d12', '#fbbf24'],
+        twin_flame_warlock: ['#581c87', '#e879f9'],
+        frost_wraith: ['#0284c7', '#67e8f9'],
+        thunder_fiend: ['#0369a1', '#fef08a'],
+        sand_reaver: ['#b45309', '#fde047'],
+        swamp_horror: ['#3f6212', '#a3e635'],
+        soul_leech: ['#581c87', '#e879f9'],
+        crimson_butcher: ['#991b1b', '#fb7185'],
+        spider_queen: ['#6b21a8', '#e879f9'],
+        plague_doctor: ['#166534', '#4ade80'],
+        lava_stalker: ['#9a3412', '#fb923c'],
+        phantom_rider: ['#0e7490', '#67e8f9'],
+        rune_breaker: ['#155e75', '#22d3ee'],
+        blood_raven: ['#881337', '#fb7185'],
+        frostfang_beast: ['#075985', '#67e8f9'],
+        chaos_mimic: ['#701a75', '#f472b6'],
+        obsidian_golem: ['#1e1b2e', '#ef4444'],
+        star_devourer: ['#1e3a8a', '#38bdf8'],
+      };
+      const [bodyC, glowC] = colMap[kind] ?? ['#581c87', '#e879f9'];
+      rect(14, 24, 3, 7, '#1e1b4b');
+      rect(19, 24, 3, 7, '#312e81');
+      ellipse(18, 18 + bob, 6, 6.2, state === 'hurt' ? '#f43f5e' : bodyC);
+      ellipse(18, 10 + bob, 4.6, 4.2, bodyC);
+      rect(19, 9 + bob, 3, 2, glowC);
+      line(14, 7 + bob, 10, 3 + bob, glowC);
+      line(22, 7 + bob, 26, 3 + bob, glowC);
+      px(25, 17 + bob, glowC);
     },
     facing === -1
   );
@@ -1780,6 +1294,45 @@ function getVaultCrawlerSprite(
   );
 }
 
+function getSunPyromancerSprite(
+  state: 'fly' | 'attack' | 'hurt' | 'death',
+  frame: number,
+  facing: 1 | -1
+): HTMLCanvasElement {
+  const f = ((frame % 4) + 4) % 4;
+  return buildShadedSprite(
+    `demon_sun_pyromancer_${state}_${f}`,
+    36,
+    36,
+    (_n, isLightSide) => (isLightSide ? '#fde047' : '#451a03'),
+    ({ px, rect, line, ellipse, dither }) => {
+      if (state === 'death') {
+        dither(9 - f, 9 - f, 18 + f * 2, 18, '#fb923c');
+        return;
+      }
+      const bob = [0, -1, 0, 1][f];
+      // Solar halo behind cowl
+      ellipse(18, 12 + bob, 7.5, 6.5, '#7c2d12');
+      ellipse(18, 12 + bob, 5.5, 4.8, '#f97316');
+      // Flowing ember robes
+      ellipse(18, 22 + bob, 6, 7.5, '#431407');
+      ellipse(17, 21 + bob, 4.4, 6, state === 'hurt' ? '#e11d48' : '#b45309');
+      rect(16, 17 + bob, 4, 9, '#f59e0b');
+      // Hooded head + solar eyes
+      ellipse(18, 12 + bob, 4.5, 4.2, '#292524');
+      rect(16, 11 + bob, 2, 2, '#fde047');
+      px(16, 11 + bob, '#ffffff');
+      rect(19, 11 + bob, 2, 2, '#fde047');
+      px(19, 11 + bob, '#ffffff');
+      // Sunstaff & flame orb
+      line(25, 29 + bob, 25, 11 + bob, '#d97706');
+      ellipse(25, 9 + bob, state === 'attack' ? 3.5 : 2.6, state === 'attack' ? 3.5 : 2.6, '#fb923c');
+      px(25, 9 + bob, '#fef08a');
+    },
+    facing === -1
+  );
+}
+
 function getRazorMothSprite(
   state: 'fly' | 'attack' | 'hurt' | 'death',
   frame: number,
@@ -1820,53 +1373,6 @@ function getRazorMothSprite(
       // Antennae crests
       line(16, 12 + hover, 13, 7 + hover, '#38bdf8');
       line(20, 12 + hover, 23, 7 + hover, '#38bdf8');
-    },
-    facing === -1
-  );
-}
-
-function getBulwarkDemonSprite(
-  state: 'idle' | 'walk' | 'attack' | 'block' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const f = ((frame % 4) + 4) % 4;
-  return buildShadedSprite(
-    `demon_bulwark_${state}_${f}`,
-    36,
-    36,
-    (_n, isLightSide) => (isLightSide ? '#94a3b8' : '#0f172a'),
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        dither(8 - f, 10 - f, 20 + f * 2, 18, '#fb7185');
-        return;
-      }
-      const bob = state === 'walk' ? [0, 1, 0, 1][f] : 0;
-      // Heavy boots
-      rect(12, 26, 5, 6, '#1e293b');
-      rect(19, 26, 5, 6, '#334155');
-      // Bulky armor torso
-      ellipse(17, 19 + bob, 6.8, 6.2, '#1e293b');
-      ellipse(16, 18 + bob, 5, 4.4, state === 'hurt' ? '#e11d48' : '#475569');
-      rect(14, 15 + bob, 4, 2, '#cbd5e1');
-      // Pauldrons + helm
-      ellipse(11, 14 + bob, 3.6, 2.6, '#334155');
-      ellipse(17, 9 + bob, 5, 4, '#1e293b');
-      rect(15, 9 + bob, 6, 2, '#0f172a');
-      rect(16, 9 + bob, 2, 2, '#fb7185');
-      px(17, 9 + bob, '#fde047');
-      line(13, 6 + bob, 9, 2 + bob, '#f59e0b');
-      line(21, 6 + bob, 25, 2 + bob, '#f59e0b');
-
-      // Large front Rune Tower Shield / Energy Barrier
-      rect(22, 10 + bob, 6, 18, '#334155');
-      rect(23, 11 + bob, 4, 16, '#64748b');
-      rect(24, 13 + bob, 2, 12, '#e2e8f0');
-      rect(24, 17 + bob, 2, 3, '#38bdf8');
-      if (state === 'block' || state === 'idle' || state === 'walk') {
-        dither(27, 9 + bob, 5, 19, f % 2 === 0 ? '#38bdf8' : '#c084fc');
-        line(29, 9 + bob, 29, 28 + bob, '#7dd3fc');
-      }
     },
     facing === -1
   );
@@ -1917,46 +1423,6 @@ function getRiftSpitterSprite(
   );
 }
 
-function getPhaseStalkerSprite(
-  state: 'idle' | 'walk' | 'attack' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const f = ((frame % 4) + 4) % 4;
-  return buildShadedSprite(
-    `demon_phase_stalker_${state}_${f}`,
-    36,
-    36,
-    (_n, isLightSide) => (isLightSide ? '#f472b6' : '#090d1f'),
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        dither(9 - f, 8 - f, 18 + f * 2, 20, '#c084fc');
-        return;
-      }
-      const flicker = f % 2 === 1 ? -1 : 0;
-      const lunge = state === 'attack' ? 3 : 0;
-      // Ghostly phase echo trails
-      dither(7 + lunge, 10, 7, 18, '#6b21a8');
-      // Slim agile shadow-assassin silhouette
-      line(16 + lunge, 23, 14 + lunge, 31, '#1e1b4b');
-      line(20 + lunge, 23, 22 + lunge, 31, '#312e81');
-      ellipse(18 + lunge + flicker, 18, 3.6, 5.5, '#1e1b4b');
-      ellipse(18 + lunge + flicker, 17, 2.4, 4.2, state === 'hurt' ? '#f43f5e' : '#4c1d95');
-      // Razor shoulder blades & horned hood
-      line(14 + lunge, 15, 9 + lunge, 10, '#c084fc');
-      line(21 + lunge, 15, 25 + lunge, 11, '#f472b6');
-      ellipse(19 + lunge, 10, 4, 3.6, '#1e1b4b');
-      rect(18 + lunge, 9, 2, 2, '#f43f5e');
-      px(19 + lunge, 9, '#ffffff');
-      rect(21 + lunge, 9, 2, 2, '#f43f5e');
-      // Phase claw blade
-      line(21 + lunge, 18, 29 + lunge, state === 'attack' ? 16 : 21, '#f472b6');
-      px(30 + lunge, state === 'attack' ? 16 : 21, '#ffffff');
-    },
-    facing === -1
-  );
-}
-
 function getAetherDrainerSprite(
   state: 'walk' | 'attack' | 'hurt' | 'death',
   frame: number,
@@ -1987,188 +1453,6 @@ function getAetherDrainerSprite(
       rect(25, 25 + squirm, 2, 2, '#fde047');
       px(27, 24 + squirm, '#ffffff');
       px(27, 27 + squirm, '#ffffff');
-    },
-    facing === -1
-  );
-}
-
-function getBriarBruteSprite(
-  state: 'idle' | 'walk' | 'attack' | 'block' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const f = ((frame % 4) + 4) % 4;
-  return buildShadedSprite(
-    `demon_briar_brute_${state}_${f}`,
-    36,
-    36,
-    (_n, isLightSide) => (isLightSide ? '#65a30d' : '#052e16'),
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        dither(8 - f, 10 - f, 20 + f * 2, 18, '#4ade80');
-        for (let i = 0; i < 6; i++) {
-          const a = (Math.PI * 2 * i) / 6 + f * 0.3;
-          px(Math.round(18 + Math.cos(a) * (4 + f * 3)), Math.round(18 + Math.sin(a) * (4 + f * 3)), '#bef264');
-        }
-        return;
-      }
-      const bob = state === 'walk' ? [0, 1, 0, -1][f] : 0;
-      const lunge = state === 'attack' ? [0, -1, 3, 2][f] : 0;
-      // Heavy moss-covered roots & legs
-      rect(11, 25, 5, 7, '#14532d');
-      rect(20 + lunge, 25, 5, 7, '#166534');
-      // Broad gnarled wood-and-iron torso
-      ellipse(17 + lunge, 18 + bob, 7, 6.5, '#14532d');
-      ellipse(16 + lunge, 17 + bob, 5.2, 4.8, state === 'hurt' ? '#e11d48' : '#365314');
-      line(13 + lunge, 14 + bob, 20 + lunge, 21 + bob, '#84cc16');
-      // Horned timber skull + blazing amber eyes
-      ellipse(17 + lunge, 9 + bob, 5, 4, '#14532d');
-      line(13 + lunge, 7 + bob, 8 + lunge, 2 + bob, '#65a30d');
-      px(8 + lunge, 2 + bob, '#bef264');
-      line(21 + lunge, 7 + bob, 26 + lunge, 2 + bob, '#65a30d');
-      px(26 + lunge, 2 + bob, '#bef264');
-      rect(15 + lunge, 9 + bob, 2, 2, '#fde047');
-      rect(19 + lunge, 9 + bob, 2, 2, '#fde047');
-      // Thorny iron-oak tower shield & heavy club
-      rect(22 + lunge, 11 + bob, 6, 17, '#3f6212');
-      rect(23 + lunge, 12 + bob, 4, 15, '#65a30d');
-      px(28 + lunge, 13 + bob, '#bef264');
-      px(28 + lunge, 20 + bob, '#bef264');
-      if (state === 'attack' && (f === 2 || f === 3)) {
-        dither(25 + lunge, 11 + bob, 7, 16, '#f43f5e');
-        line(29 + lunge, 10 + bob, 32 + lunge, 19 + bob, '#fde047');
-      }
-    },
-    facing === -1
-  );
-}
-
-function getSunPyromancerSprite(
-  state: 'fly' | 'attack' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const f = ((frame % 4) + 4) % 4;
-  return buildShadedSprite(
-    `demon_sun_pyro_${state}_${f}`,
-    36,
-    36,
-    (_n, isLightSide) => (isLightSide ? '#fbbf24' : '#450a0a'),
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        dither(9 - f, 9 - f, 18 + f * 2, 18, '#f97316');
-        px(18, 18, '#fef08a');
-        return;
-      }
-      const hover = [0, -1, -2, -1][f];
-      // Spinning golden solar halo behind cultist
-      ellipse(18, 15 + hover, 8, 8, '#7c2d12');
-      ellipse(18, 15 + hover, 6, 6, '#ea580c');
-      ellipse(18, 15 + hover, 4, 4, '#290c14');
-      // Flowing crimson-gold sand robes
-      for (let r = 0; r < 14; r++) {
-        const w = 3 + Math.floor(r * 0.28);
-        rect(18 - w, 17 + hover + r, w * 2, 1, r % 3 === 0 ? '#b91c1c' : '#7f1d1d');
-      }
-      rect(15, 29 + hover, 6, 2, '#fbbf24');
-      // Golden sun-mask & blazing eyes
-      ellipse(18, 11 + hover, 4.5, 4.2, state === 'hurt' ? '#f43f5e' : '#b45309');
-      rect(16, 10 + hover, 2, 2, '#fef08a');
-      px(17, 10 + hover, '#ffffff');
-      rect(19, 10 + hover, 2, 2, '#fef08a');
-      // Solar flame staff & casting flare
-      line(23, 25 + hover, 27, 8 + hover, '#d97706');
-      ellipse(27, 7 + hover, state === 'attack' ? 3.5 : 2.2, state === 'attack' ? 3.5 : 2.2, '#f97316');
-      px(27, 7 + hover, '#ffffff');
-    },
-    facing === -1
-  );
-}
-
-function getCoreJuggernautSprite(
-  state: 'idle' | 'walk' | 'attack' | 'block' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const f = ((frame % 4) + 4) % 4;
-  return buildShadedSprite(
-    `demon_core_juggernaut_${state}_${f}`,
-    36,
-    36,
-    (_n, isLightSide) => (isLightSide ? '#fb7185' : '#0c0612'),
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        dither(7 - f, 8 - f, 22 + f * 2, 20, '#f43f5e');
-        return;
-      }
-      const bob = state === 'walk' ? [0, 1, 0, 1][f] : 0;
-      const slam = state === 'attack' ? [0, -2, 3, 2][f] : 0;
-      // Colossal obsidian-magma legs
-      rect(11, 24, 5, 8, '#1e1b2e');
-      rect(20, 24, 5, 8, '#2d1f3d');
-      // Massive furnace-plated torso with glowing crimson magma veins
-      ellipse(18, 18 + bob + slam, 8, 7.2, '#1c1229');
-      ellipse(17, 17 + bob + slam, 6.2, 5.4, state === 'hurt' ? '#f43f5e' : '#3b1d36');
-      ellipse(18, 18 + bob + slam, 2.8, 2.8, '#fb923c');
-      px(18, 18 + bob + slam, '#ffffff');
-      // Giant spiked magma pauldrons
-      ellipse(10, 13 + bob + slam, 4.2, 3.4, '#4c1d2e');
-      ellipse(26, 13 + bob + slam, 4.2, 3.4, '#4c1d2e');
-      line(8, 11 + bob + slam, 5, 6 + bob + slam, '#f43f5e');
-      line(28, 11 + bob + slam, 31, 6 + bob + slam, '#f43f5e');
-      // Crowned horned magma helm
-      ellipse(18, 9 + bob + slam, 5, 4, '#1c1229');
-      rect(15, 9 + bob + slam, 6, 2, '#f43f5e');
-      px(17, 9 + bob + slam, '#fef08a');
-      px(20, 9 + bob + slam, '#fef08a');
-      // Giant siege hammer fist
-      rect(25, 16 + bob + slam, 6, 11, '#475569');
-      rect(26, 18 + bob + slam, 4, 7, '#f97316');
-      if (state === 'attack' && f >= 2) {
-        dither(22, 24, 12, 8, '#fde047');
-      }
-    },
-    facing === -1
-  );
-}
-
-function getVoidValkyrieSprite(
-  state: 'fly' | 'attack' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const f = ((frame % 4) + 4) % 4;
-  return buildShadedSprite(
-    `demon_void_valkyrie_${state}_${f}`,
-    36,
-    36,
-    (_n, isLightSide) => (isLightSide ? '#f472b6' : '#1b072e'),
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        dither(8 - f, 8 - f, 20 + f * 2, 18, '#e879f9');
-        return;
-      }
-      const wing = [-4, -1, 4, 0][f];
-      const hover = [0, -1, -2, -1][f];
-      // Swept crimson-feather razor wings
-      for (const s of [-1, 1]) {
-        const wx = 18 + s * 3;
-        line(wx, 14 + hover, wx + s * 12, 6 + wing + hover, '#9f1239');
-        line(wx, 15 + hover, wx + s * 11, 10 + wing + hover, '#e11d48');
-        line(wx, 16 + hover, wx + s * 9, 14 + wing + hover, '#f472b6');
-        px(wx + s * 12, 6 + wing + hover, '#ffffff');
-      }
-      // Sleek obsidian-rose armored body
-      ellipse(18, 17 + hover, 4, 5.5, '#3b0764');
-      ellipse(18, 16 + hover, 2.8, 4, state === 'hurt' ? '#ffffff' : '#be123c');
-      // Helmed Valkyrie head + twin plumes
-      ellipse(18, 10 + hover, 4, 3.6, '#1e1b4b');
-      line(15, 8 + hover, 10, 3 + hover, '#f43f5e');
-      line(21, 8 + hover, 26, 3 + hover, '#f43f5e');
-      rect(17, 10 + hover, 3, 2, '#fef08a');
-      // Long crimson-white energy lance
-      line(14, 21 + hover, 32, state === 'attack' ? 16 + hover : 19 + hover, '#f43f5e');
-      line(22, 19 + hover, 33, state === 'attack' ? 16 + hover : 19 + hover, '#ffffff');
     },
     facing === -1
   );
@@ -2256,44 +1540,6 @@ function getAstralTemplarSprite(
   );
 }
 
-function getPrismSeraphSprite(
-  state: 'fly' | 'attack' | 'hurt' | 'death',
-  frame: number,
-  facing: 1 | -1
-): HTMLCanvasElement {
-  const f = ((frame % 4) + 4) % 4;
-  return buildShadedSprite(
-    `demon_prism_seraph_${state}_${f}`,
-    36,
-    36,
-    (_n, isLightSide) => (isLightSide ? '#e0f2fe' : '#1e1b4b'),
-    ({ px, rect, line, ellipse, dither }) => {
-      if (state === 'death') {
-        dither(8 - f, 8 - f, 20 + f * 2, 20, '#67e8f9');
-        return;
-      }
-      const flap = [-4, 0, 4, 0][f];
-      const hover = [0, -1, -2, -1][f];
-      // Four crystalline prism wings
-      for (const s of [-1, 1]) {
-        line(18 + s * 3, 14 + hover, 18 + s * 13, 6 + flap + hover, '#38bdf8');
-        line(18 + s * 3, 17 + hover, 18 + s * 11, 14 + flap + hover, '#e879f9');
-        line(18 + s * 3, 20 + hover, 18 + s * 9, 22 - flap + hover, '#fde047');
-        px(18 + s * 13, 6 + flap + hover, '#ffffff');
-      }
-      // Geometric faceted crystal diamond core body
-      line(18, 7 + hover, 23, 16 + hover, '#0284c7');
-      line(23, 16 + hover, 18, 27 + hover, '#0284c7');
-      line(18, 27 + hover, 13, 16 + hover, '#0284c7');
-      line(13, 16 + hover, 18, 7 + hover, '#0284c7');
-      ellipse(18, 16 + hover, 4, 6, state === 'hurt' ? '#f43f5e' : '#38bdf8');
-      rect(17, 13 + hover, 2, 5, '#ffffff');
-      px(18, 12 + hover, '#fde047');
-    },
-    facing === -1
-  );
-}
-
 // ============================================================================
 // WORLDS 5-10 EXCLUSIVE DEMON SPRITES (36 Bespoke Animated Pixel Sprites)
 // ============================================================================
@@ -2344,30 +1590,7 @@ function getWorld5to10EnemySprite(
   facing: 1 | -1
 ): HTMLCanvasElement | null {
   switch (kind) {
-    // ---------------- WORLD 5: TWILIGHT ENT CITADEL (Image 1 & 3) ----------------
-    case 'mushroom_brute':
-      return buildCustomDemon('mushroom_brute', '#fca5a5', '#2a0a0a', '#ef4444', state, frame, facing, ({ px, rect, ellipse, line }, f, st) => {
-        const bob = st === 'walk' ? [0, 1, 0, -1][f] : 0;
-        const slam = st === 'attack' ? [0, -2, 3, 1][f] : 0;
-        // Root legs
-        rect(12, 25, 4, 7, '#5c4033');
-        rect(20, 25, 4, 7, '#78523d');
-        // Mushroom stalk body
-        ellipse(18, 22 + bob + slam, 6, 5.5, st === 'hurt' ? '#f43f5e' : '#f5d0a9');
-        rect(16, 19 + bob + slam, 2, 2, '#1e1b4b');
-        px(16, 19 + bob + slam, '#fde047');
-        rect(20, 19 + bob + slam, 2, 2, '#1e1b4b');
-        px(20, 19 + bob + slam, '#fde047');
-        // Wide spotted red cap
-        ellipse(18, 12 + bob + slam, 10.5, 5.8, '#b91c1c');
-        ellipse(17, 11 + bob + slam, 8, 4, '#ef4444');
-        rect(12, 9 + bob + slam, 3, 2, '#fef3c7');
-        rect(19, 8 + bob + slam, 3, 2, '#fef3c7');
-        rect(24, 11 + bob + slam, 2, 2, '#fef3c7');
-        if (st === 'attack') {
-          line(8, 26, 28, 26, '#fb923c');
-        }
-      });
+    // ---------------- WORLD 5: TWILIGHT ENT CITADEL ----------------
     case 'canopy_bat':
       return buildCustomDemon('canopy_bat', '#e879f9', '#1e082b', '#c084fc', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
         const flap = [-5, -1, 5, 1][f];
@@ -2384,20 +1607,6 @@ function getWorld5to10EnemySprite(
         rect(19, 15 + hov, 2, 2, '#f43f5e');
         px(17, 19 + hov, '#ffffff');
         px(19, 19 + hov, '#ffffff');
-      });
-    case 'moss_zombie':
-      return buildCustomDemon('moss_zombie', '#86efac', '#0a2614', '#4ade80', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const limp = st === 'walk' ? [0, 1, -1, 0][f] : 0;
-        const lunge = st === 'attack' ? [0, 1, 3, 2][f] : 0;
-        rect(14, 25, 3, 7, '#166534');
-        rect(19 + lunge, 25, 3, 7, '#15803d');
-        ellipse(17 + lunge, 19 + limp, 4.5, 6, st === 'hurt' ? '#f43f5e' : '#14532d');
-        rect(14 + lunge, 14 + limp, 6, 3, '#4ade80');
-        ellipse(18 + lunge, 11 + limp, 4.2, 4, '#22c55e');
-        px(19 + lunge, 10 + limp, '#fde047');
-        // Clawed zombie arms outstretched
-        line(20 + lunge, 17 + limp, 29 + lunge, 15 + limp, '#4ade80');
-        px(29 + lunge, 15 + limp, '#dcfce7');
       });
     case 'thorn_weaver':
       return buildCustomDemon('thorn_weaver', '#bef264', '#122409', '#84cc16', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
@@ -2449,19 +1658,7 @@ function getWorld5to10EnemySprite(
         px(24 + lunge, 18 + bob, '#a855f7');
       });
 
-    // ---------------- WORLD 6: OBSIDIAN ALCHEMY LAB (Image 1 & 2) ----------------
-    case 'slime_larva':
-      return buildCustomDemon('slime_larva', '#67e8f9', '#083344', '#22d3ee', state, frame, facing, ({ px, rect, ellipse }, f, st) => {
-        const squish = [0, 1, 0, -1][f];
-        ellipse(18, 24 + squish, 9 - squish, 5 + squish, st === 'hurt' ? '#f43f5e' : '#0891b2');
-        ellipse(17, 23 + squish, 7, 3.5, '#22d3ee');
-        // Magenta crystal spines along back
-        rect(12, 16 + squish, 2, 4, '#e879f9');
-        rect(16, 15 + squish, 2, 5, '#d946ef');
-        rect(20, 17 + squish, 2, 4, '#e879f9');
-        rect(22, 22 + squish, 3, 2, '#cffafe');
-        px(24, 22 + squish, '#082f49');
-      });
+    // ---------------- WORLD 6: OBSIDIAN ALCHEMY LAB ----------------
     case 'failed_homunculus':
       return buildCustomDemon('failed_homunculus', '#fda4af', '#24091e', '#f43f5e', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
         const bob = [0, 1, 0, -1][f];
@@ -2475,39 +1672,6 @@ function getWorld5to10EnemySprite(
         line(22 + atk, 18 + bob, 30 + atk, 16 + bob, '#38bdf8');
         px(30 + atk, 16 + bob, '#ffffff');
       });
-    case 'plague_alchemist':
-      return buildCustomDemon('plague_alchemist', '#a855f7', '#0f0721', '#c084fc', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const hov = [0, -1, -2, -1][f];
-        for (let r = 0; r < 14; r++) {
-          const w = 3 + Math.floor(r * 0.25);
-          rect(18 - w, 17 + hov + r, w * 2, 1, r % 2 === 0 ? '#4c1d95' : '#2e1065');
-        }
-        ellipse(18, 11 + hov, 4.5, 4, st === 'hurt' ? '#f43f5e' : '#6b21a8');
-        // Pointed plague beak mask
-        line(20, 11 + hov, 25, 13 + hov, '#e2e8f0');
-        px(19, 10 + hov, '#38bdf8');
-        // Glowing vial tank on back & flask
-        rect(10, 15 + hov, 4, 8, '#0284c7');
-        rect(11, 16 + hov, 2, 6, '#67e8f9');
-        ellipse(25, 18 + hov, 2.5, 2.5, st === 'attack' ? '#e879f9' : '#22d3ee');
-      });
-    case 'crystal_hound':
-      return buildCustomDemon('crystal_hound', '#c084fc', '#140826', '#d946ef', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const stride = [0, 3, 0, -3][f];
-        const lunge = st === 'attack' ? 3 : 0;
-        line(11, 24, 10 + stride, 30, '#4c1d95');
-        line(14, 24, 14 - stride, 30, '#581c87');
-        line(22, 24, 21 + stride, 30, '#4c1d95');
-        line(25, 24, 26 - stride, 30, '#7e22ce');
-        ellipse(18 + lunge, 21, 7.8, 4.4, st === 'hurt' ? '#f43f5e' : '#3b0764');
-        line(12 + lunge, 17, 9 + lunge, 10, '#c084fc');
-        line(16 + lunge, 16, 15 + lunge, 8, '#e879f9');
-        line(20 + lunge, 17, 21 + lunge, 10, '#a855f7');
-        px(15 + lunge, 8, '#ffffff');
-        ellipse(25 + lunge, 17, 4.2, 3.4, '#581c87');
-        rect(26 + lunge, 16, 2, 2, '#fde047');
-        px(29 + lunge, 19, '#ffffff');
-      });
     case 'spore_eye':
       return buildCustomDemon('spore_eye', '#f0abfc', '#1e0836', '#e879f9', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
         const hov = [0, -1, -2, -1][f];
@@ -2519,22 +1683,6 @@ function getWorld5to10EnemySprite(
         line(14, 21 + hov, 12 + (f % 2) * 2, 30 + hov, '#a855f7');
         line(18, 22 + hov, 18 - (f % 2), 31 + hov, '#c084fc');
         line(22, 21 + hov, 24 - (f % 2) * 2, 30 + hov, '#a855f7');
-      });
-    case 'bio_juggernaut':
-      return buildCustomDemon('bio_juggernaut', '#38bdf8', '#09152b', '#06b6d4', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const bob = st === 'walk' ? [0, 1, 0, 1][f] : 0;
-        const slam = st === 'attack' ? [0, -2, 3, 2][f] : 0;
-        rect(11, 24, 5, 8, '#1e293b');
-        rect(20, 24, 5, 8, '#334155');
-        ellipse(18, 17 + bob + slam, 8.2, 7.2, st === 'hurt' ? '#f43f5e' : '#312e81');
-        // Glass mutagen dome core
-        ellipse(18, 16 + bob + slam, 4.2, 4.2, '#0284c7');
-        ellipse(18, 15 + bob + slam, 2.5, 2.5, '#67e8f9');
-        px(17, 14 + bob + slam, '#ffffff');
-        // Heavy crystal gauntlet
-        rect(25, 16 + bob + slam, 6, 11, '#4c1d95');
-        rect(26, 18 + bob + slam, 4, 7, '#e879f9');
-        line(9, 12 + bob + slam, 6, 6 + bob + slam, '#c084fc');
       });
 
     // ---------------- WORLD 7: ASTRAL CLOCKTOWER (Image 1) ----------------
@@ -2609,21 +1757,6 @@ function getWorld5to10EnemySprite(
         px(26 + heave, 8 + bob + heave, '#fb923c');
         px(27 + heave, 7 + bob + heave, '#fef08a');
       });
-    case 'royal_guard':
-      return buildCustomDemon('royal_guard', '#38bdf8', '#09112b', '#60a5fa', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const bob = st === 'walk' ? [0, 1, 0, 1][f] : 0;
-        const atk = st === 'attack' ? [0, -1, 3, 2][f] : 0;
-        rect(12, 24, 4, 8, '#1e3a8a');
-        rect(20 + atk, 24, 4, 8, '#1d4ed8');
-        ellipse(18 + atk, 17 + bob, 6.2, 6.2, st === 'hurt' ? '#f43f5e' : '#1e40af');
-        rect(15 + atk, 14 + bob, 6, 5, '#fbbf24');
-        ellipse(18 + atk, 8 + bob, 4.5, 4.2, '#eab308');
-        rect(19 + atk, 8 + bob, 3, 2, '#67e8f9');
-        // Heavy Brass Halberd + Shield
-        line(24 + atk, 27, 27 + atk, 4 + bob, '#cbd5e1');
-        line(27 + atk, 5 + bob, 31 + atk, 9 + bob, '#fde047');
-        px(27 + atk, 4 + bob, '#ffffff');
-      });
 
     // ---------------- WORLD 8: TOXIC NECROPOLIS (Image 1) ----------------
     case 'plague_rat':
@@ -2638,32 +1771,6 @@ function getWorld5to10EnemySprite(
         rect(13 + (st === 'walk' ? f % 2 : 0), 26, 3, 4, '#581c87');
         rect(21 - (st === 'walk' ? f % 2 : 0) + lunge, 26, 3, 4, '#7e22ce');
       });
-    case 'scorpion_stalker':
-      return buildCustomDemon('scorpion_stalker', '#4ade80', '#062111', '#22c55e', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const scurry = [0, 1, -1, 0][f];
-        const sting = st === 'attack' ? 3 : 0;
-        ellipse(17, 23, 6.5, 4, st === 'hurt' ? '#f43f5e' : '#15803d');
-        for (let l = 0; l < 3; l++) {
-          line(13 + l * 4, 26, 12 + l * 4 + scurry, 30, '#86efac');
-        }
-        line(11, 21, 8, 13, '#166534');
-        line(8, 13, 14 + sting, 9, '#22c55e');
-        line(14 + sting, 9, 20 + sting, 11, '#a3e635');
-        px(21 + sting, 11, '#fef08a');
-        line(23, 21, 30 + sting, 18, '#4ade80');
-        rect(24, 21, 2, 2, '#fde047');
-      });
-    case 'tentacle_horror':
-      return buildCustomDemon('tentacle_horror', '#38bdf8', '#081b33', '#22d3ee', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const writhe = [-3, 0, 3, 0][f];
-        ellipse(18, 22, 7.5, 6.5, st === 'hurt' ? '#f43f5e' : '#0f766e');
-        ellipse(18, 16, 4.6, 4.6, '#0d9488');
-        ellipse(19, 15, 2.5, 2.5, '#fef08a');
-        px(19, 15, '#dc2626');
-        line(12, 20, 5, 11 + writhe, '#2dd4bf');
-        line(24, 20, 31, 12 - writhe, '#5eead4');
-        px(31, 12 - writhe, '#ffffff');
-      });
     case 'toxic_spitter':
       return buildCustomDemon('toxic_spitter', '#a3e635', '#112104', '#84cc16', state, frame, facing, ({ px, rect, ellipse }, f, st) => {
         const pulse = [0, 1, 0, -1][f];
@@ -2675,52 +1782,8 @@ function getWorld5to10EnemySprite(
         rect(22 + spit, 13, 5, 2, '#bef264');
         px(26 + spit, 13, '#ffffff');
       });
-    case 'shield_bearer':
-      return buildCustomDemon('shield_bearer', '#4ade80', '#071f14', '#10b981', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const bob = st === 'walk' ? [0, 1, 0, 1][f] : 0;
-        const atk = st === 'attack' ? 3 : 0;
-        rect(13, 24, 4, 8, '#1e293b');
-        rect(19 + atk, 24, 4, 8, '#334155');
-        ellipse(17 + atk, 18 + bob, 5.5, 6, st === 'hurt' ? '#f43f5e' : '#065f46');
-        ellipse(17 + atk, 10 + bob, 4, 3.8, '#047857');
-        rect(18 + atk, 9 + bob, 2, 2, '#fde047');
-        // Huge toxic-trimmed tower shield
-        rect(22 + atk, 10 + bob, 5, 18, '#334155');
-        rect(23 + atk, 12 + bob, 3, 14, '#22c55e');
-        line(24 + atk, 14 + bob, 24 + atk, 22 + bob, '#bbf7d0');
-      });
-    case 'necromancer_acolyte':
-      return buildCustomDemon('necromancer_acolyte', '#c084fc', '#140624', '#a855f7', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const hov = [0, -1, -2, -1][f];
-        for (let r = 0; r < 14; r++) {
-          const w = 3 + Math.floor(r * 0.28);
-          rect(18 - w, 17 + hov + r, w * 2, 1, r % 2 === 0 ? '#3b0764' : '#1e1b4b');
-        }
-        ellipse(18, 11 + hov, 4.5, 4.2, st === 'hurt' ? '#f43f5e' : '#581c87');
-        rect(16, 10 + hov, 2, 2, '#4ade80');
-        rect(19, 10 + hov, 2, 2, '#4ade80');
-        // Bone staff with green soul flame
-        line(24, 26 + hov, 26, 7 + hov, '#e2e8f0');
-        ellipse(26, 6 + hov, 2.5, 2.5, '#4ade80');
-        px(26, 6 + hov, '#ffffff');
-      });
 
-    // ---------------- WORLD 9: CRIMSON DREAD ARMADA (Image 1) ----------------
-    case 'storm_slammer':
-      return buildCustomDemon('storm_slammer', '#38bdf8', '#08162e', '#0ea5e9', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const bob = [0, 1, 0, -1][f];
-        const slam = st === 'attack' ? [0, -2, 3, 2][f] : 0;
-        rect(12, 24, 5, 8, '#0f172a');
-        rect(19, 24, 5, 8, '#1e293b');
-        ellipse(18, 17 + bob + slam, 8.2, 6.8, st === 'hurt' ? '#f43f5e' : '#0369a1');
-        // Snapping toothed maw across chest
-        rect(14, 17 + bob + slam, 8, 3, '#090d16');
-        px(15, 17 + bob + slam, '#ffffff');
-        px(18, 19 + bob + slam, '#ffffff');
-        px(20, 17 + bob + slam, '#ffffff');
-        ellipse(18, 10 + bob + slam, 4.5, 3.8, '#0284c7');
-        rect(19, 9 + bob + slam, 3, 2, '#fde047');
-      });
+    // ---------------- WORLD 9: CRIMSON DREAD ARMADA ----------------
     case 'pirate_cannoneer':
       return buildCustomDemon('pirate_cannoneer', '#fb7185', '#24050e', '#f43f5e', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
         const bob = st === 'walk' ? [0, 1, 0, 1][f] : 0;
@@ -2808,8 +1871,8 @@ function getWorld5to10EnemySprite(
         rect(19 + sway, 11, 3, 2, '#38bdf8');
         px(20 + sway, 11, '#ffffff');
       });
-    case 'obsidian_guardian':
-      return buildCustomDemon('obsidian_guardian', '#f59e0b', '#0d0914', '#fbbf24', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
+    case 'obsidian_golem':
+      return buildCustomDemon('obsidian_golem', '#ef4444', '#0d0914', '#f97316', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
         const bob = st === 'walk' ? [0, 1, 0, 1][f] : 0;
         const atk = st === 'attack' ? [0, -1, 4, 2][f] : 0;
         rect(12, 24, 5, 8, '#1e1b2e');
@@ -2834,49 +1897,6 @@ function getWorld5to10EnemySprite(
         px(18, 14 + hov, '#fef08a');
         rect(16, 12 + hov, 2, 2, '#f43f5e');
         rect(19, 12 + hov, 2, 2, '#f43f5e');
-      });
-    case 'sun_spearman':
-      return buildCustomDemon('sun_spearman', '#fef08a', '#291a04', '#fbbf24', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const bob = st === 'walk' ? [0, 1, 0, 1][f] : 0;
-        const lunge = st === 'attack' ? [0, -1, 5, 2][f] : 0;
-        rect(13, 24, 3, 8, '#78350f');
-        rect(19 + lunge, 24, 3, 8, '#b45309');
-        ellipse(18 + lunge, 17 + bob, 5, 6, st === 'hurt' ? '#f43f5e' : '#d97706');
-        ellipse(18 + lunge, 9 + bob, 4.2, 4, '#f59e0b');
-        line(18 + lunge, 5 + bob, 18 + lunge, 1 + bob, '#fde047');
-        rect(19 + lunge, 9 + bob, 2, 2, '#38bdf8');
-        line(10 + lunge, 18 + bob, 33 + lunge, 14 + bob, '#fbbf24');
-        px(33 + lunge, 14 + bob, '#ffffff');
-      });
-    case 'crimson_executioner':
-      return buildCustomDemon('crimson_executioner', '#fb7185', '#21040b', '#e11d48', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const bob = st === 'walk' ? [0, 1, 0, 1][f] : 0;
-        const slam = st === 'attack' ? [0, -2, 4, 2][f] : 0;
-        rect(12, 24, 4, 8, '#4c0519');
-        rect(19 + slam, 24, 4, 8, '#881337');
-        ellipse(18 + slam, 17 + bob, 6, 6.2, st === 'hurt' ? '#ffffff' : '#9f1239');
-        ellipse(18 + slam, 9 + bob, 4.2, 4.2, '#4c0519');
-        rect(19 + slam, 9 + bob, 3, 2, '#fde047');
-        line(23 + slam, 25 + bob, 29 + slam, 6 + bob + slam, '#94a3b8');
-        ellipse(30 + slam, 10 + bob + slam, 3.6, 5.2, '#e11d48');
-        px(32 + slam, 10 + bob + slam, '#ffffff');
-      });
-    case 'ash_priest':
-      return buildCustomDemon('ash_priest', '#fb923c', '#1f0b04', '#f97316', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const hov = [0, -1, -2, -1][f];
-        const cast = st === 'attack' ? [0, -2, 2, 0][f] : 0;
-        for (let r = 0; r < 14; r++) {
-          const sway = Math.round(Math.sin(r * 0.4 + f) * 1.1);
-          const w = 3 + Math.floor(r * 0.25);
-          rect(18 - w + sway, 17 + hov + r, w * 2, 1, r % 2 === 0 ? '#7c2d12' : '#431407');
-        }
-        ellipse(18, 11 + hov, 4.5, 4, st === 'hurt' ? '#ffffff' : '#b45309');
-        line(15, 7 + hov, 15, 3 + hov, '#fde047');
-        line(21, 7 + hov, 21, 3 + hov, '#fde047');
-        rect(16, 10 + hov, 2, 2, '#fef08a');
-        rect(19, 10 + hov, 2, 2, '#fef08a');
-        ellipse(25 + cast, 15 + hov + cast, 3.2, 3.2, '#f97316');
-        px(25 + cast, 15 + hov + cast, '#ffffff');
       });
     // ---------------- AGILE PLATFORM-JUMPING HUNTERS (WORLDS 6+) ----------------
     case 'void_vaulter':
@@ -2946,185 +1966,6 @@ function getWorld5to10EnemySprite(
         line(22, 19 + bob, 32, 18 + bob + clawY, '#fde047');
         px(32, 18 + bob + clawY, '#ffffff');
       });
-    // ---------------- PHASE 2: THE HELL DEMONS (Zero White, High-Detail Bespoke Silhouettes) ----------------
-    case 'hell_imp':
-      return buildCustomDemon('hell_imp', '#fb923c', '#260804', '#ef4444', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const wing = [-5, -1, 5, 0][f];
-        const hov = [0, -1, -2, -1][f];
-        const atk = st === 'attack' ? 3 : 0;
-        for (const s of [-1, 1]) {
-          line(18 + s * 3, 15 + hov, 18 + s * 14, 5 + wing + hov, '#7f1d1d');
-          line(18 + s * 3, 16 + hov, 18 + s * 13, 9 + wing + hov, '#dc2626');
-          line(18 + s * 3, 18 + hov, 18 + s * 11, 14 + wing + hov, '#f97316');
-          px(18 + s * 14, 5 + wing + hov, '#fde047');
-        }
-        line(15, 22 + hov, 13, 28 + hov, '#991b1b');
-        line(21, 22 + hov, 23, 28 + hov, '#991b1b');
-        line(17, 21 + hov, 9, 25 + hov, '#dc2626');
-        line(9, 25 + hov, 6, 21 + hov, '#f97316');
-        px(6, 21 + hov, '#fde047');
-        ellipse(18 + atk, 17 + hov, 5, 5.6, st === 'hurt' ? '#fb923c' : '#991b1b');
-        rect(17 + atk, 15 + hov, 2, 4, '#f97316');
-        px(18 + atk, 16 + hov, '#fde047');
-        ellipse(18 + atk, 10 + hov, 4.4, 4, '#b91c1c');
-        line(15 + atk, 7 + hov, 11 + atk, 1 + hov, '#fbbf24');
-        line(21 + atk, 7 + hov, 25 + atk, 1 + hov, '#fbbf24');
-        rect(16 + atk, 9 + hov, 2, 2, '#fde047');
-        rect(20 + atk, 9 + hov, 2, 2, '#fde047');
-        line(22 + atk, 17 + hov, 29 + atk, 14 + hov, '#fb923c');
-        px(29 + atk, 14 + hov, '#fde047');
-      });
-    case 'magma_hound':
-      return buildCustomDemon('magma_hound', '#fbbf24', '#260a04', '#f97316', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const stride = [0, 3, 0, -3][f];
-        const lunge = st === 'attack' ? 4 : 0;
-        const jawDrop = st === 'attack' ? 2 : 0;
-        line(11, 22, 9 + stride, 30, '#450a0a');
-        line(14, 22, 14 - stride, 30, '#7c2d12');
-        line(22, 22, 21 + stride, 30, '#450a0a');
-        line(25, 22, 26 - stride, 30, '#9a3412');
-        px(9 + stride, 30, '#f97316');
-        px(26 - stride, 30, '#fbbf24');
-        line(10, 19, 4, 13 - (f % 3), '#ea580c');
-        px(4, 13 - (f % 3), '#fde047');
-        ellipse(17 + lunge, 19, 8.4, 4.8, st === 'hurt' ? '#f97316' : '#57150a');
-        rect(13 + lunge, 17, 7, 2, '#f97316');
-        rect(15 + lunge, 18, 4, 2, '#fde047');
-        for (const sx of [12, 16, 20]) {
-          line(sx + lunge, 15, sx - 2 + lunge, 9, '#fb923c');
-          px(sx - 2 + lunge, 9, '#fde047');
-        }
-        ellipse(25 + lunge, 15, 4.8, 3.8, '#7c2d12');
-        rect(26 + lunge, 14, 2, 2, '#fde047');
-        line(24 + lunge, 12, 20 + lunge, 6, '#fbbf24');
-        line(27 + lunge, 17 + jawDrop, 32 + lunge, 18 + jawDrop, '#ef4444');
-        px(31 + lunge, 18 + jawDrop, '#fbbf24');
-      });
-    case 'cinder_wraith':
-      return buildCustomDemon('cinder_wraith', '#fb7185', '#1c0609', '#f43f5e', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const hov = [0, -1, -2, -1][f];
-        const slash = st === 'attack' ? [0, -3, 5, 2][f] : 0;
-        for (let r = 0; r < 16; r++) {
-          const sway = Math.round(Math.sin(r * 0.4 + f * 1.4) * 1.8);
-          const w = 3 + Math.floor(r * 0.32);
-          rect(18 - w + sway, 15 + hov + r, w * 2, 1, r > 12 && (r + f) % 2 === 0 ? '#9f1239' : r % 3 === 0 ? '#52525b' : '#290a0d');
-        }
-        rect(16, 17 + hov, 4, 1, '#fb923c');
-        rect(16, 19 + hov, 4, 1, '#f43f5e');
-        ellipse(18, 10 + hov, 5.2, 4.8, '#27272a');
-        ellipse(18, 11 + hov, 3.6, 3.6, st === 'hurt' ? '#fb7185' : '#450a0a');
-        line(15, 7 + hov, 11, 2 + hov, '#f97316');
-        line(21, 7 + hov, 25, 2 + hov, '#f97316');
-        rect(16, 10 + hov, 2, 2, '#fde047');
-        rect(19, 10 + hov, 2, 2, '#fde047');
-        line(22 + slash, 21 + hov, 30 + slash, 8 + hov, '#71717a');
-        line(30 + slash, 8 + hov, 22 + slash, 3 + hov, '#f43f5e');
-        line(29 + slash, 9 + hov, 23 + slash, 5 + hov, '#fb923c');
-        px(22 + slash, 3 + hov, '#fde047');
-      });
-    case 'abyssal_knight':
-      return buildCustomDemon('abyssal_knight', '#f43f5e', '#1a050b', '#e11d48', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const bob = st === 'walk' ? [0, 1, 0, 1][f] : 0;
-        const atk = st === 'attack' ? [0, -1, 4, 2][f] : 0;
-        const bladeDrop = st === 'attack' ? [0, -4, 5, 2][f] : 0;
-        line(14, 15 + bob, 7 - (f % 2), 29 + bob, '#4c0519');
-        line(15, 16 + bob, 9 - (f % 2), 29 + bob, '#9f1239');
-        rect(12, 23, 4, 9, '#18181b');
-        rect(20 + atk, 23, 5, 9, '#2e0814');
-        rect(20 + atk, 25, 5, 2, '#e11d48');
-        ellipse(18 + atk, 17 + bob, 6.8, 6.6, st === 'hurt' ? '#e11d48' : '#2e0814');
-        rect(15 + atk, 14 + bob, 6, 5, '#be123c');
-        px(18 + atk, 16 + bob, '#fde047');
-        ellipse(12 + atk, 13 + bob, 3.2, 2.5, '#4c0519');
-        ellipse(24 + atk, 13 + bob, 3.4, 2.6, '#881337');
-        line(25 + atk, 11 + bob, 28 + atk, 6 + bob, '#fb7185');
-        ellipse(18 + atk, 9 + bob, 4.8, 4.4, '#18181b');
-        line(15 + atk, 6 + bob, 10 + atk, 1 + bob, '#fb7185');
-        line(21 + atk, 6 + bob, 26 + atk, 1 + bob, '#fb7185');
-        rect(19 + atk, 8 + bob, 3, 2, '#fde047');
-        line(24 + atk, 19 + bob, 33 + atk, 9 + bob + bladeDrop, '#be123c');
-        line(25 + atk, 18 + bob, 32 + atk, 10 + bob + bladeDrop, '#fbbf24');
-        px(33 + atk, 9 + bob + bladeDrop, '#fde047');
-      });
-    case 'chain_fiend':
-      return buildCustomDemon('chain_fiend', '#fb923c', '#1c0a06', '#ea580c', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const bob = [0, 1, 0, -1][f];
-        const whip = st === 'attack' ? [0, -2, 5, 2][f] : 0;
-        const flailY = [-2, 1, 3, -1][f];
-        rect(12, 23, 4, 9, '#27272a');
-        rect(19 + whip, 23, 5, 9, '#3f3f46');
-        ellipse(18 + whip, 17 + bob, 6.4, 6.2, st === 'hurt' ? '#ea580c' : '#57150a');
-        line(13 + whip, 14 + bob, 23 + whip, 20 + bob, '#78716c');
-        line(23 + whip, 14 + bob, 13 + whip, 20 + bob, '#78716c');
-        rect(16 + whip, 16 + bob, 4, 3, '#f97316');
-        px(18 + whip, 17 + bob, '#fde047');
-        ellipse(18 + whip, 10 + bob, 4.6, 4.2, '#3f3f46');
-        rect(19 + whip, 9 + bob, 3, 2, '#fde047');
-        line(14 + whip, 8 + bob, 12 + whip, 4 + bob, '#94a3b8');
-        line(22 + whip, 17 + bob, 29 + whip, 18 + bob + flailY, '#94a3b8');
-        ellipse(31 + whip, 15 + bob + flailY, 3.4, 3.4, '#ea580c');
-        px(31 + whip, 15 + bob + flailY, '#fde047');
-        px(34 + whip, 15 + bob + flailY, '#fb923c');
-        px(31 + whip, 11 + bob + flailY, '#fb923c');
-      });
-    case 'blood_gargoyle':
-      return buildCustomDemon('blood_gargoyle', '#e11d48', '#14050d', '#be123c', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const flap = [-5, 0, 5, 1][f];
-        const hov = [0, -1, -2, -1][f];
-        const swoop = st === 'attack' ? 3 : 0;
-        for (const s of [-1, 1]) {
-          line(18 + s * 3, 14 + hov, 18 + s * 15, 4 + flap + hov, '#881337');
-          line(18 + s * 15, 4 + flap + hov, 18 + s * 13, 14 + flap + hov, '#e11d48');
-          line(18 + s * 3, 17 + hov, 18 + s * 13, 14 + flap + hov, '#4c0519');
-          px(18 + s * 15, 4 + flap + hov, '#fbbf24');
-        }
-        ellipse(18 + swoop, 17 + hov, 5.4, 5.8, st === 'hurt' ? '#f43f5e' : '#3f1d2b');
-        rect(16 + swoop, 15 + hov, 4, 3, '#be123c');
-        ellipse(18 + swoop, 10 + hov, 4.4, 4.2, '#240b18');
-        line(15 + swoop, 7 + hov, 10 + swoop, 1 + hov, '#fb7185');
-        line(21 + swoop, 7 + hov, 26 + swoop, 1 + hov, '#fb7185');
-        rect(16 + swoop, 9 + hov, 2, 2, '#f43f5e');
-        rect(19 + swoop, 9 + hov, 2, 2, '#fde047');
-        line(14 + swoop, 22 + hov, 12 + swoop, 28 + hov, '#9f1239');
-        line(22 + swoop, 22 + hov, 25 + swoop, 28 + hov, '#e11d48');
-      });
-    case 'obsidian_colossus':
-      return buildCustomDemon('obsidian_colossus', '#f97316', '#0d070c', '#dc2626', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const bob = st === 'walk' ? [0, 1, 0, 1][f] : 0;
-        const slam = st === 'attack' ? [0, -3, 4, 2][f] : 0;
-        rect(10, 23, 6, 9, '#18181b');
-        rect(20, 23, 6, 9, '#27272a');
-        ellipse(18, 16 + bob, 9.2, 8, st === 'hurt' ? '#f97316' : '#18181b');
-        ellipse(10, 13 + bob, 4, 4, '#27272a');
-        ellipse(26, 13 + bob, 4, 4, '#3f3f46');
-        line(12, 11 + bob, 9, 4 + bob, '#fb923c');
-        line(24, 11 + bob, 27, 4 + bob, '#fb923c');
-        ellipse(18, 17 + bob, 4.4, 4.4, '#ea580c');
-        ellipse(18, 17 + bob, 2.3, 2.3, '#fde047');
-        rect(25, 16 + bob + slam, 7, 13, '#27272a');
-        rect(26, 18 + bob + slam, 5, 9, '#f97316');
-        px(28, 22 + bob + slam, '#fde047');
-        rect(17, 11 + bob, 3, 2, '#fde047');
-      });
-    case 'inferno_warlock':
-      return buildCustomDemon('inferno_warlock', '#c084fc', '#1a041f', '#a855f7', state, frame, facing, ({ px, rect, line, ellipse }, f, st) => {
-        const hov = [0, -1, -2, -1][f];
-        const staffLift = st === 'attack' ? [0, -3, 2, 0][f] : 0;
-        for (let r = 0; r < 15; r++) {
-          const sway = Math.round(Math.sin(r * 0.35 + f * 1.2) * 1.6);
-          const w = 3 + Math.floor(r * 0.3);
-          rect(18 - w + sway, 16 + hov + r, w * 2, 1, r === 14 ? '#f97316' : r % 2 === 0 ? '#581c87' : '#3b0764');
-        }
-        ellipse(18, 10 + hov, 4.8, 4.6, st === 'hurt' ? '#e879f9' : '#7e22ce');
-        line(14, 7 + hov, 10, 1 + hov, '#fb923c');
-        line(22, 7 + hov, 26, 1 + hov, '#fb923c');
-        rect(16, 10 + hov, 2, 2, '#fde047');
-        rect(19, 10 + hov, 2, 2, '#fde047');
-        line(25, 28 + hov, 27, 6 + hov + staffLift, '#52525b');
-        ellipse(27, 5 + hov + staffLift, 3.4, 3.4, '#f97316');
-        px(27, 5 + hov + staffLift, '#fde047');
-        px(9, 12 + hov + (f % 3), '#e879f9');
-      });
     default:
       return null;
   }
@@ -3139,46 +1980,6 @@ export function getEnemySprite(
   const customW5to10 = getWorld5to10EnemySprite(kind, animState, frame, facing);
   if (customW5to10) return customW5to10;
 
-  if (kind === 'flying_imp') {
-    const st =
-      animState === 'attack' || animState === 'hurt' || animState === 'death'
-        ? animState
-        : 'fly';
-    return getFlyingDemonSprite(st, frame, facing);
-  }
-  if (kind === 'armored_demon') {
-    const st =
-      animState === 'idle' ||
-      animState === 'attack' ||
-      animState === 'block' ||
-      animState === 'hurt' ||
-      animState === 'death'
-        ? animState
-        : 'walk';
-    return getArmoredDemonSprite(st, frame, facing);
-  }
-  if (kind === 'ember_imp') {
-    const st =
-      animState === 'idle' || animState === 'attack' || animState === 'hurt' || animState === 'death'
-        ? animState
-        : 'walk';
-    return getEmberImpSprite(st, frame, facing);
-  }
-  if (kind === 'lantern_wisp' || kind === 'portal_fragment') {
-    const st = animState === 'attack' || animState === 'hurt' || animState === 'death' ? animState : 'fly';
-    return getLanternWispSprite(st, frame, facing);
-  }
-  if (kind === 'briar_brute') {
-    const st =
-      animState === 'idle' ||
-      animState === 'attack' ||
-      animState === 'block' ||
-      animState === 'hurt' ||
-      animState === 'death'
-        ? animState
-        : 'walk';
-    return getBriarBruteSprite(st, frame, facing);
-  }
   if (kind === 'vault_crawler') {
     const st = animState === 'attack' || animState === 'hurt' || animState === 'death' ? animState : 'walk';
     return getVaultCrawlerSprite(st, frame, facing);
@@ -3191,46 +1992,13 @@ export function getEnemySprite(
     const st = animState === 'attack' || animState === 'hurt' || animState === 'death' ? animState : 'fly';
     return getRazorMothSprite(st, frame, facing);
   }
-  if (kind === 'bulwark_demon') {
-    const st =
-      animState === 'idle' ||
-      animState === 'attack' ||
-      animState === 'block' ||
-      animState === 'hurt' ||
-      animState === 'death'
-        ? animState
-        : 'walk';
-    return getBulwarkDemonSprite(st, frame, facing);
-  }
-  if (kind === 'rift_spitter') {
+  if (kind === 'rift_spitter' || kind === 'portal_fragment') {
     const st = animState === 'attack' || animState === 'hurt' || animState === 'death' ? animState : 'idle';
     return getRiftSpitterSprite(st, frame, facing);
-  }
-  if (kind === 'phase_stalker') {
-    const st =
-      animState === 'idle' || animState === 'attack' || animState === 'hurt' || animState === 'death'
-        ? animState
-        : 'walk';
-    return getPhaseStalkerSprite(st, frame, facing);
   }
   if (kind === 'aether_drainer') {
     const st = animState === 'attack' || animState === 'hurt' || animState === 'death' ? animState : 'walk';
     return getAetherDrainerSprite(st, frame, facing);
-  }
-  if (kind === 'core_juggernaut') {
-    const st =
-      animState === 'idle' ||
-      animState === 'attack' ||
-      animState === 'block' ||
-      animState === 'hurt' ||
-      animState === 'death'
-        ? animState
-        : 'walk';
-    return getCoreJuggernautSprite(st, frame, facing);
-  }
-  if (kind === 'void_valkyrie') {
-    const st = animState === 'attack' || animState === 'hurt' || animState === 'death' ? animState : 'fly';
-    return getVoidValkyrieSprite(st, frame, facing);
   }
   if (kind === 'starlight_wraith') {
     const st = animState === 'attack' || animState === 'hurt' || animState === 'death' ? animState : 'fly';
@@ -3247,15 +2015,7 @@ export function getEnemySprite(
         : 'walk';
     return getAstralTemplarSprite(st, frame, facing);
   }
-  if (kind === 'prism_seraph') {
-    const st = animState === 'attack' || animState === 'hurt' || animState === 'death' ? animState : 'fly';
-    return getPrismSeraphSprite(st, frame, facing);
-  }
-  const st =
-    animState === 'idle' || animState === 'attack' || animState === 'hurt' || animState === 'death'
-      ? animState
-      : 'walk';
-  return getSmallImpSprite(st, frame, facing);
+  return buildAssetDemonFallback(kind, animState, frame, facing);
 }
 
 // ============================================================================
@@ -3398,27 +2158,27 @@ const BOSS_STYLES: Record<BossKind, BossStyle> = {
     cloakLight: '#9333ea',
     bladeEdge: '#e879f9',
   },
-  crystal_tyrant: {
-    outLight: '#5a50a3',
-    outShadow: '#09061a',
-    bodyAo: '#130e2e',
-    bodyDark: '#1d1647',
-    bodyMid: '#2e2466',
-    bodyLight: '#4e4199',
-    bodyRim: '#bae6fd',
-    armorDark: '#1a203b',
-    armorMid: '#323c66',
-    armorLight: '#7b8ac2',
-    goldDark: '#92400e',
-    goldMid: '#eab308',
-    goldLight: '#fef08a',
-    runeColor: '#38bdf8',
-    coreOuter: '#e879f9',
-    coreInner: '#ffffff',
-    cloakDark: '#24104f',
-    cloakMid: '#5b21b6',
-    cloakLight: '#7e22ce',
-    bladeEdge: '#f0abfc',
+  vorthak_core: {
+    outLight: '#d946ef',
+    outShadow: '#080517',
+    bodyAo: '#171229',
+    bodyDark: '#261e40',
+    bodyMid: '#3d3163',
+    bodyLight: '#5b4b8a',
+    bodyRim: '#e879f9',
+    armorDark: '#1c1733',
+    armorMid: '#3b3161',
+    armorLight: '#8573ba',
+    goldDark: '#701a75',
+    goldMid: '#d946ef',
+    goldLight: '#f0abfc',
+    runeColor: '#67e8f9',
+    coreOuter: '#38bdf8',
+    coreInner: '#e0f2fe',
+    cloakDark: '#1c0c3d',
+    cloakMid: '#581c87',
+    cloakLight: '#a855f7',
+    bladeEdge: '#67e8f9',
   },
   yggdrasil: {
     outLight: '#6b4f3a',
@@ -3729,70 +2489,70 @@ const BOSS_STYLES: Record<BossKind, BossStyle> = {
     cloakLight: '#ea580c',
     bladeEdge: '#fbbf24',
   },
-  nightmare_ducal: {
-    outLight: '#d946ef',
-    outShadow: '#0c0314',
-    bodyAo: '#190629',
-    bodyDark: '#2e0b47',
-    bodyMid: '#581c87',
-    bodyLight: '#7e22ce',
-    bodyRim: '#f0abfc',
-    armorDark: '#18181b',
-    armorMid: '#3f1d59',
-    armorLight: '#a855f7',
-    goldDark: '#701a75',
-    goldMid: '#d946ef',
-    goldLight: '#f0abfc',
+  seraphiel_fallen: {
+    outLight: '#eab308',
+    outShadow: '#090412',
+    bodyAo: '#1c1026',
+    bodyDark: '#78350f',
+    bodyMid: '#b45309',
+    bodyLight: '#eab308',
+    bodyRim: '#fde047',
+    armorDark: '#451a03',
+    armorMid: '#ca8a04',
+    armorLight: '#fef08a',
+    goldDark: '#854d0e',
+    goldMid: '#facc15',
+    goldLight: '#fef9c3',
+    runeColor: '#c084fc',
+    coreOuter: '#a855f7',
+    coreInner: '#e879f9',
+    cloakDark: '#09090b',
+    cloakMid: '#2e1065',
+    cloakLight: '#a855f7',
+    bladeEdge: '#e879f9',
+  },
+  malgrath_abyssblade: {
+    outLight: '#c084fc',
+    outShadow: '#040407',
+    bodyAo: '#09090f',
+    bodyDark: '#14141d',
+    bodyMid: '#252536',
+    bodyLight: '#4b4b63',
+    bodyRim: '#a855f7',
+    armorDark: '#09090b',
+    armorMid: '#1f1f2b',
+    armorLight: '#6b7280',
+    goldDark: '#581c87',
+    goldMid: '#9333ea',
+    goldLight: '#d8b4fe',
     runeColor: '#f43f5e',
-    coreOuter: '#e879f9',
-    coreInner: '#fb7185',
-    cloakDark: '#1a0526',
+    coreOuter: '#e11d48',
+    coreInner: '#fda4af',
+    cloakDark: '#09090b',
     cloakMid: '#4c1d95',
     cloakLight: '#a855f7',
-    bladeEdge: '#f0abfc',
+    bladeEdge: '#e879f9',
   },
-  obsidian_monarch: {
-    outLight: '#2dd4bf',
-    outShadow: '#050507',
-    bodyAo: '#0d0d12',
-    bodyDark: '#18181f',
-    bodyMid: '#272733',
-    bodyLight: '#3f3f52',
-    bodyRim: '#f43f5e',
-    armorDark: '#09090b',
-    armorMid: '#18181b',
-    armorLight: '#52525b',
-    goldDark: '#881337',
-    goldMid: '#e11d48',
-    goldLight: '#fb7185',
-    runeColor: '#f43f5e',
-    coreOuter: '#dc2626',
-    coreInner: '#fb7185',
-    cloakDark: '#09090b',
-    cloakMid: '#115e59',
-    cloakLight: '#9f1239',
-    bladeEdge: '#fb7185',
-  },
-  inferno_overlord: {
-    outLight: '#fde047',
-    outShadow: '#1a0404',
-    bodyAo: '#2e0808',
-    bodyDark: '#540d0d',
+  drakthar_hydra: {
+    outLight: '#fb923c',
+    outShadow: '#120303',
+    bodyAo: '#240505',
+    bodyDark: '#450a0a',
     bodyMid: '#991b1b',
     bodyLight: '#dc2626',
     bodyRim: '#fbbf24',
-    armorDark: '#1c1917',
-    armorMid: '#450a0a',
+    armorDark: '#1c0a0a',
+    armorMid: '#7f1d1d',
     armorLight: '#ef4444',
-    goldDark: '#b45309',
-    goldMid: '#f59e0b',
+    goldDark: '#c2410c',
+    goldMid: '#f97316',
     goldLight: '#fde047',
     runeColor: '#fbbf24',
     coreOuter: '#f97316',
     coreInner: '#fde047',
-    cloakDark: '#2b0606',
-    cloakMid: '#7f1d1d',
-    cloakLight: '#f97316',
+    cloakDark: '#260606',
+    cloakMid: '#b91c1c',
+    cloakLight: '#fb923c',
     bladeEdge: '#fde047',
   },
   hell_emperor: {
@@ -3836,10 +2596,319 @@ export function getBossSprite(
     kind === 'magma_colossus' ||
     kind === 'chain_sovereign' ||
     kind === 'hellforge_titan' ||
-    kind === 'nightmare_ducal' ||
-    kind === 'obsidian_monarch' ||
-    kind === 'inferno_overlord' ||
+    kind === 'seraphiel_fallen' ||
+    kind === 'malgrath_abyssblade' ||
+    kind === 'drakthar_hydra' ||
     kind === 'hell_emperor';
+
+  // High-resolution 88x88 bespoke multi-frame sprites for the 4 Sovereign Bosses
+  if (
+    kind === 'vorthak_core' ||
+    kind === 'seraphiel_fallen' ||
+    kind === 'malgrath_abyssblade' ||
+    kind === 'drakthar_hydra'
+  ) {
+    return buildShadedSprite(
+      `boss_sovereign_v8_${kind}_p${phase}_${f}`,
+      88,
+      88,
+      (_n, isLightSide) => (isLightSide ? (isP2 ? (isHellBoss ? '#fb923c' : '#67e8f9') : st.outLight) : st.outShadow),
+      ({ px, rect, line, ellipse, dither }) => {
+        const hover = [0, -1, -2, -1][f];
+        const swing = [0, -3, 3, 1][f];
+        const step = [-2, 1, 2, -1][f];
+        const pulse = f === 1 || f === 2 ? 1 : 0;
+
+        if (kind === 'vorthak_core') {
+          // VORTHAK, CORE COLOSSUS: Purple cyber-mech armor, cyan chest reactor, magenta shoulder/knee power orbs, curved crystal horns
+          // Massive armored legs with glowing purple toe claws & knee spheres
+          rect(24 - step, 53 + hover, 13, 22, '#211c36');
+          rect(26 - step, 54 + hover, 9, 19, '#3e3561');
+          ellipse(30 - step, 59 + hover, 4, 4, '#d946ef');
+          px(30 - step, 59 + hover, '#f5d0fe');
+          rect(21 - step, 72 + hover, 15, 7, '#181426');
+          rect(22 - step, 76 + hover, 4, 3, '#c026d3');
+          rect(29 - step, 76 + hover, 4, 3, '#d946ef');
+
+          rect(49 + step, 53 + hover, 13, 22, '#211c36');
+          rect(51 + step, 54 + hover, 9, 19, '#4c4175');
+          ellipse(55 + step, 59 + hover, 4, 4, '#e879f9');
+          px(55 + step, 59 + hover, '#ffffff');
+          rect(49 + step, 72 + hover, 15, 7, '#181426');
+          rect(53 + step, 76 + hover, 4, 3, '#d946ef');
+          rect(59 + step, 76 + hover, 4, 3, '#f0abfc');
+
+          // Heavy cyber pelvis + secondary cyan waist core
+          rect(31, 44 + hover, 24, 11, '#26203d');
+          ellipse(43, 49 + hover, 4, 3, '#38bdf8');
+          px(43, 49 + hover, '#e0f2fe');
+
+          // Sculpted gunmetal-violet chest armor + magenta chest vents + glowing CYAN REACTOR CORE
+          ellipse(43, 32 + hover, 17, 14, '#211c36');
+          ellipse(43, 31 + hover, 14, 11, '#3e3561');
+          ellipse(43, 30 + hover, 6.2 + pulse * 0.5, 6.2 + pulse * 0.5, '#0284c7');
+          ellipse(43, 30 + hover, 4.6 + pulse * 0.4, 4.6 + pulse * 0.4, '#67e8f9');
+          ellipse(43, 30 + hover, 2.5, 2.5, '#ffffff');
+          rect(31, 29 + hover, 4, 3, '#d946ef');
+          rect(51, 29 + hover, 4, 3, '#d946ef');
+
+          // Towering Pauldrons with curved violet crystal horns & magenta power spheres
+          ellipse(20, 27 + hover, 9.5, 8.5, '#2b2347');
+          ellipse(19, 26 + hover, 7, 6, '#4f437d');
+          ellipse(18, 25 + hover, 4.2, 4.2, '#e879f9');
+          px(18, 25 + hover, '#ffffff');
+          line(16, 19 + hover, 10, 7 + hover, '#7e22ce');
+          line(18, 19 + hover, 12, 8 + hover, '#d946ef');
+          px(10, 7 + hover, '#f5d0fe');
+
+          ellipse(66, 27 + hover, 9.5, 8.5, '#2b2347');
+          ellipse(65, 26 + hover, 7, 6, '#5c4e91');
+          ellipse(67, 25 + hover, 4.2, 4.2, '#e879f9');
+          px(67, 25 + hover, '#ffffff');
+          line(69, 19 + hover, 75, 7 + hover, '#7e22ce');
+          line(67, 19 + hover, 73, 8 + hover, '#d946ef');
+          px(75, 7 + hover, '#f5d0fe');
+
+          // Armored Mech Arms + Magenta Knuckle Orbs & Crystal Wrist Blades
+          rect(10, 34 + hover - swing, 10, 18, '#342c54');
+          line(11, 35 + hover - swing, 6, 44 + hover - swing, '#a855f7');
+          ellipse(15, 52 + hover - swing, 5, 5, '#2b2347');
+          px(13, 52 + hover - swing, '#e879f9');
+          px(16, 53 + hover - swing, '#e879f9');
+
+          rect(66, 34 + hover + swing, 10, 18, '#3e3561');
+          line(74, 35 + hover + swing, 80, 44 + hover + swing, '#d946ef');
+          ellipse(71, 52 + hover + swing, 5, 5, '#342c54');
+          px(70, 52 + hover + swing, '#e879f9');
+          px(73, 53 + hover + swing, '#f5d0fe');
+
+          // Horned Mech Helm with 5-point Violet Crystal Crown & Magenta Eyes
+          ellipse(43, 15 + hover, 7.5, 7, '#26203d');
+          ellipse(43, 14 + hover, 5.5, 5, '#4c4075');
+          line(43, 11 + hover, 43, 2 + hover, '#e879f9');
+          line(38, 12 + hover, 32, 4 + hover, '#a855f7');
+          line(48, 12 + hover, 54, 4 + hover, '#a855f7');
+          rect(38, 15 + hover, 3, 2, '#f0abfc');
+          rect(45, 15 + hover, 3, 2, '#f0abfc');
+          return;
+        }
+
+        if (kind === 'seraphiel_fallen') {
+          // SERAPHIEL, FALLEN SIX-WING: Gold armor, flowing silver hair, dark broken purple-fire halo, 6 black wings tipped violet, twin purple flame orbs
+          const flap = [-5, -1, 5, 1][f];
+          // 6 Articulated Black Feathered Wings with Glowing Purple Flame Tips (3 pairs)
+          for (const side of [-1, 1]) {
+            for (let w = 0; w < 3; w++) {
+              const wy = 24 + w * 9 + hover;
+              const tipX = 43 + side * (36 - w * 4);
+              const tipY = 8 + w * 14 + flap * (w === 0 ? 1 : -0.6) + hover;
+              line(43 + side * 7, wy, tipX, tipY, '#09090b');
+              line(43 + side * 7, wy + 2, tipX - side * 4, tipY + 5, '#1e1b4b');
+              line(43 + side * 7, wy + 4, tipX - side * 8, tipY + 10, '#312e81');
+              line(tipX - side * 6, tipY + 1, tipX, tipY, '#a855f7');
+              ellipse(tipX, tipY, 3, 2.5, '#d946ef');
+              px(tipX, tipY, '#fde047');
+            }
+          }
+
+          // Flowing Dark-Gold Seraph Tassets & Armored Greaves
+          for (let r = 0; r < 24; r++) {
+            const tw = 6 + Math.floor(r * 0.25);
+            rect(43 - tw, 46 + r + hover, tw * 2, 1, r % 4 === 0 ? '#eab308' : r % 2 === 0 ? '#3b0764' : '#09090b');
+          }
+          rect(31 - step, 56 + hover, 7, 20, '#854d0e');
+          rect(32 - step, 57 + hover, 5, 17, '#eab308');
+          rect(48 + step, 56 + hover, 7, 20, '#854d0e');
+          rect(49 + step, 57 + hover, 5, 17, '#fde047');
+
+          // Sculpted Golden Seraph Cuirass + Violet Eclipse Heart Gem
+          ellipse(43, 35 + hover, 11.5, 13, '#78350f');
+          ellipse(43, 34 + hover, 9.5, 10.5, '#eab308');
+          ellipse(43, 33 + hover, 7, 7, '#fef08a');
+          ellipse(43, 34 + hover, 3.5, 4, '#9333ea');
+          px(43, 34 + hover, '#f0abfc');
+
+          // Winged Golden Pauldrons
+          ellipse(29, 27 + hover, 6.5, 5, '#ca8a04');
+          line(23, 25 + hover, 19, 17 + hover, '#fde047');
+          ellipse(57, 27 + hover, 6.5, 5, '#eab308');
+          line(63, 25 + hover, 67, 17 + hover, '#fef08a');
+
+          // Flowing Silver Hair + Golden Face Mask + Violet Eyes
+          ellipse(43, 20 + hover, 8, 9, '#cbd5e1');
+          line(36, 18 + hover, 31, 31 + hover, '#94a3b8');
+          line(50, 18 + hover, 55, 31 + hover, '#e2e8f0');
+          ellipse(43, 19 + hover, 5.5, 5.8, '#fde047');
+          rect(39, 19 + hover, 3, 2, '#e879f9');
+          rect(45, 19 + hover, 3, 2, '#e879f9');
+
+          // Dark Broken Crown Halo burning with Purple Fire above head
+          ellipse(43, 9 + hover, 12, 4.5, '#09090b');
+          line(32, 9 + hover, 38, 4 + hover, '#a855f7');
+          line(54, 9 + hover, 48, 4 + hover, '#a855f7');
+          ellipse(37, 5 + hover - pulse, 3, 3, '#c084fc');
+          ellipse(49, 5 + hover - pulse, 3, 3, '#e879f9');
+          px(43, 3 + hover - pulse, '#fde047');
+
+          // Twin Violet Flame Orbs held in outstretched hands
+          line(30, 32 + hover, 16, 40 + hover - swing, '#ca8a04');
+          line(56, 32 + hover, 70, 40 + hover + swing, '#eab308');
+          dither(10, 33 + hover - swing, 11, 11, '#a855f7');
+          ellipse(15, 39 + hover - swing, 5.2, 5.2, '#d946ef');
+          ellipse(15, 39 + hover - swing, 2.5, 2.5, '#fde047');
+          dither(64, 33 + hover + swing, 11, 11, '#a855f7');
+          ellipse(70, 39 + hover + swing, 5.2, 5.2, '#e879f9');
+          ellipse(70, 39 + hover + swing, 2.5, 2.5, '#fde047');
+          return;
+        }
+
+        if (kind === 'malgrath_abyssblade') {
+          // MALGRATH, OBSIDIAN BLADE: Muscular jet-black plated demon, crimson eyes, curved purple horns, spiked demon tail, purple loincloth, COLOSSAL glowing purple greatsword
+          // Curved Obsidian Demon Tail with Purple Spear Tip
+          line(30, 49 + hover, 14, 54 + hover, '#09090b');
+          line(14, 54 + hover, 7, 41 + hover - swing, '#27272a');
+          line(7, 41 + hover - swing, 11, 35 + hover - swing, '#a855f7');
+          ellipse(10, 36 + hover - swing, 3.2, 4, '#d946ef');
+
+          // Muscular Obsidian Armored Legs + Clawed Sabatons
+          rect(27 - step, 51 + hover, 10, 23, '#09090b');
+          rect(29 - step, 52 + hover, 6, 18, '#272736');
+          ellipse(32 - step, 58 + hover, 3.5, 3.5, '#4b4b63');
+          rect(45 + step, 51 + hover, 10, 23, '#09090b');
+          rect(47 + step, 52 + hover, 6, 18, '#3f3f52');
+          ellipse(50 + step, 58 + hover, 3.5, 3.5, '#6b7280');
+
+          // Purple Waistband & Tattered Loincloth
+          rect(28, 43 + hover, 25, 6, '#581c87');
+          ellipse(41, 46 + hover, 4.5, 4, '#1f1f2b');
+          for (let r = 0; r < 16; r++) {
+            const lw = Math.max(2, 7 - Math.floor(r * 0.28));
+            rect(41 - lw, 48 + r + hover, lw * 2, 1, r % 3 === 0 ? '#9333ea' : '#4c1d95');
+          }
+
+          // Muscular Jet-Black Obsidian Chest + Shoulder Pauldrons
+          ellipse(40, 32 + hover, 15, 13, '#09090b');
+          ellipse(39, 30 + hover, 12, 9.5, '#272736');
+          rect(34, 28 + hover, 11, 5, '#4b4b63');
+          ellipse(24, 26 + hover, 8, 6.5, '#181821');
+          ellipse(23, 25 + hover, 5, 4, '#4b4b63');
+          ellipse(55, 26 + hover, 8, 6.5, '#181821');
+          ellipse(54, 25 + hover, 5, 4, '#6b7280');
+
+          // Snarling Obsidian Head + Glowing Crimson Eyes + Curved Purple Horns
+          ellipse(42, 16 + hover, 6.8, 6.8, '#09090b');
+          ellipse(42, 16 + hover, 5, 5, '#272736');
+          rect(40, 15 + hover, 3, 2, '#f43f5e');
+          rect(45, 15 + hover, 3, 2, '#f43f5e');
+          line(37, 12 + hover, 31, 4 + hover, '#7e22ce');
+          line(36, 13 + hover, 30, 5 + hover, '#e879f9');
+          line(47, 12 + hover, 53, 4 + hover, '#7e22ce');
+          line(48, 13 + hover, 54, 5 + hover, '#e879f9');
+
+          // Left Forearm Claw + Right Forearm Wielding COLOSSAL GLOWING PURPLE GREATSWORD
+          line(22, 32 + hover, 21, 50 + hover, '#272736');
+          line(57, 32 + hover, 62, 46 + hover, '#3f3f52');
+
+          const swX = 67;
+          const swTopY = 5 + hover + swing * 2;
+          const swBotY = 74 + hover;
+          // Hilt & Horned Crossguard
+          line(swX, 49 + hover + swing, swX, swBotY, '#581c87');
+          ellipse(swX, 47 + hover + swing, 8, 3, '#3f3f52');
+          line(swX - 8, 46 + hover + swing, swX - 11, 42 + hover + swing, '#cbd5e1');
+          line(swX + 8, 46 + hover + swing, swX + 11, 42 + hover + swing, '#cbd5e1');
+          // Colossal Broad Glowing Amethyst Greatsword Blade
+          dither(swX - 7, swTopY + 3, 15, 40, '#a855f7');
+          for (let py = swTopY; py < 46 + hover + swing; py++) {
+            const progress = (py - swTopY) / Math.max(1, 46 + hover + swing - swTopY);
+            const hw = Math.max(1, Math.min(6, Math.round(progress * 15)));
+            rect(swX - hw, py, hw * 2, 1, '#581c87');
+            rect(swX - Math.max(1, hw - 1), py, Math.max(2, hw * 2 - 2), 1, '#9333ea');
+            rect(swX - 1, py, 3, 1, '#f0abfc');
+          }
+          px(swX, swTopY, '#f5d0fe');
+          return;
+        }
+
+        // DRAKTHAR, TRI-INFERNO: Colossal 3-headed red/black/molten-gold fire dragon with giant spread bat wings, fiery belly plates & spiked tail
+        const wingFlap = [-5, -1, 5, 1][f];
+        // Giant Spread Crimson/Black/Molten-Orange Bat Wings behind body
+        for (const side of [-1, 1]) {
+          const shoulderX = 44 + side * 8;
+          const shoulderY = 30 + hover;
+          const apexX = 44 + side * 37;
+          const apexY = 8 + wingFlap + hover;
+          const lowX = 44 + side * 34;
+          const lowY = 54 + Math.round(wingFlap * 0.6) + hover;
+          // Deep wing membrane gradient lines
+          for (let w = 0; w <= 12; w++) {
+            const t = w / 12;
+            const edgeX = apexX + (lowX - apexX) * t;
+            const edgeY = apexY + (lowY - apexY) * t;
+            line(shoulderX, shoulderY + 4, Math.round(edgeX), Math.round(edgeY), t > 0.65 ? '#f97316' : t > 0.3 ? '#991b1b' : '#450a0a');
+          }
+          line(shoulderX, shoulderY, apexX, apexY, '#1c080a');
+          line(apexX, apexY, apexX + side * 2, apexY - 2, '#fbbf24');
+          line(apexX, apexY, lowX, lowY, '#fb923c');
+        }
+
+        // Curled Spiked Magma Dragon Tail
+        for (let t = 0; t < 16; t++) {
+          const tx = Math.round(28 - t * 1.45);
+          const ty = Math.round(64 + Math.sin(t * 0.4 + f) * 5 + hover);
+          ellipse(tx, ty, 5 - Math.floor(t * 0.2), 3.5, t % 2 === 0 ? '#7f1d1d' : '#f97316');
+          if (t % 3 === 0) px(tx, ty - 4, '#dc2626');
+        }
+
+        // Heavy Clawed Dragon Legs + Golden Talons
+        rect(29 - step, 57 + hover, 10, 19, '#450a0a');
+        rect(31 - step, 58 + hover, 6, 15, '#991b1b');
+        px(27 - step, 76 + hover, '#fbbf24');
+        px(32 - step, 77 + hover, '#fde047');
+        px(37 - step, 76 + hover, '#fbbf24');
+
+        rect(48 + step, 57 + hover, 10, 19, '#450a0a');
+        rect(50 + step, 58 + hover, 6, 15, '#b91c1c');
+        px(47 + step, 76 + hover, '#fbbf24');
+        px(52 + step, 77 + hover, '#fde047');
+        px(57 + step, 76 + hover, '#fbbf24');
+
+        // Sculpted Red/Black Dragon Torso with Glowing Molten-Gold Segmented Belly Plates
+        ellipse(44, 46 + hover, 15, 17, '#290707');
+        ellipse(44, 45 + hover, 12, 14, '#7f1d1d');
+        for (let b = 0; b < 6; b++) {
+          const by = 33 + b * 4 + hover;
+          rect(37, by, 14, 3, b % 2 === 0 ? '#f97316' : '#fbbf24');
+          rect(40, by, 8, 2, '#fde047');
+        }
+
+        // Three Roaring Molten Dragon Heads on Weaving Serpentine Necks!
+        const heads = [
+          { nx: 30, ny: 26 + hover + (f === 1 ? -2 : 0), hx: 22, hy: 22 + hover + swing * 0.5, scale: 0.9 },
+          { nx: 44, ny: 20 + hover - pulse, hx: 44, hy: 13 + hover - pulse * 2, scale: 1.05 },
+          { nx: 58, ny: 26 + hover + (f === 2 ? -2 : 0), hx: 66, hy: 22 + hover - swing * 0.5, scale: 0.9 },
+        ];
+        for (const h of heads) {
+          // Segmented molten-orange dragon neck
+          line(44, 33 + hover, h.nx, h.ny, '#7f1d1d');
+          line(44, 34 + hover, h.nx + 1, h.ny + 1, '#f97316');
+          line(44, 35 + hover, h.hx, h.hy + 3, '#fbbf24');
+          // Dragon head skull & twin curved golden horns
+          ellipse(h.hx, h.hy, 6.2 * h.scale, 4.8 * h.scale, '#450a0a');
+          ellipse(h.hx, h.hy - 1, 4.5 * h.scale, 3.4 * h.scale, '#b91c1c');
+          line(h.hx - 3, h.hy - 4, h.hx - 8, h.hy - 10, '#fbbf24');
+          line(h.hx + 3, h.hy - 4, h.hx + 8, h.hy - 10, '#fde047');
+          // Blazing Dragon Eyes & Molten-Fire Open Maw
+          rect(h.hx + 1, h.hy - 2, 2.5, 2, '#fde047');
+          rect(h.hx - 3, h.hy - 2, 2.5, 2, '#fde047');
+          ellipse(h.hx, h.hy + 3.5, 4.2, 2.6 + (pulse ? 1 : 0), '#f97316');
+          rect(h.hx - 2, h.hy + 2.5, 4, 2, '#fde047');
+        }
+      },
+      facing === -1
+    );
+  }
+
   return buildShadedSprite(
     `boss_warden_v7_${kind}_p${phase}_${f}`,
     72,
@@ -4022,70 +3091,6 @@ export function getBossSprite(
         return;
       }
 
-      if (kind === 'nightmare_ducal') {
-        for (let tIdx = 0; tIdx < 4; tIdx++) {
-          const dir = tIdx < 2 ? -1 : 1;
-          const wave = Math.sin(f * 1.6 + tIdx) * 5;
-          line(35 + ox + dir * 7, 36 + oy + hover, 35 + ox + dir * (22 + (tIdx % 2) * 8), 28 + oy + hover + wave + (tIdx % 2) * 10, '#c084fc');
-          ellipse(35 + ox + dir * (22 + (tIdx % 2) * 8), 28 + oy + hover + wave + (tIdx % 2) * 10, 2.6, 2.6, '#f43f5e');
-        }
-        for (let r = 0; r < 34; r++) {
-          const sway = Math.round(Math.sin(r * 0.25 + f * 1.3) * 1.8);
-          const w = 8 + Math.floor(r * 0.42);
-          rect(35 + ox - w + sway, 21 + oy + r + hover, w * 2, 1, r % 4 === 0 ? '#7e22ce' : '#2e0b47');
-        }
-        ellipse(35 + ox, 30 + oy + hover, 6, 4 + (f % 2), '#f43f5e');
-        rect(34 + ox, 27 + oy + hover, 2, 6, '#09010d');
-        ellipse(35 + ox, 15 + oy + hover, 8, 7, '#4c1d95');
-        line(28 + ox, 11 + oy + hover, 23 + ox, 2 + oy + hover, '#f0abfc');
-        line(42 + ox, 11 + oy + hover, 47 + ox, 2 + oy + hover, '#f0abfc');
-        rect(31 + ox, 14 + oy + hover, 2, 2, '#fde047');
-        rect(37 + ox, 14 + oy + hover, 2, 2, '#fde047');
-        rect(34 + ox, 11 + oy + hover, 2, 2, '#f43f5e');
-        return;
-      }
-
-      if (kind === 'obsidian_monarch') {
-        for (const side of [-1, 1]) {
-          line(35 + ox + side * 6, 26 + oy + hover, 35 + ox + side * 29, 7 + oy + hover + (f % 2), '#2dd4bf');
-          line(35 + ox + side * 6, 30 + oy + hover, 35 + ox + side * 26, 20 + oy + hover - (f % 2), '#e11d48');
-          px(35 + ox + side * 29, 7 + oy + hover + (f % 2), '#5eead4');
-        }
-        rect(25 + ox - step, 43 + oy + hover, 7, 18, '#09090b');
-        rect(39 + ox + step, 43 + oy + hover, 7, 18, '#18181b');
-        ellipse(35 + ox, 31 + oy + hover, 12, 12, '#18181f');
-        ellipse(35 + ox, 31 + oy + hover, 5, 5, '#e11d48');
-        px(35 + ox, 31 + oy + hover, '#fb923c');
-        ellipse(35 + ox, 15 + oy + hover, 7.5, 6.5, '#09090b');
-        line(31 + ox, 11 + oy + hover, 28 + ox, 1 + oy + hover, '#2dd4bf');
-        line(35 + ox, 10 + oy + hover, 35 + ox, 0 + oy + hover, '#f43f5e');
-        line(39 + ox, 11 + oy + hover, 42 + ox, 1 + oy + hover, '#2dd4bf');
-        rect(37 + ox, 15 + oy + hover, 4, 2, '#2dd4bf');
-        line(46 + ox, 37 + oy + hover, 67 + ox, 54 + oy + hover + swing, '#2dd4bf');
-        line(45 + ox, 38 + oy + hover, 65 + ox, 55 + oy + hover + swing, '#e11d48');
-        return;
-      }
-
-      if (kind === 'inferno_overlord') {
-        for (let fl = 0; fl < 9; fl++) {
-          const ang = -Math.PI * 0.9 + (fl / 8) * Math.PI * 0.8;
-          const len = 18 + ((fl + f) % 3) * 4;
-          line(35 + ox, 20 + oy + hover, Math.round(35 + ox + Math.cos(ang) * len), Math.round(20 + oy + hover + Math.sin(ang) * len), fl % 2 === 0 ? '#fde047' : '#f97316');
-        }
-        rect(24 + ox - step, 43 + oy + hover, 8, 18, '#450a0a');
-        rect(39 + ox + step, 43 + oy + hover, 8, 18, '#7f1d1d');
-        ellipse(35 + ox, 31 + oy + hover, 13, 12, '#991b1b');
-        ellipse(35 + ox, 31 + oy + hover, 6, 5, '#fde047');
-        ellipse(35 + ox, 16 + oy + hover, 8, 7, '#450a0a');
-        line(28 + ox, 13 + oy + hover, 19 + ox, 4 + oy + hover, '#fbbf24');
-        line(42 + ox, 13 + oy + hover, 51 + ox, 4 + oy + hover, '#fbbf24');
-        rect(33 + ox, 15 + oy + hover, 5, 2, '#fde047');
-        line(46 + ox, 35 + oy + hover, 65 + ox, 53 + oy + hover + swing, '#78716c');
-        ellipse(62 + ox, 49 + oy + hover + swing, 6, 7, '#f97316');
-        px(62 + ox, 49 + oy + hover + swing, '#fde047');
-        return;
-      }
-
       if (kind === 'bramble_fiend') {
         // Hunched thorny briar-wolf beast with stag root antlers & snapping timber maw
         line(24 + ox, 36 + oy + hover, 8 + ox, 24 + oy + swing, '#15803d');
@@ -4214,29 +3219,6 @@ export function getBossSprite(
         // Hooded dimensional lich crown
         ellipse(35 + ox, 15 + oy + hover, 6.5, 6, '#1e1b4b');
         rect(33 + ox, 14 + oy + hover, 4, 2, '#f0abfc');
-        return;
-      }
-
-      if (kind === 'crystal_tyrant') {
-        // Asymmetric jagged glacier-diamond prism colossus with colossal faceted slam-arm
-        rect(22 + ox - step, 45 + oy + hover, 8, 17, '#0c4a6e');
-        rect(38 + ox + step, 45 + oy + hover, 9, 17, '#0284c7');
-        ellipse(34 + ox, 31 + oy + hover, 14, 15, '#0369a1');
-        // Jagged glacier spike ridge along back
-        for (let k = 0; k < 4; k++) {
-          line(22 + ox + k * 5, 22 + oy + hover, 16 + ox + k * 6, 5 + oy + hover, '#38bdf8');
-          px(16 + ox + k * 6, 5 + oy + hover, '#ffffff');
-        }
-        ellipse(35 + ox, 30 + oy + hover, 4.5, 6, '#67e8f9');
-        px(35 + ox, 29 + oy + hover, '#ffffff');
-        // Prism shard crown
-        ellipse(35 + ox, 15 + oy + hover, 7, 6.5, '#075985');
-        line(35 + ox, 9 + oy + hover, 36 + ox, 0 + oy + hover, '#bae6fd');
-        rect(36 + ox, 14 + oy + hover, 4, 2, '#ffffff');
-        // Colossal faceted diamond slam-arm on right
-        line(46 + ox, 27 + oy + hover, 63 + ox, 42 + oy + hover + swing * 2, '#38bdf8');
-        ellipse(59 + ox, 44 + oy + hover + swing * 2, 8, 11, '#7dd3fc');
-        ellipse(59 + ox, 42 + oy + hover + swing * 2, 4, 6, '#ffffff');
         return;
       }
 
@@ -5177,21 +4159,21 @@ export interface ThemePalette {
 
 export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   forest: {
-    // World 1: Emerald Mystic Forest Ruins — deep pine-emerald dusk, mossy limestone coping & forest-slate stone
-    skyTop: '#061a1c',
-    skyMid: '#0f3d3e',
-    skyBottom: '#348e74',
-    horizonGlow: 'rgba(110, 231, 183, 0.34)',
+    // World 1: Emerald Mystic Forest Ruins — sunlit jade-emerald mist, mossy limestone coping & deep forest-slate stone
+    skyTop: '#05171a',
+    skyMid: '#0e4242',
+    skyBottom: '#399e7e',
+    horizonGlow: 'rgba(110, 231, 183, 0.38)',
     celestialColor: '#d1fae5',
-    farLayer: '#113336',
-    midLayer: '#0d2629',
-    nearLayer: '#08171a',
-    tileTopLight: '#bef264',
+    farLayer: '#12383b',
+    midLayer: '#0d292b',
+    nearLayer: '#07171a',
+    tileTopLight: '#d9f99d',
     tileTopBase: '#4d7c0f',
     tileTopDark: '#1a4314',
-    tileBodyLight: '#28423f',
-    tileBody: '#132424',
-    tileBodyDark: '#071112',
+    tileBodyLight: '#2b4a46',
+    tileBody: '#132626',
+    tileBodyDark: '#071213',
     tileTrim: '#6ee7b7',
     platformTop: '#a3e635',
     platformBody: '#1e3a32',
@@ -5204,18 +4186,18 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   ruins: {
     // World 2: Sunstone Desert Ziggurats — fiery amber-violet dusk, golden sandstone slabs & bronze ashlar
     skyTop: '#29102e',
-    skyMid: '#8f3926',
-    skyBottom: '#f2a65a',
-    horizonGlow: 'rgba(251, 191, 36, 0.4)',
+    skyMid: '#943a24',
+    skyBottom: '#f5b062',
+    horizonGlow: 'rgba(251, 191, 36, 0.44)',
     celestialColor: '#fef08a',
-    farLayer: '#5c2b29',
-    midLayer: '#3d1c24',
+    farLayer: '#612c2a',
+    midLayer: '#401d24',
     nearLayer: '#241118',
     tileTopLight: '#fef08a',
     tileTopBase: '#d97706',
     tileTopDark: '#78350f',
-    tileBodyLight: '#5c3c2e',
-    tileBody: '#2b1b18',
+    tileBodyLight: '#634131',
+    tileBody: '#2d1c18',
     tileBodyDark: '#140b0a',
     tileTrim: '#fbbf24',
     platformTop: '#fde047',
@@ -5228,19 +4210,19 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   caves: {
     // World 3: Subterranean Crystal Abyss — deep sapphire-amethyst vault, crystal slate & glowing amethyst veins
-    skyTop: '#07081a',
-    skyMid: '#181a42',
-    skyBottom: '#3c1f61',
-    horizonGlow: 'rgba(56, 189, 248, 0.28)',
+    skyTop: '#06071c',
+    skyMid: '#181c4a',
+    skyBottom: '#43226e',
+    horizonGlow: 'rgba(56, 189, 248, 0.34)',
     celestialColor: '#7dd3fc',
-    farLayer: '#191d42',
-    midLayer: '#111633',
-    nearLayer: '#090d21',
+    farLayer: '#1b204a',
+    midLayer: '#111636',
+    nearLayer: '#080c21',
     tileTopLight: '#bae6fd',
     tileTopBase: '#38bdf8',
     tileTopDark: '#0369a1',
-    tileBodyLight: '#2c3259',
-    tileBody: '#13172e',
+    tileBodyLight: '#303763',
+    tileBody: '#141933',
     tileBodyDark: '#070917',
     tileTrim: '#c084fc',
     platformTop: '#7dd3fc',
@@ -5253,19 +4235,19 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   stronghold: {
     // World 4: Crimson Bloodstone Citadel — apocalyptic crimson-obsidian sky, blood-forged iron & charred basalt
-    skyTop: '#170612',
-    skyMid: '#590d22',
-    skyBottom: '#a4133c',
-    horizonGlow: 'rgba(244, 63, 94, 0.36)',
+    skyTop: '#160512',
+    skyMid: '#5e0e25',
+    skyBottom: '#b51742',
+    horizonGlow: 'rgba(244, 63, 94, 0.4)',
     celestialColor: '#fda4af',
-    farLayer: '#3b0c22',
-    midLayer: '#260818',
+    farLayer: '#400d25',
+    midLayer: '#280919',
     nearLayer: '#14040e',
     tileTopLight: '#fda4af',
     tileTopBase: '#be123c',
     tileTopDark: '#4c0519',
-    tileBodyLight: '#3f2232',
-    tileBody: '#1a0f18',
+    tileBodyLight: '#472438',
+    tileBody: '#1b0f19',
     tileBodyDark: '#0a0408',
     tileTrim: '#f43f5e',
     platformTop: '#fb7185',
@@ -5277,20 +4259,20 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
     ambientParticle: '#fb923c',
   },
   yggdrasil: {
-    // World 5: Twilight Ent Citadel — deep twilight lavender-slate, verdant canopy moss & amethyst crystal glow (Image 3)
-    skyTop: '#161b33',
-    skyMid: '#373b66',
-    skyBottom: '#7c5f8c',
-    horizonGlow: 'rgba(168, 85, 247, 0.34)',
+    // World 5: Twilight Ent Citadel — deep twilight lavender-slate, verdant canopy moss & amethyst crystal glow
+    skyTop: '#141933',
+    skyMid: '#383d6e',
+    skyBottom: '#856696',
+    horizonGlow: 'rgba(168, 85, 247, 0.38)',
     celestialColor: '#f5d0fe',
-    farLayer: '#23284a',
-    midLayer: '#162c2b',
-    nearLayer: '#0d1a1e',
-    tileTopLight: '#6ee7b7',
+    farLayer: '#252b52',
+    midLayer: '#17302f',
+    nearLayer: '#0d1a1f',
+    tileTopLight: '#86efac',
     tileTopBase: '#16a34a',
     tileTopDark: '#14532d',
-    tileBodyLight: '#283652',
-    tileBody: '#131b2e',
+    tileBodyLight: '#2c3d5c',
+    tileBody: '#141d30',
     tileBodyDark: '#080d1a',
     tileTrim: '#4ade80',
     platformTop: '#86efac',
@@ -5302,20 +4284,20 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
     ambientParticle: '#a7f3d0',
   },
   alchemy_lab: {
-    // World 6: Obsidian Alchemy Lab — dark sapphire indigo vault, hexagonal glass windows & neon magenta-violet crystals (Image 2)
-    skyTop: '#07091f',
-    skyMid: '#151947',
-    skyBottom: '#312e81',
-    horizonGlow: 'rgba(217, 70, 239, 0.36)',
+    // World 6: Obsidian Alchemy Lab — dark sapphire indigo vault, hexagonal glass windows & neon magenta-violet crystals
+    skyTop: '#06081e',
+    skyMid: '#161b4d',
+    skyBottom: '#3730a3',
+    horizonGlow: 'rgba(217, 70, 239, 0.4)',
     celestialColor: '#e879f9',
-    farLayer: '#171c4a',
-    midLayer: '#101436',
+    farLayer: '#192054',
+    midLayer: '#11153b',
     nearLayer: '#090b21',
-    tileTopLight: '#a5b4fc',
+    tileTopLight: '#c7d2fe',
     tileTopBase: '#4f46e5',
     tileTopDark: '#1e1b4b',
-    tileBodyLight: '#2c3159',
-    tileBody: '#161933',
+    tileBodyLight: '#313866',
+    tileBody: '#171a38',
     tileBodyDark: '#090b1a',
     tileTrim: '#e879f9',
     platformTop: '#c084fc',
@@ -5328,19 +4310,19 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   clocktower: {
     // World 7: Astral Clocktower — midnight cobalt sky, brass gearwork coping & bronze-slate masonry
-    skyTop: '#090d1e',
-    skyMid: '#1e2749',
-    skyBottom: '#57452a',
-    horizonGlow: 'rgba(251, 191, 36, 0.36)',
+    skyTop: '#080c1e',
+    skyMid: '#1f2952',
+    skyBottom: '#664e2e',
+    horizonGlow: 'rgba(251, 191, 36, 0.4)',
     celestialColor: '#fde047',
-    farLayer: '#1c223d',
-    midLayer: '#161a30',
+    farLayer: '#1f2645',
+    midLayer: '#161b33',
     nearLayer: '#0c0f1d',
     tileTopLight: '#fef08a',
     tileTopBase: '#d97706',
     tileTopDark: '#78350f',
-    tileBodyLight: '#333b5c',
-    tileBody: '#1a1f36',
+    tileBodyLight: '#384266',
+    tileBody: '#1b2038',
     tileBodyDark: '#0b0e1a',
     tileTrim: '#fbbf24',
     platformTop: '#fde047',
@@ -5353,19 +4335,19 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   necropolis: {
     // World 8: Toxic Necropolis — venomous bog mist, glowing toxic moss slabs & sewer obsidian
-    skyTop: '#04120c',
-    skyMid: '#0c2e1e',
-    skyBottom: '#1c5434',
-    horizonGlow: 'rgba(74, 222, 128, 0.36)',
+    skyTop: '#03120c',
+    skyMid: '#0c3322',
+    skyBottom: '#1f5e3b',
+    horizonGlow: 'rgba(74, 222, 128, 0.4)',
     celestialColor: '#bef264',
-    farLayer: '#0e291c',
-    midLayer: '#091d14',
+    farLayer: '#102e20',
+    midLayer: '#091f15',
     nearLayer: '#05120c',
     tileTopLight: '#d9f99d',
     tileTopBase: '#4ade80',
     tileTopDark: '#166534',
-    tileBodyLight: '#22382f',
-    tileBody: '#101d18',
+    tileBodyLight: '#264035',
+    tileBody: '#101f19',
     tileBodyDark: '#060d0a',
     tileTrim: '#22c55e',
     platformTop: '#86efac',
@@ -5378,19 +4360,19 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   armada: {
     // World 9: Crimson Dread Armada — tempestuous storm-indigo ocean dusk, wet timber coping & barnacled iron
-    skyTop: '#080e1c',
-    skyMid: '#182b47',
-    skyBottom: '#6b2238',
-    horizonGlow: 'rgba(244, 63, 94, 0.34)',
+    skyTop: '#070d1c',
+    skyMid: '#182e4d',
+    skyBottom: '#75243d',
+    horizonGlow: 'rgba(56, 189, 248, 0.34)',
     celestialColor: '#bae6fd',
-    farLayer: '#14233b',
-    midLayer: '#0e192b',
+    farLayer: '#152742',
+    midLayer: '#0e1b2e',
     nearLayer: '#070d17',
     tileTopLight: '#fed7aa',
     tileTopBase: '#c2410c',
     tileTopDark: '#7c2d12',
-    tileBodyLight: '#333b4a',
-    tileBody: '#181e29',
+    tileBodyLight: '#374152',
+    tileBody: '#181f2b',
     tileBodyDark: '#0a0d14',
     tileTrim: '#38bdf8',
     platformTop: '#fb923c',
@@ -5404,18 +4386,18 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   sanctum: {
     // World 10: Golden Sandstone Sanctum — burning royal sunset amber, polished sandstone gold & obsidian pillars
     skyTop: '#1c0b1e',
-    skyMid: '#692422',
-    skyBottom: '#e08b36',
-    horizonGlow: 'rgba(253, 224, 71, 0.42)',
+    skyMid: '#702624',
+    skyBottom: '#eb9338',
+    horizonGlow: 'rgba(253, 224, 71, 0.45)',
     celestialColor: '#fef08a',
-    farLayer: '#4a1c21',
-    midLayer: '#331218',
+    farLayer: '#4f1e24',
+    midLayer: '#36131a',
     nearLayer: '#1c090e',
     tileTopLight: '#fef9c3',
     tileTopBase: '#eab308',
     tileTopDark: '#854d0e',
-    tileBodyLight: '#593b28',
-    tileBody: '#2b1a12',
+    tileBodyLight: '#63422c',
+    tileBody: '#2d1c13',
     tileBodyDark: '#120a07',
     tileTrim: '#2dd4bf',
     platformTop: '#fde047',
@@ -5429,18 +4411,18 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   secret: {
     // Secret World 11: Celestial Starlight Sanctum — astral night blue, gleaming marble & radiant starlight gold
     skyTop: '#03081f',
-    skyMid: '#132a63',
-    skyBottom: '#2b6cb0',
-    horizonGlow: 'rgba(125, 211, 252, 0.35)',
+    skyMid: '#132d6b',
+    skyBottom: '#2d72bd',
+    horizonGlow: 'rgba(125, 211, 252, 0.4)',
     celestialColor: '#fef08a',
-    farLayer: '#132859',
-    midLayer: '#0e1e45',
+    farLayer: '#152c63',
+    midLayer: '#0e204a',
     nearLayer: '#08122e',
     tileTopLight: '#ffffff',
     tileTopBase: '#fde047',
     tileTopDark: '#ca8a04',
-    tileBodyLight: '#3b5998',
-    tileBody: '#172554',
+    tileBodyLight: '#4162a6',
+    tileBody: '#182759',
     tileBodyDark: '#0a112b',
     tileTrim: '#7dd3fc',
     platformTop: '#fef08a',
@@ -5454,17 +4436,17 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   // ---------------- PHASE 2: THE HELL WORLDS (11 DISTINCT BIOMES, ZERO WHITE) ----------------
   hell_brimstone: {
     skyTop: '#140502',
-    skyMid: '#4f1204',
-    skyBottom: '#b43209',
-    horizonGlow: 'rgba(249, 115, 22, 0.44)',
+    skyMid: '#541304',
+    skyBottom: '#bf360a',
+    horizonGlow: 'rgba(249, 115, 22, 0.46)',
     celestialColor: '#fb923c',
-    farLayer: '#380d04',
+    farLayer: '#3b0e04',
     midLayer: '#240803',
     nearLayer: '#120402',
     tileTopLight: '#fdba74',
     tileTopBase: '#ea580c',
     tileTopDark: '#7c2d12',
-    tileBodyLight: '#4a1b0e',
+    tileBodyLight: '#521e10',
     tileBody: '#240b06',
     tileBodyDark: '#0f0402',
     tileTrim: '#f97316',
@@ -5478,18 +4460,18 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   hell_ash: {
     skyTop: '#0b0c10',
-    skyMid: '#242730',
-    skyBottom: '#4f3a3e',
-    horizonGlow: 'rgba(249, 115, 22, 0.28)',
+    skyMid: '#272b36',
+    skyBottom: '#5c4146',
+    horizonGlow: 'rgba(249, 115, 22, 0.34)',
     celestialColor: '#fb923c',
-    farLayer: '#1d1f26',
-    midLayer: '#15161c',
+    farLayer: '#20222b',
+    midLayer: '#161820',
     nearLayer: '#0a0b0e',
-    tileTopLight: '#9ca3af',
-    tileTopBase: '#4b5563',
+    tileTopLight: '#a1a1aa',
+    tileTopBase: '#52525b',
     tileTopDark: '#1f2937',
-    tileBodyLight: '#374151',
-    tileBody: '#18181b',
+    tileBodyLight: '#3f4654',
+    tileBody: '#1a1b20',
     tileBodyDark: '#09090b',
     tileTrim: '#f97316',
     platformTop: '#a1a1aa',
@@ -5502,17 +4484,17 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   hell_crimson: {
     skyTop: '#1a0207',
-    skyMid: '#63041c',
-    skyBottom: '#c81432',
-    horizonGlow: 'rgba(225, 29, 72, 0.45)',
+    skyMid: '#69051e',
+    skyBottom: '#d41738',
+    horizonGlow: 'rgba(225, 29, 72, 0.46)',
     celestialColor: '#f43f5e',
-    farLayer: '#420415',
+    farLayer: '#470417',
     midLayer: '#29020d',
     nearLayer: '#140106',
     tileTopLight: '#fb7185',
     tileTopBase: '#e11d48',
     tileTopDark: '#881337',
-    tileBodyLight: '#520c20',
+    tileBodyLight: '#590d23',
     tileBody: '#26040e',
     tileBodyDark: '#0f0105',
     tileTrim: '#f43f5e',
@@ -5526,17 +4508,17 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   hell_void: {
     skyTop: '#060214',
-    skyMid: '#1e0842',
-    skyBottom: '#4c107a',
-    horizonGlow: 'rgba(168, 85, 247, 0.42)',
+    skyMid: '#21094a',
+    skyBottom: '#541287',
+    horizonGlow: 'rgba(168, 85, 247, 0.44)',
     celestialColor: '#c084fc',
-    farLayer: '#1b0738',
+    farLayer: '#1d083d',
     midLayer: '#110424',
     nearLayer: '#080114',
     tileTopLight: '#d8b4fe',
     tileTopBase: '#9333ea',
     tileTopDark: '#4c1d95',
-    tileBodyLight: '#2e1065',
+    tileBodyLight: '#341370',
     tileBody: '#150630',
     tileBodyDark: '#070212',
     tileTrim: '#c084fc',
@@ -5550,17 +4532,17 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   hell_magma: {
     skyTop: '#240801',
-    skyMid: '#782205',
-    skyBottom: '#ea580c',
-    horizonGlow: 'rgba(251, 191, 36, 0.48)',
+    skyMid: '#802506',
+    skyBottom: '#f25c0c',
+    horizonGlow: 'rgba(251, 191, 36, 0.5)',
     celestialColor: '#fde047',
-    farLayer: '#521504',
+    farLayer: '#571704',
     midLayer: '#330c02',
     nearLayer: '#1a0501',
     tileTopLight: '#fde047',
     tileTopBase: '#f59e0b',
     tileTopDark: '#b45309',
-    tileBodyLight: '#541e09',
+    tileBodyLight: '#5c210a',
     tileBody: '#290c04',
     tileBodyDark: '#120401',
     tileTrim: '#fbbf24',
@@ -5574,17 +4556,17 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   hell_chains: {
     skyTop: '#080c12',
-    skyMid: '#1e293b',
-    skyBottom: '#6b211a',
-    horizonGlow: 'rgba(249, 115, 22, 0.36)',
+    skyMid: '#202c40',
+    skyBottom: '#73241c',
+    horizonGlow: 'rgba(249, 115, 22, 0.4)',
     celestialColor: '#94a3b8',
-    farLayer: '#18202c',
+    farLayer: '#1a2330',
     midLayer: '#10151d',
     nearLayer: '#070a0f',
     tileTopLight: '#94a3b8',
     tileTopBase: '#475569',
     tileTopDark: '#1e293b',
-    tileBodyLight: '#334155',
+    tileBodyLight: '#38465c',
     tileBody: '#1e2430',
     tileBodyDark: '#0b0e14',
     tileTrim: '#f97316',
@@ -5598,17 +4580,17 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   hell_forge: {
     skyTop: '#170a02',
-    skyMid: '#4a1d06',
-    skyBottom: '#b45309',
-    horizonGlow: 'rgba(251, 191, 36, 0.42)',
+    skyMid: '#522007',
+    skyBottom: '#c2590a',
+    horizonGlow: 'rgba(251, 191, 36, 0.45)',
     celestialColor: '#fbbf24',
-    farLayer: '#331607',
+    farLayer: '#381808',
     midLayer: '#210e04',
     nearLayer: '#120702',
     tileTopLight: '#fde047',
     tileTopBase: '#d97706',
     tileTopDark: '#78350f',
-    tileBodyLight: '#452a19',
+    tileBodyLight: '#4d2f1c',
     tileBody: '#24140b',
     tileBodyDark: '#0f0703',
     tileTrim: '#fbbf24',
@@ -5622,17 +4604,17 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   hell_nightmare: {
     skyTop: '#0d0112',
-    skyMid: '#3b0747',
-    skyBottom: '#9d174d',
-    horizonGlow: 'rgba(217, 70, 239, 0.42)',
+    skyMid: '#41084f',
+    skyBottom: '#a61952',
+    horizonGlow: 'rgba(217, 70, 239, 0.44)',
     celestialColor: '#e879f9',
-    farLayer: '#2b0536',
+    farLayer: '#30063b',
     midLayer: '#1a0321',
     nearLayer: '#0d0112',
     tileTopLight: '#f0abfc',
     tileTopBase: '#c026d3',
     tileTopDark: '#701a75',
-    tileBodyLight: '#3f124d',
+    tileBodyLight: '#471557',
     tileBody: '#1e0726',
     tileBodyDark: '#0b0210',
     tileTrim: '#e879f9',
@@ -5646,17 +4628,17 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   hell_obsidian: {
     skyTop: '#02090d',
-    skyMid: '#0b2229',
-    skyBottom: '#3d0c1e',
-    horizonGlow: 'rgba(20, 184, 166, 0.34)',
+    skyMid: '#0d2830',
+    skyBottom: '#470e23',
+    horizonGlow: 'rgba(20, 184, 166, 0.4)',
     celestialColor: '#2dd4bf',
-    farLayer: '#0a1c21',
+    farLayer: '#0b2026',
     midLayer: '#061217',
     nearLayer: '#03080b',
     tileTopLight: '#5eead4',
     tileTopBase: '#0f766e',
     tileTopDark: '#134e4a',
-    tileBodyLight: '#1e293b',
+    tileBodyLight: '#223145',
     tileBody: '#0c131a',
     tileBodyDark: '#04070a',
     tileTrim: '#f43f5e',
@@ -5670,17 +4652,17 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   hell_inferno: {
     skyTop: '#240302',
-    skyMid: '#8a0a06',
-    skyBottom: '#f97316',
-    horizonGlow: 'rgba(253, 224, 71, 0.5)',
+    skyMid: '#940b07',
+    skyBottom: '#fa791b',
+    horizonGlow: 'rgba(253, 224, 71, 0.52)',
     celestialColor: '#fde047',
-    farLayer: '#5e0704',
+    farLayer: '#660805',
     midLayer: '#3b0402',
     nearLayer: '#1f0201',
     tileTopLight: '#fde047',
     tileTopBase: '#ef4444',
     tileTopDark: '#991b1b',
-    tileBodyLight: '#57120e',
+    tileBodyLight: '#611410',
     tileBody: '#290605',
     tileBodyDark: '#120202',
     tileTrim: '#fde047',
@@ -5694,17 +4676,17 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
   },
   hell_throne: {
     skyTop: '#0d010a',
-    skyMid: '#450424',
-    skyBottom: '#a80c31',
-    horizonGlow: 'rgba(251, 191, 36, 0.45)',
+    skyMid: '#4d0528',
+    skyBottom: '#b30d35',
+    horizonGlow: 'rgba(251, 191, 36, 0.48)',
     celestialColor: '#fde047',
-    farLayer: '#2e0218',
+    farLayer: '#33031b',
     midLayer: '#1c010f',
     nearLayer: '#0d0107',
     tileTopLight: '#fde047',
     tileTopBase: '#be123c',
     tileTopDark: '#700926',
-    tileBodyLight: '#3d0c24',
+    tileBodyLight: '#450e29',
     tileBody: '#1c0411',
     tileBodyDark: '#0a0106',
     tileTrim: '#fbbf24',
@@ -5714,6 +4696,246 @@ export const THEME_PALETTES: Record<WorldTheme, ThemePalette> = {
     spikeLight: '#fde047',
     spikeMid: '#f43f5e',
     spikeDark: '#881337',
+    ambientParticle: '#fde047',
+  },
+  arena_0: {
+    skyTop: '#082f49',
+    skyMid: '#0284c7',
+    skyBottom: '#7dd3fc',
+    horizonGlow: 'rgba(253, 224, 71, 0.42)',
+    celestialColor: '#fde047',
+    farLayer: '#0e4c73',
+    midLayer: '#e2e8f0',
+    nearLayer: '#1e3a5f',
+    tileTopLight: '#fefce8',
+    tileTopBase: '#e2e8f0',
+    tileTopDark: '#94a3b8',
+    tileBodyLight: '#cbd5e1',
+    tileBody: '#64748b',
+    tileBodyDark: '#334155',
+    tileTrim: '#fbbf24',
+    platformTop: '#f8fafc',
+    platformBody: '#64748b',
+    platformShadow: '#1e293b',
+    spikeLight: '#fde047',
+    spikeMid: '#38bdf8',
+    spikeDark: '#0369a1',
+    ambientParticle: '#fde047',
+  },
+  arena_1: {
+    skyTop: '#0f0720',
+    skyMid: '#3b154d',
+    skyBottom: '#881337',
+    horizonGlow: 'rgba(244, 114, 182, 0.44)',
+    celestialColor: '#fff1f2',
+    farLayer: '#2a1038',
+    midLayer: '#1b0924',
+    nearLayer: '#120418',
+    tileTopLight: '#fbcfe8',
+    tileTopBase: '#db2777',
+    tileTopDark: '#831843',
+    tileBodyLight: '#4c1d3d',
+    tileBody: '#270e20',
+    tileBodyDark: '#12040f',
+    tileTrim: '#f472b6',
+    platformTop: '#f472b6',
+    platformBody: '#3b0724',
+    platformShadow: '#14020d',
+    spikeLight: '#fda4af',
+    spikeMid: '#e11d48',
+    spikeDark: '#881337',
+    ambientParticle: '#fbcfe8',
+  },
+  arena_2: {
+    skyTop: '#021526',
+    skyMid: '#074059',
+    skyBottom: '#136f63',
+    horizonGlow: 'rgba(45, 212, 191, 0.44)',
+    celestialColor: '#a5f3fc',
+    farLayer: '#0a2d42',
+    midLayer: '#0d4f5c',
+    nearLayer: '#05222e',
+    tileTopLight: '#ecfeff',
+    tileTopBase: '#67e8f9',
+    tileTopDark: '#0e7490',
+    tileBodyLight: '#22d3ee',
+    tileBody: '#155e75',
+    tileBodyDark: '#083344',
+    tileTrim: '#2dd4bf',
+    platformTop: '#a5f3fc',
+    platformBody: '#0e7490',
+    platformShadow: '#042f2e',
+    spikeLight: '#ccfbf1',
+    spikeMid: '#06b6d4',
+    spikeDark: '#164e63',
+    ambientParticle: '#5eead4',
+  },
+  arena_3: {
+    skyTop: '#030712',
+    skyMid: '#0f172a',
+    skyBottom: '#1e1b4b',
+    horizonGlow: 'rgba(34, 211, 238, 0.44)',
+    celestialColor: '#22d3ee',
+    farLayer: '#0f172a',
+    midLayer: '#172554',
+    nearLayer: '#090d1f',
+    tileTopLight: '#67e8f9',
+    tileTopBase: '#06b6d4',
+    tileTopDark: '#155e75',
+    tileBodyLight: '#1e293b',
+    tileBody: '#0f172a',
+    tileBodyDark: '#020617',
+    tileTrim: '#e879f9',
+    platformTop: '#22d3ee',
+    platformBody: '#1e1b4b',
+    platformShadow: '#020617',
+    spikeLight: '#f0abfc',
+    spikeMid: '#d946ef',
+    spikeDark: '#581c87',
+    ambientParticle: '#22d3ee',
+  },
+  arena_4: {
+    skyTop: '#011926',
+    skyMid: '#03475c',
+    skyBottom: '#0d7377',
+    horizonGlow: 'rgba(6, 182, 212, 0.44)',
+    celestialColor: '#5eead4',
+    farLayer: '#033245',
+    midLayer: '#054f5e',
+    nearLayer: '#02232c',
+    tileTopLight: '#99f6e4',
+    tileTopBase: '#14b8a6',
+    tileTopDark: '#0f766e',
+    tileBodyLight: '#115e59',
+    tileBody: '#042f2e',
+    tileBodyDark: '#011717',
+    tileTrim: '#34d399',
+    platformTop: '#5eead4',
+    platformBody: '#0f766e',
+    platformShadow: '#022c22',
+    spikeLight: '#a7f3d0',
+    spikeMid: '#06b6d4',
+    spikeDark: '#115e59',
+    ambientParticle: '#34d399',
+  },
+  arena_5: {
+    skyTop: '#041f1c',
+    skyMid: '#0f5246',
+    skyBottom: '#d97706',
+    horizonGlow: 'rgba(251, 191, 36, 0.44)',
+    celestialColor: '#fef08a',
+    farLayer: '#113c34',
+    midLayer: '#78350f',
+    nearLayer: '#451a03',
+    tileTopLight: '#fde68a',
+    tileTopBase: '#d97706',
+    tileTopDark: '#92400e',
+    tileBodyLight: '#b45309',
+    tileBody: '#451a03',
+    tileBodyDark: '#1c0a00',
+    tileTrim: '#34d399',
+    platformTop: '#fbbf24',
+    platformBody: '#78350f',
+    platformShadow: '#291002',
+    spikeLight: '#6ee7b7',
+    spikeMid: '#10b981',
+    spikeDark: '#065f46',
+    ambientParticle: '#34d399',
+  },
+  arena_6: {
+    skyTop: '#16093b',
+    skyMid: '#4c1d95',
+    skyBottom: '#be185d',
+    horizonGlow: 'rgba(192, 132, 252, 0.46)',
+    celestialColor: '#f5d0fe',
+    farLayer: '#2e1065',
+    midLayer: '#581c87',
+    nearLayer: '#1e0b36',
+    tileTopLight: '#fae8ff',
+    tileTopBase: '#c084fc',
+    tileTopDark: '#7e22ce',
+    tileBodyLight: '#6b21a8',
+    tileBody: '#2e1065',
+    tileBodyDark: '#140530',
+    tileTrim: '#f472b6',
+    platformTop: '#e879f9',
+    platformBody: '#4c1d95',
+    platformShadow: '#1e0b36',
+    spikeLight: '#fbcfe8',
+    spikeMid: '#a855f7',
+    spikeDark: '#4c1d95',
+    ambientParticle: '#f0abfc',
+  },
+  arena_7: {
+    skyTop: '#1e130c',
+    skyMid: '#7c2d12',
+    skyBottom: '#f59e0b',
+    horizonGlow: 'rgba(251, 191, 36, 0.46)',
+    celestialColor: '#fef3c7',
+    farLayer: '#431407',
+    midLayer: '#78350f',
+    nearLayer: '#291206',
+    tileTopLight: '#fed7aa',
+    tileTopBase: '#d97706',
+    tileTopDark: '#78350f',
+    tileBodyLight: '#5c3416',
+    tileBody: '#291509',
+    tileBodyDark: '#120803',
+    tileTrim: '#fbbf24',
+    platformTop: '#fbbf24',
+    platformBody: '#451a03',
+    platformShadow: '#1a0a02',
+    spikeLight: '#fde68a',
+    spikeMid: '#f59e0b',
+    spikeDark: '#92400e',
+    ambientParticle: '#fed7aa',
+  },
+  arena_8: {
+    skyTop: '#050314',
+    skyMid: '#1e1b4b',
+    skyBottom: '#4338ca',
+    horizonGlow: 'rgba(251, 191, 36, 0.4)',
+    celestialColor: '#fbbf24',
+    farLayer: '#111033',
+    midLayer: '#272459',
+    nearLayer: '#0b0a21',
+    tileTopLight: '#ddd6fe',
+    tileTopBase: '#6366f1',
+    tileTopDark: '#312e81',
+    tileBodyLight: '#3730a3',
+    tileBody: '#1e1b4b',
+    tileBodyDark: '#0b0a24',
+    tileTrim: '#fbbf24',
+    platformTop: '#a78bfa',
+    platformBody: '#312e81',
+    platformShadow: '#0f0e29',
+    spikeLight: '#fde047',
+    spikeMid: '#8b5cf6',
+    spikeDark: '#3730a3',
+    ambientParticle: '#fbbf24',
+  },
+  arena_9: {
+    skyTop: '#09152b',
+    skyMid: '#1d4ed8',
+    skyBottom: '#0ea5e9',
+    horizonGlow: 'rgba(96, 165, 250, 0.45)',
+    celestialColor: '#fde047',
+    farLayer: '#172554',
+    midLayer: '#1e3a8a',
+    nearLayer: '#0c1938',
+    tileTopLight: '#fef08a',
+    tileTopBase: '#60a5fa',
+    tileTopDark: '#1d4ed8',
+    tileBodyLight: '#2563eb',
+    tileBody: '#1e3a8a',
+    tileBodyDark: '#0a1433',
+    tileTrim: '#fde047',
+    platformTop: '#93c5fd',
+    platformBody: '#1e40af',
+    platformShadow: '#091330',
+    spikeLight: '#fde047',
+    spikeMid: '#38bdf8',
+    spikeDark: '#1e3a8a',
     ambientParticle: '#fde047',
   },
 };

@@ -32,7 +32,20 @@ export type WorldTheme =
   | 'hell_nightmare'
   | 'hell_obsidian'
   | 'hell_inferno'
-  | 'hell_throne';
+  | 'hell_throne'
+  | ArenaWorldTheme;
+
+export type ArenaWorldTheme =
+  | 'arena_0'
+  | 'arena_1'
+  | 'arena_2'
+  | 'arena_3'
+  | 'arena_4'
+  | 'arena_5'
+  | 'arena_6'
+  | 'arena_7'
+  | 'arena_8'
+  | 'arena_9';
 
 export type SwordAttackStyle =
   | 'slash_sweep'
@@ -61,79 +74,77 @@ export type SwordAttackStyle =
 export type SpellId = 'astral_cleave' | 'sword_wave' | 'void_cataclysm';
 
 export type EnemyKind =
-  | 'small_demon'
-  | 'flying_imp'
-  | 'armored_demon'
-  | 'ember_imp'
-  | 'lantern_wisp'
-  | 'briar_brute'
+  // 31 High-Detail Asset Demons (Phase 1 & Phase 2 Hell)
+  | 'imp_archer'
+  | 'soul_censer_wraith'
+  | 'venom_reptile_brute'
+  | 'steel_juggernaut'
+  | 'shadow_blade_fiend'
+  | 'crystal_behemoth'
+  | 'bone_reaver'
+  | 'abyssal_tendril_horror'
   | 'vault_crawler'
-  | 'bulwark_demon'
   | 'sun_pyromancer'
   | 'razor_moth'
   | 'rift_spitter'
-  | 'phase_stalker'
   | 'aether_drainer'
-  | 'core_juggernaut'
-  | 'void_valkyrie'
+  | 'blood_raven'
   | 'starlight_wraith'
   | 'astral_templar'
-  | 'prism_seraph'
+  | 'star_devourer'
   | 'portal_fragment'
-  // World 5: Twilight Ent Citadel (Image 1 & 3)
-  | 'mushroom_brute'
+  // World 5: Twilight Ent Citadel
+  | 'swamp_horror'
   | 'canopy_bat'
-  | 'moss_zombie'
   | 'thorn_weaver'
   | 'crystal_sapling'
   | 'forest_warden'
-  // World 6: Obsidian Alchemy Lab (Image 1 & 2)
-  | 'slime_larva'
+  // World 6: Obsidian Alchemy Lab
+  | 'chaos_mimic'
   | 'failed_homunculus'
-  | 'plague_alchemist'
-  | 'crystal_hound'
+  | 'plague_doctor'
+  | 'frostfang_beast'
   | 'spore_eye'
-  | 'bio_juggernaut'
-  // World 7: Astral Clocktower (Image 1)
+  | 'rune_breaker'
+  // World 7: Astral Clocktower
   | 'automaton'
   | 'dark_tracker'
   | 'dual_slasher'
   | 'bell_cursed'
   | 'bombardier'
-  | 'royal_guard'
-  // World 8: Toxic Necropolis (Image 1)
+  | 'phantom_rider'
+  // World 8: Toxic Necropolis
   | 'plague_rat'
-  | 'scorpion_stalker'
-  | 'tentacle_horror'
+  | 'spider_queen'
   | 'toxic_spitter'
-  | 'shield_bearer'
-  | 'necromancer_acolyte'
-  // World 9: Crimson Dread Armada (Image 1)
-  | 'storm_slammer'
+  | 'frost_wraith'
+  | 'soul_leech'
+  // World 9: Crimson Dread Armada
+  | 'thunder_fiend'
   | 'pirate_cannoneer'
   | 'harpy_crossbow'
   | 'barrel_grenadier'
   | 'iron_anchorite'
   | 'sea_wraith'
-  // World 10: Golden Sandstone Sanctum (Image 1)
+  // World 10: Golden Sandstone Sanctum
   | 'gold_gorgon'
-  | 'obsidian_guardian'
+  | 'obsidian_golem'
   | 'scarab_swarm'
-  | 'sun_spearman'
-  | 'crimson_executioner'
-  | 'ash_priest'
+  | 'sand_reaver'
+  | 'crimson_butcher'
+  | 'lava_stalker'
   // Agile Platform-Jumping Hunters (Worlds 6+)
   | 'void_vaulter'
   | 'crimson_pouncer'
   // Phase 2: The Hell Demons
-  | 'hell_imp'
-  | 'magma_hound'
-  | 'cinder_wraith'
-  | 'abyssal_knight'
-  | 'chain_fiend'
-  | 'blood_gargoyle'
-  | 'obsidian_colossus'
-  | 'inferno_warlock';
+  | 'crimson_wing_imp'
+  | 'hellfire_hound'
+  | 'rune_scythe_reaper'
+  | 'dread_horn_knight'
+  | 'flame_whip_knight'
+  | 'obsidian_gargoyle'
+  | 'magma_flame_brute'
+  | 'twin_flame_warlock';
 
 export type BossKind =
   | 'bramble_fiend'
@@ -141,7 +152,7 @@ export type BossKind =
   | 'ruins_sentinel'
   | 'abyssal_weaver'
   | 'portal_keeper'
-  | 'crystal_tyrant'
+  | 'vorthak_core'
   | 'yggdrasil'
   | 'chimera'
   | 'timekeeper'
@@ -157,9 +168,9 @@ export type BossKind =
   | 'magma_colossus'
   | 'chain_sovereign'
   | 'hellforge_titan'
-  | 'nightmare_ducal'
-  | 'obsidian_monarch'
-  | 'inferno_overlord'
+  | 'seraphiel_fallen'
+  | 'malgrath_abyssblade'
+  | 'drakthar_hydra'
   | 'hell_emperor';
 
 export type CollectibleKind =
@@ -346,6 +357,16 @@ export type MagicFxKind =
   | 'shadow_step_warp'
   | 'shadow_domain_ult';
 
+export type VfxParticleShape =
+  | 'spark'
+  | 'shard'
+  | 'ember'
+  | 'feather'
+  | 'void_wisp'
+  | 'ring_pulse'
+  | 'star_glint'
+  | 'ribbon_arc';
+
 export interface MagicFxInstance {
   id: number;
   kind: MagicFxKind;
@@ -361,6 +382,8 @@ export interface MagicFxInstance {
   tint?: string;
   accentTint?: string;
   followPlayer?: boolean;
+  rampInFrac?: number;
+  userScale?: number;
   onComplete?: () => void;
 }
 
@@ -469,10 +492,27 @@ export interface WorldInteractable {
   variant: number;
 }
 
+export type EnemyProjStyle =
+  | 'demon_arrow'
+  | 'soul_flame'
+  | 'scythe_wave'
+  | 'flame_whip'
+  | 'venom_spine'
+  | 'crystal_spike'
+  | 'violet_fire'
+  | 'crimson_fang'
+  | 'void_tendril'
+  | 'magma_meteor'
+  | 'shockwave_crest'
+  | 'bone_shard';
+
 export interface Projectile {
   id: number;
   fromPlayer: boolean;
   kind: 'light_bolt' | 'demon_orb' | 'boss_wave' | 'crystal_shard' | 'crescent_wave';
+  projStyle?: EnemyProjStyle;
+  gravity?: number;
+  spinSpeed?: number;
   x: number;
   y: number;
   w: number;
@@ -498,6 +538,7 @@ export interface Projectile {
   tetherPlayer?: boolean;
   hitIds?: number[];
   hitBoss?: boolean;
+  hitRival?: boolean;
   dead: boolean;
 }
 
@@ -562,10 +603,23 @@ export interface Particle {
   vy: number;
   size: number;
   color: string;
+  secondaryColor?: string;
+  tertiaryColor?: string;
   life: number;
   maxLife: number;
   gravity: number;
   glow?: boolean;
+  shape?: VfxParticleShape;
+  drag?: number;
+  curl?: number;
+  jitter?: number;
+  rampInFrac?: number;
+  rampOutFrac?: number;
+  velocityAlign?: boolean;
+  attachPlayer?: boolean;
+  relX?: number;
+  relY?: number;
+  seed?: number;
 }
 
 export type FloatingBadgeKind =
@@ -689,4 +743,25 @@ export interface HudSnapshot {
   balanceAuraSeconds: number;
   shadowDomainSeconds: number;
   raceShieldKind: 'aether' | 'divine' | 'fusion' | null;
+  arena?: {
+    duelId: string;
+    arenaId: ArenaWorldTheme;
+    arenaName: string;
+    remainingSec: number;
+    suddenDeath: boolean;
+    localRole: 'challenger' | 'opponent';
+    localNickname: string;
+    localRankId: string;
+    rivalUid: string;
+    rivalNickname: string;
+    rivalRace: PlayerRaceId | null;
+    rivalRankId: string;
+    rivalSwordId: string;
+    rivalHp: number;
+    rivalMaxHp: number;
+    rivalMp: number;
+    rivalMaxMp: number;
+    challengerStakeSwordId: string;
+    opponentStakeSwordId: string;
+  } | null;
 }
