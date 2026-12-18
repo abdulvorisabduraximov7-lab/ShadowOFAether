@@ -110,6 +110,20 @@ function getEnemyTheme(kind: Enemy['kind']): {
       return { primary: '#ef4444', accent: '#fde047', archetype: 'asset_clean' };
     case 'star_devourer':
       return { primary: '#0ea5e9', accent: '#a5f3fc', archetype: 'asset_clean' };
+    case 'grave_monarch':
+      return { primary: '#a855f7', accent: '#fbbf24', archetype: 'asset_clean' };
+    case 'crystal_reaper':
+      return { primary: '#c084fc', accent: '#22d3ee', archetype: 'asset_clean' };
+    case 'dread_leviathan':
+      return { primary: '#06b6d4', accent: '#a5f3fc', archetype: 'asset_clean' };
+    case 'ashen_knight':
+      return { primary: '#f97316', accent: '#fde047', archetype: 'asset_clean' };
+    case 'nightmare_weaver':
+      return { primary: '#9333ea', accent: '#f0abfc', archetype: 'asset_clean' };
+    case 'doom_herald':
+      return { primary: '#e11d48', accent: '#fbbf24', archetype: 'asset_clean' };
+    case 'eclipse_beast':
+      return { primary: '#ef4444', accent: '#fb7185', archetype: 'asset_clean' };
 
     case 'canopy_bat':
     case 'razor_moth':
@@ -246,7 +260,14 @@ export function renderEnemyOverlayHD(
     e.kind === 'dread_horn_knight' ||
     e.kind === 'obsidian_gargoyle' ||
     e.kind === 'magma_flame_brute' ||
-    e.kind === 'twin_flame_warlock';
+    e.kind === 'twin_flame_warlock' ||
+    e.kind === 'grave_monarch' ||
+    e.kind === 'crystal_reaper' ||
+    e.kind === 'dread_leviathan' ||
+    e.kind === 'ashen_knight' ||
+    e.kind === 'nightmare_weaver' ||
+    e.kind === 'doom_herald' ||
+    e.kind === 'eclipse_beast';
 
   ctx.save();
 
@@ -777,6 +798,8 @@ function getBossPalette(kind: Boss['kind'], phase: 1 | 2): { c1: string; c2: str
       return { c1: '#c084fc', c2: '#f43f5e', acc: '#e879f9' };
     case 'drakthar_hydra':
       return { c1: '#f97316', c2: '#dc2626', acc: '#fde047' };
+    case 'abyssal_vanguard':
+      return { c1: '#c084fc', c2: '#9333ea', acc: '#f43f5e' };
     case 'hell_emperor':
       return { c1: '#fde047', c2: '#f43f5e', acc: '#fb923c' };
     case 'malakor':
@@ -808,6 +831,7 @@ export function renderBossOverlayHD(
     b.kind === 'seraphiel_fallen' ||
     b.kind === 'malgrath_abyssblade' ||
     b.kind === 'drakthar_hydra' ||
+    b.kind === 'abyssal_vanguard' ||
     b.kind === 'hell_emperor';
   const { c1, c2, acc: rawAcc } = getBossPalette(b.kind, b.phase);
   const acc = isHellBoss && rawAcc === '#ffffff' ? '#fb923c' : rawAcc;
@@ -1014,6 +1038,47 @@ export function renderBossOverlayHD(
       ctx.lineTo((-39 + w * 3) * bladeScale, (-17 + w * 3.5) * bladeScale);
       ctx.stroke();
       ctx.restore();
+    }
+    ctx.restore();
+  } else if (b.kind === 'abyssal_vanguard') {
+    const isCasting = b.state === 'cast' || b.state === 'special' || b.state === 'barrage';
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    // Abyssal Violet Flame Crown-Sigil behind horned helm
+    ctx.save();
+    ctx.translate(0, -16);
+    ctx.rotate(worldTime * (b.phase === 2 ? -2.2 : -1.2));
+    ctx.strokeStyle = b.phase === 2 ? '#f43f5e' : '#c084fc';
+    ctx.globalAlpha = b.phase === 2 ? 0.8 : 0.56;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const rr = i % 2 === 0 ? 25 : 15;
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+
+    // Jagged Obsidian-Violet Dorsal Flame Spires pulsing behind shoulders
+    for (let s = -1; s <= 1; s += 2) {
+      const flicker = Math.sin(worldTime * 11 + s * 1.4) * (isCasting ? 4.5 : 2.5);
+      ctx.fillStyle = b.phase === 2 ? '#a855f7' : '#7e22ce';
+      ctx.globalAlpha = b.phase === 2 ? 0.72 : 0.52;
+      ctx.beginPath();
+      ctx.moveTo(s * 10, -8);
+      ctx.lineTo(s * 24, -28 - flicker);
+      ctx.lineTo(s * 29, -15);
+      ctx.lineTo(s * 17, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
     }
     ctx.restore();
   } else if (b.kind === 'timekeeper') {
@@ -1463,11 +1528,15 @@ export function renderBossOverlayHD(
       ? b.phase === 2
         ? 8
         : 6
+      : b.kind === 'abyssal_vanguard'
+      ? b.phase === 2
+        ? 6
+        : 4
       : b.phase === 2
       ? 5
       : 3;
   const radX =
-    b.kind === 'malakor' || b.kind === 'hell_emperor'
+    b.kind === 'malakor' || b.kind === 'hell_emperor' || b.kind === 'abyssal_vanguard'
       ? b.phase === 2
         ? 34
         : 30
@@ -1475,7 +1544,7 @@ export function renderBossOverlayHD(
       ? 25
       : 21;
   const radY =
-    b.kind === 'malakor' || b.kind === 'hell_emperor'
+    b.kind === 'malakor' || b.kind === 'hell_emperor' || b.kind === 'abyssal_vanguard'
       ? b.phase === 2
         ? 24
         : 21
@@ -1488,9 +1557,9 @@ export function renderBossOverlayHD(
     const rx = cx + Math.cos(ang) * radX;
     const ry = cy + Math.sin(ang) * radY;
     const depthScale =
-      (b.kind === 'malakor' || b.kind === 'hell_emperor' ? 0.92 : 0.8) + 0.25 * Math.sin(ang);
+      (b.kind === 'malakor' || b.kind === 'hell_emperor' || b.kind === 'abyssal_vanguard' ? 0.92 : 0.8) + 0.25 * Math.sin(ang);
     const aimAngle =
-      (b.kind === 'malakor' || b.kind === 'hell_emperor') &&
+      (b.kind === 'malakor' || b.kind === 'hell_emperor' || b.kind === 'abyssal_vanguard') &&
       (b.state === 'cast' || b.state === 'special')
         ? Math.atan2(playerCy - ry, playerCx - rx) + Math.PI * 0.5
         : ang + Math.PI * 0.5;

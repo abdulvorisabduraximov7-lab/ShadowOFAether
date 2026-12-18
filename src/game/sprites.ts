@@ -1233,7 +1233,44 @@ function buildAssetDemonFallback(
         chaos_mimic: ['#701a75', '#f472b6'],
         obsidian_golem: ['#1e1b2e', '#ef4444'],
         star_devourer: ['#1e3a8a', '#38bdf8'],
+        grave_monarch: ['#4c1d95', '#c084fc'],
+        crystal_reaper: ['#581c87', '#22d3ee'],
+        dread_leviathan: ['#0e7490', '#67e8f9'],
+        ashen_knight: ['#1c1917', '#fb923c'],
+        nightmare_weaver: ['#2e1065', '#e879f9'],
+        doom_herald: ['#7f1d1d', '#fbbf24'],
+        eclipse_beast: ['#111827', '#ef4444'],
       };
+      if (kind === 'nightmare_weaver') {
+        const hover = [0, -1, 0, 1][f];
+        const legSwing = [0, 2, 0, -2][f];
+        // 6 jointed spider shadow limbs with glowing violet tips
+        for (const side of [-1, 1]) {
+          line(18 + side * 4, 15 + hover, 18 + side * 10, 9 + hover + legSwing * side, '#1e1b4b');
+          line(18 + side * 10, 9 + hover + legSwing * side, 18 + side * 13, 22 + hover - legSwing, '#3b0764');
+          px(18 + side * 13, 22 + hover - legSwing, '#e879f9');
+
+          line(18 + side * 5, 17 + hover, 18 + side * 11, 14 + hover - legSwing, '#1e1b4b');
+          line(18 + side * 11, 14 + hover - legSwing, 18 + side * 14, 27 + hover + legSwing, '#4c1d95');
+          px(18 + side * 14, 27 + hover + legSwing, '#f0abfc');
+
+          line(18 + side * 4, 20 + hover, 18 + side * 9, 22 + hover + legSwing, '#0f172a');
+          line(18 + side * 9, 22 + hover + legSwing, 18 + side * 10, 31 + hover, '#3b0764');
+          px(18 + side * 10, 31 + hover, '#c084fc');
+        }
+        // Floating shadow carapace + purple magic threads
+        ellipse(18, 16 + hover, 5.8, 5.2, '#0f0720');
+        ellipse(17, 15 + hover, 4.4, 4.0, state === 'hurt' ? '#f43f5e' : '#3b0764');
+        ellipse(18, 16 + hover, 2.2, 2.2, '#a855f7');
+        px(18, 16 + hover, '#f5d0fe');
+        // 4 spider eyes
+        px(19, 12 + hover, '#f43f5e');
+        px(21, 12 + hover, '#e879f9');
+        px(20, 14 + hover, '#fb7185');
+        px(22, 14 + hover, '#f43f5e');
+        line(12, 28, 24, 30, '#a855f7');
+        return;
+      }
       const [bodyC, glowC] = colMap[kind] ?? ['#581c87', '#e879f9'];
       rect(14, 24, 3, 7, '#1e1b4b');
       rect(19, 24, 3, 7, '#312e81');
@@ -2577,6 +2614,28 @@ const BOSS_STYLES: Record<BossKind, BossStyle> = {
     cloakLight: '#e11d48',
     bladeEdge: '#fde047',
   },
+  abyssal_vanguard: {
+    outLight: '#c084fc',
+    outShadow: '#07020d',
+    bodyAo: '#130524',
+    bodyDark: '#201638',
+    bodyMid: '#37245e',
+    bodyLight: '#583494',
+    bodyRim: '#e879f9',
+    armorDark: '#0b0912',
+    armorMid: '#1f1c2e',
+    armorLight: '#473c63',
+    goldDark: '#6b21a8',
+    goldMid: '#a855f7',
+    goldLight: '#e879f9',
+    runeColor: '#c084fc',
+    coreOuter: '#9333ea',
+    coreInner: '#f0abfc',
+    cloakDark: '#140424',
+    cloakMid: '#4c1d95',
+    cloakLight: '#a855f7',
+    bladeEdge: '#e879f9',
+  },
 };
 
 export function getBossSprite(
@@ -2599,6 +2658,7 @@ export function getBossSprite(
     kind === 'seraphiel_fallen' ||
     kind === 'malgrath_abyssblade' ||
     kind === 'drakthar_hydra' ||
+    kind === 'abyssal_vanguard' ||
     kind === 'hell_emperor';
 
   // High-resolution 88x88 bespoke multi-frame sprites for the 4 Sovereign Bosses
@@ -3465,6 +3525,29 @@ export function getBossSprite(
         line(51 + ox, 34 + oy + hover, bladeTipX, bladeTipY + 1, '#ffffff');
         line(49 + ox, 32 + oy + hover, bladeTipX - 1, bladeTipY, '#fde047');
         px(bladeTipX, bladeTipY, '#ffffff');
+        return;
+      }
+
+      if (kind === 'abyssal_vanguard') {
+        // Fallback pixel sprite for Malzar, Violet Dreadlord while the PNG asset streams in
+        rect(24 + ox - step, 45 + oy + hover, 7, 17, '#0b0912');
+        rect(38 + ox + step, 45 + oy + hover, 7, 17, '#1f1c2e');
+        rect(22 + ox, 37 + oy + hover, 26, 9, '#140424');
+        rect(33 + ox, 37 + oy + hover, 4, 4, '#a855f7');
+        rect(22 + ox, 22 + oy + hover, 26, 16, '#1f1c2e');
+        ellipse(35 + ox, 29 + oy + hover, 4, 4, '#9333ea');
+        px(35 + ox, 29 + oy + hover, '#f0abfc');
+        ellipse(20 + ox, 23 + oy + hover, 7, 5, '#473c63');
+        ellipse(50 + ox, 23 + oy + hover, 7, 5, '#583494');
+        ellipse(35 + ox, 14 + oy + hover, 6.5, 6.5, '#0b0912');
+        line(29 + ox, 11 + oy + hover, 19 + ox, 2 + oy + hover, '#583494');
+        line(41 + ox, 11 + oy + hover, 51 + ox, 2 + oy + hover, '#c084fc');
+        px(35 + ox, 11 + oy + hover, '#f0abfc');
+        rect(31 + ox, 13 + oy + hover, 2, 2, '#e879f9');
+        rect(37 + ox, 13 + oy + hover, 2, 2, '#e879f9');
+        rect(12 + ox, 28 + oy + hover - swing, 7, 15, '#1f1c2e');
+        rect(51 + ox, 18 + oy + hover + swing, 8, 13, '#a855f7');
+        px(55 + ox, 20 + oy + hover + swing, '#f0abfc');
         return;
       }
 

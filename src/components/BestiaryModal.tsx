@@ -323,16 +323,16 @@ const WORLD_ENEMIES_BY_INDEX: Record<number, EnemyKind[]> = {
   9: ['gold_gorgon', 'obsidian_golem', 'scarab_swarm', 'sand_reaver', 'crimson_butcher', 'lava_stalker', 'void_vaulter', 'crimson_pouncer'],
   10: ['starlight_wraith', 'astral_templar', 'star_devourer', 'void_vaulter', 'crimson_pouncer'],
   11: ['crimson_wing_imp', 'hellfire_hound', 'rune_scythe_reaper', 'dread_horn_knight', 'obsidian_gargoyle'],
-  12: ['crimson_wing_imp', 'hellfire_hound', 'rune_scythe_reaper', 'dread_horn_knight', 'flame_whip_knight', 'obsidian_gargoyle'],
-  13: ['hellfire_hound', 'dread_horn_knight', 'flame_whip_knight', 'obsidian_gargoyle', 'twin_flame_warlock'],
-  14: ['rune_scythe_reaper', 'dread_horn_knight', 'magma_flame_brute', 'twin_flame_warlock'],
-  15: ['crimson_wing_imp', 'hellfire_hound', 'magma_flame_brute'],
-  16: ['dread_horn_knight', 'flame_whip_knight'],
-  17: ['hellfire_hound', 'flame_whip_knight', 'magma_flame_brute', 'twin_flame_warlock'],
-  18: ['rune_scythe_reaper', 'obsidian_gargoyle', 'twin_flame_warlock'],
-  19: ['dread_horn_knight', 'magma_flame_brute'],
-  20: ['crimson_wing_imp', 'hellfire_hound', 'obsidian_gargoyle', 'twin_flame_warlock'],
-  21: ['hellfire_hound', 'rune_scythe_reaper', 'dread_horn_knight', 'flame_whip_knight', 'obsidian_gargoyle', 'magma_flame_brute', 'twin_flame_warlock'],
+  12: ['crimson_wing_imp', 'hellfire_hound', 'rune_scythe_reaper', 'dread_horn_knight', 'flame_whip_knight', 'obsidian_gargoyle', 'ashen_knight'],
+  13: ['hellfire_hound', 'dread_horn_knight', 'flame_whip_knight', 'obsidian_gargoyle', 'twin_flame_warlock', 'grave_monarch', 'doom_herald'],
+  14: ['rune_scythe_reaper', 'dread_horn_knight', 'magma_flame_brute', 'twin_flame_warlock', 'crystal_reaper', 'dread_leviathan', 'nightmare_weaver'],
+  15: ['crimson_wing_imp', 'hellfire_hound', 'magma_flame_brute', 'dread_leviathan', 'ashen_knight'],
+  16: ['dread_horn_knight', 'flame_whip_knight', 'grave_monarch', 'doom_herald'],
+  17: ['hellfire_hound', 'flame_whip_knight', 'magma_flame_brute', 'twin_flame_warlock', 'ashen_knight', 'eclipse_beast'],
+  18: ['rune_scythe_reaper', 'obsidian_gargoyle', 'twin_flame_warlock', 'crystal_reaper', 'nightmare_weaver', 'doom_herald'],
+  19: ['dread_horn_knight', 'magma_flame_brute', 'grave_monarch', 'ashen_knight', 'eclipse_beast'],
+  20: ['crimson_wing_imp', 'hellfire_hound', 'obsidian_gargoyle', 'twin_flame_warlock', 'dread_leviathan', 'doom_herald', 'eclipse_beast'],
+  21: ['hellfire_hound', 'rune_scythe_reaper', 'dread_horn_knight', 'flame_whip_knight', 'obsidian_gargoyle', 'magma_flame_brute', 'twin_flame_warlock', 'grave_monarch', 'crystal_reaper', 'dread_leviathan', 'ashen_knight', 'nightmare_weaver', 'doom_herald', 'eclipse_beast'],
 };
 
 const RAW_ENEMIES: Array<{
@@ -411,6 +411,13 @@ const RAW_ENEMIES: Array<{
   { kind: 'obsidian_gargoyle', phase: 2, worldIndex: 11, hp: 365, shieldHp: 68, threat: 4, en: 'Obsidian Gargoyle', uz: 'Obsidian Gargulya', ru: 'Обсидиановая Горгулья', tr: 'Obsidyen Gargoyl', role: 'flyer' },
   { kind: 'magma_flame_brute', phase: 2, worldIndex: 14, hp: 590, shieldHp: 245, threat: 5, en: 'Magma Flame Brute', uz: 'Magma Alanga Devi', ru: 'Магмовый Титан Пламени', tr: 'Magma Alev Devi', role: 'heavy' },
   { kind: 'twin_flame_warlock', phase: 2, worldIndex: 13, hp: 355, shieldHp: 96, threat: 5, en: 'Twin Flame Warlock', uz: 'Qo‘sh Olovli Jodugar', ru: 'Чернокнижник Двойного Пламени', tr: 'Çift Alev Büyücüsü', role: 'caster' },
+  { kind: 'ashen_knight', phase: 2, worldIndex: 12, hp: 495, shieldHp: 165, threat: 5, en: 'Ashen Knight', uz: 'Kul Ritsar', ru: 'Пепельный Рыцарь', tr: 'Kül Şövalyesi', role: 'heavy' },
+  { kind: 'grave_monarch', phase: 2, worldIndex: 13, hp: 455, shieldHp: 145, threat: 5, en: 'Grave Monarch', uz: 'Qabr Hukmdori', ru: 'Монарх Могил', tr: 'Mezar Hükümdarı', role: 'caster' },
+  { kind: 'doom_herald', phase: 2, worldIndex: 13, hp: 390, shieldHp: 90, threat: 4, en: 'Doom Herald', uz: 'Halokat Jarchisi', ru: 'Вестник Рока', tr: 'Kıyamet Habercisi', role: 'flyer' },
+  { kind: 'crystal_reaper', phase: 2, worldIndex: 14, hp: 375, shieldHp: 85, threat: 4, en: 'Crystal Reaper', uz: 'Kristall O‘roqchi', ru: 'Кристальный Жнец', tr: 'Kristal Biçici', role: 'assassin' },
+  { kind: 'dread_leviathan', phase: 2, worldIndex: 15, hp: 425, shieldHp: 110, threat: 4, en: 'Dread Leviathan', uz: 'Dahshat Leviafani', ru: 'Ужасный Левиафан', tr: 'Dehşet Leviathan', role: 'caster' },
+  { kind: 'nightmare_weaver', phase: 2, worldIndex: 18, hp: 365, shieldHp: 72, threat: 4, en: 'Nightmare Weaver', uz: 'Kabus To‘quvchi', ru: 'Ткач Кошмаров', tr: 'Kabus Örücü', role: 'caster' },
+  { kind: 'eclipse_beast', phase: 2, worldIndex: 19, hp: 560, shieldHp: 210, threat: 5, en: 'Eclipse Beast', uz: 'Tutilish Maxluqi', ru: 'Зверь Затмения', tr: 'Tutulma Canavarı', role: 'heavy' },
 ];
 
 const ROLE_LABELS: Record<string, LocaleText> = {
@@ -811,6 +818,26 @@ const BOSS_DESCRIPTIONS: Record<
     ],
     threat: 5,
   },
+  abyssal_vanguard: {
+    title: {
+      en: 'Secret World Mini-Boss · Violet Dreadlord',
+      uz: 'Maxfiy Dunyo Mini-Bossi · Binafsha Iblis Hukmdori',
+      ru: 'Мини-Босс Тайного Мира · Фиолетовый Владыка',
+      tr: 'Gizli Dünya Mini Bossu · Mor Dehşet Lordu',
+    },
+    lore: {
+      en: 'Malzar guards the outer sanctum of the Crimson Throne shrouded in violet abyssal flames. Until Malzar falls, Hell Emperor Azrathor will never descend.',
+      uz: 'Malzar — Qizil Taxt ostonasini qo‘riqlovchi binafsha alangali maxfiy mini-boss. Uni mag‘lub etmaguncha haqiqiy boss Do‘zax Imperatori Azrathor chiqmaydi!',
+      ru: 'Малзар охраняет подступы к Багровому Трону в фиолетовом пламени. Пока он не повержен, Император Ада Азратор не явится.',
+      tr: 'Malzar, Kızıl Tahtın girişini mor cehennem alevleriyle korur. Malzar yenilmeden Cehennem İmparatoru Azrathor ortaya çıkmaz.',
+    },
+    abilities: [
+      { en: 'Violet Aether Pillars', uz: 'Binafsha Alanga Ustunlari', ru: 'Фиолетовые столпы пламени', tr: 'Mor Alev Sütunları' },
+      { en: 'Dread Claw Shockwave', uz: 'Iblis Panja Zarbasi', ru: 'Ударная волна когтей', tr: 'Pençe Şok Dalgası' },
+      { en: 'Abyssal Vortex Slam', uz: 'Tubsizlik Girdobi Zarbasi', ru: 'Вихревой удар бездны', tr: 'Uçurum Girdabı Darbesi' },
+    ],
+    threat: 5,
+  },
   hell_emperor: {
     title: { en: 'Supreme Hell Emperor · Phase 2 Apex', uz: 'Oliy Do‘zax Imperatori · 2-Faza Cho‘qqisi', ru: 'Верховный Император Ада · Предел Фазы 2', tr: 'Yüce Cehennem İmparatoru · 2. Aşama Zirvesi' },
     lore: {
@@ -828,22 +855,26 @@ const BOSS_DESCRIPTIONS: Record<
   },
 };
 
-const CODEX_BOSSES: CodexBossEntry[] = LEVELS.map((lvl, idx) => {
-  const b = lvl.boss!;
-  const meta = BOSS_DESCRIPTIONS[b.kind];
-  return {
-    kind: b.kind,
-    phase: (lvl.phase ?? 1) as 1 | 2,
-    worldIndex: idx,
-    isFinale: b.kind === 'malakor' || b.kind === 'hell_emperor',
-    hp: b.hp,
-    shieldHp: b.shieldHp ?? 0,
-    threat: meta.threat,
-    name: b.name,
-    title: meta.title,
-    lore: meta.lore,
-    abilities: meta.abilities,
-  };
+const CODEX_BOSSES: CodexBossEntry[] = LEVELS.flatMap((lvl, idx) => {
+  const list: Array<NonNullable<(typeof lvl)['boss']>> = [];
+  if (lvl.miniBoss) list.push(lvl.miniBoss);
+  if (lvl.boss) list.push(lvl.boss);
+  return list.map((b) => {
+    const meta = BOSS_DESCRIPTIONS[b.kind];
+    return {
+      kind: b.kind,
+      phase: (lvl.phase ?? 1) as 1 | 2,
+      worldIndex: idx,
+      isFinale: b.kind === 'malakor' || b.kind === 'hell_emperor',
+      hp: b.hp,
+      shieldHp: b.shieldHp ?? 0,
+      threat: meta.threat,
+      name: b.name,
+      title: meta.title,
+      lore: meta.lore,
+      abilities: meta.abilities,
+    };
+  });
 });
 
 function makeDummyEnemy(kind: EnemyKind, x: number, y: number, facing: 1 | -1 = -1): Enemy {
@@ -888,6 +919,7 @@ function makeDummyBoss(kind: BossKind, x: number, floorY: number, facing: 1 | -1
     kind === 'hellforge_titan' ||
     kind === 'malgrath_abyssblade' ||
     kind === 'drakthar_hydra' ||
+    kind === 'abyssal_vanguard' ||
     kind === 'hell_emperor';
   const w = isTitan ? 34 : 28;
   const h = isTitan ? 34 : 30;

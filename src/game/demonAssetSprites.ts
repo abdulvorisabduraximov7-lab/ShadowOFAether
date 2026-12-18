@@ -1,4 +1,6 @@
-import type { EnemyKind } from './types';
+import type { BossKind, EnemyKind } from './types';
+
+export type AssetBossKind = 'abyssal_vanguard';
 
 export type AssetDemonKind =
   | 'imp_archer'
@@ -32,7 +34,13 @@ export type AssetDemonKind =
   | 'frostfang_beast'
   | 'chaos_mimic'
   | 'obsidian_golem'
-  | 'star_devourer';
+  | 'star_devourer'
+  | 'grave_monarch'
+  | 'crystal_reaper'
+  | 'dread_leviathan'
+  | 'ashen_knight'
+  | 'doom_herald'
+  | 'eclipse_beast';
 
 export type DemonVisualSkillType =
   | 'bow_archer'
@@ -66,7 +74,13 @@ export type DemonVisualSkillType =
   | 'frostfang_pounce'
   | 'chaos_morph'
   | 'obsidian_quake'
-  | 'star_vortex';
+  | 'star_vortex'
+  | 'monarch_necromancy'
+  | 'crystal_scythe'
+  | 'leviathan_surge'
+  | 'ashen_ember_blade'
+  | 'doom_herald_edict'
+  | 'eclipse_cataclysm';
 
 export type DemonPartRole =
   | 'wing_back'
@@ -1001,6 +1015,166 @@ export const ASSET_DEMON_SPECS: Record<AssetDemonKind, AssetDemonVisualSpec> = {
       { role: 'arm_front', poly: [[0.38, 0.36], [0.66, 0.36], [0.66, 0.78], [0.38, 0.78]], carvePoly: [[0.42, 0.46], [0.64, 0.46], [0.64, 0.78], [0.42, 0.78]], pivotX: 0.50, pivotY: 0.42, layer: 'front' },
     ],
   },
+  grave_monarch: {
+    src: '/assets/aistudio/Screenshot_2026-12-16_124123_7f23e874.png',
+    stripBg: true,
+    bgMode: 'checker',
+    topTrimPx: 2,
+    nativeFacing: -1,
+    drawH: 46,
+    isFloater: false,
+    isHeavy: true,
+    depth: '#1e0836',
+    rim: '#c084fc',
+    glow: '#a855f7',
+    secondaryGlow: '#fbbf24',
+    eyeOffsetX: 0.12,
+    eyeOffsetY: 0.84,
+    weaponOffsetX: 0.36,
+    weaponOffsetY: 0.78,
+    skillType: 'monarch_necromancy',
+    parts: [
+      { role: 'wing_back', poly: [[0.0, 0.24], [0.42, 0.24], [0.42, 0.94], [0.0, 0.94]], carvePoly: [[0.0, 0.24], [0.34, 0.24], [0.34, 0.94], [0.0, 0.94]], pivotX: 0.40, pivotY: 0.32, layer: 'behind' },
+      { role: 'leg_back', poly: [[0.30, 0.68], [0.54, 0.68], [0.54, 1.0], [0.30, 1.0]], carvePoly: [[0.32, 0.72], [0.52, 0.72], [0.52, 1.0], [0.32, 1.0]], pivotX: 0.42, pivotY: 0.70, layer: 'behind' },
+      { role: 'leg_front', poly: [[0.54, 0.68], [0.82, 0.68], [0.82, 1.0], [0.54, 1.0]], carvePoly: [[0.56, 0.72], [0.82, 0.72], [0.82, 1.0], [0.56, 1.0]], pivotX: 0.64, pivotY: 0.70, layer: 'behind' },
+      { role: 'head', poly: [[0.40, 0.0], [0.68, 0.0], [0.68, 0.27], [0.40, 0.27]], carvePoly: [[0.42, 0.0], [0.66, 0.0], [0.66, 0.24], [0.42, 0.24]], pivotX: 0.52, pivotY: 0.25, layer: 'front' },
+      { role: 'arm_back', poly: [[0.28, 0.34], [0.44, 0.34], [0.44, 0.72], [0.28, 0.72]], carvePoly: [[0.28, 0.44], [0.42, 0.44], [0.42, 0.72], [0.28, 0.72]], pivotX: 0.38, pivotY: 0.42, layer: 'front' },
+      { role: 'weapon', poly: [[0.66, 0.06], [0.96, 0.06], [0.96, 0.98], [0.66, 0.98]], carvePoly: [[0.70, 0.06], [0.96, 0.06], [0.96, 0.98], [0.70, 0.98]], pivotX: 0.78, pivotY: 0.44, layer: 'front' },
+    ],
+  },
+  crystal_reaper: {
+    src: '/assets/aistudio/Screenshot_2026-12-16_124050_ee4dc30f.png',
+    stripBg: true,
+    bgMode: 'checker',
+    topTrimPx: 2,
+    nativeFacing: -1,
+    drawH: 45,
+    isFloater: false,
+    isHeavy: false,
+    depth: '#260842',
+    rim: '#e879f9',
+    glow: '#a855f7',
+    secondaryGlow: '#22d3ee',
+    eyeOffsetX: 0.04,
+    eyeOffsetY: 0.84,
+    weaponOffsetX: 0.40,
+    weaponOffsetY: 0.70,
+    skillType: 'crystal_scythe',
+    parts: [
+      { role: 'leg_back', poly: [[0.04, 0.78], [0.30, 0.78], [0.30, 1.0], [0.04, 1.0]], carvePoly: [[0.04, 0.82], [0.28, 0.82], [0.28, 1.0], [0.04, 1.0]], pivotX: 0.18, pivotY: 0.80, layer: 'behind' },
+      { role: 'leg_front', poly: [[0.34, 0.78], [0.58, 0.78], [0.58, 1.0], [0.34, 1.0]], carvePoly: [[0.36, 0.82], [0.58, 0.82], [0.58, 1.0], [0.36, 1.0]], pivotX: 0.44, pivotY: 0.80, layer: 'behind' },
+      { role: 'head', poly: [[0.18, 0.0], [0.60, 0.0], [0.60, 0.28], [0.18, 0.28]], carvePoly: [[0.20, 0.0], [0.58, 0.0], [0.58, 0.24], [0.20, 0.24]], pivotX: 0.46, pivotY: 0.25, layer: 'front' },
+      { role: 'skirt', poly: [[0.12, 0.52], [0.54, 0.52], [0.54, 0.90], [0.12, 0.90]], carvePoly: [[0.14, 0.58], [0.50, 0.58], [0.50, 0.88], [0.14, 0.88]], pivotX: 0.36, pivotY: 0.54, layer: 'front' },
+      { role: 'arm_back', poly: [[0.0, 0.22], [0.26, 0.22], [0.26, 0.78], [0.0, 0.78]], carvePoly: [[0.0, 0.30], [0.22, 0.30], [0.22, 0.78], [0.0, 0.78]], pivotX: 0.22, pivotY: 0.28, layer: 'front' },
+      { role: 'weapon', poly: [[0.52, 0.04], [1.0, 0.04], [1.0, 0.94], [0.52, 0.94]], carvePoly: [[0.58, 0.04], [1.0, 0.04], [1.0, 0.94], [0.58, 0.94]], pivotX: 0.60, pivotY: 0.38, layer: 'front' },
+    ],
+  },
+  dread_leviathan: {
+    src: '/assets/aistudio/Screenshot_2026-12-16_124158_6a80cafe.png',
+    stripBg: true,
+    bgMode: 'checker',
+    topTrimPx: 2,
+    nativeFacing: -1,
+    drawH: 46,
+    isFloater: true,
+    isHeavy: true,
+    depth: '#061c2e',
+    rim: '#67e8f9',
+    glow: '#06b6d4',
+    secondaryGlow: '#a5f3fc',
+    eyeOffsetX: 0.28,
+    eyeOffsetY: 0.78,
+    weaponOffsetX: 0.36,
+    weaponOffsetY: 0.44,
+    skillType: 'leviathan_surge',
+    parts: [
+      { role: 'tail', poly: [[0.0, 0.30], [0.42, 0.30], [0.42, 1.0], [0.0, 1.0]], carvePoly: [[0.0, 0.34], [0.32, 0.34], [0.32, 1.0], [0.0, 1.0]], pivotX: 0.32, pivotY: 0.44, layer: 'behind' },
+      { role: 'head', poly: [[0.54, 0.0], [0.90, 0.0], [0.90, 0.38], [0.54, 0.38]], carvePoly: [[0.58, 0.0], [0.90, 0.0], [0.90, 0.34], [0.58, 0.34]], pivotX: 0.62, pivotY: 0.32, layer: 'front' },
+      { role: 'tendrils', poly: [[0.52, 0.32], [0.98, 0.32], [0.98, 0.96], [0.52, 0.96]], carvePoly: [[0.56, 0.38], [0.98, 0.38], [0.98, 0.96], [0.56, 0.96]], pivotX: 0.66, pivotY: 0.36, layer: 'front' },
+      { role: 'arm_front', poly: [[0.32, 0.40], [0.62, 0.40], [0.62, 0.98], [0.32, 0.98]], carvePoly: [[0.34, 0.46], [0.58, 0.46], [0.58, 0.98], [0.34, 0.98]], pivotX: 0.48, pivotY: 0.46, layer: 'front' },
+    ],
+  },
+  ashen_knight: {
+    src: '/assets/aistudio/Screenshot_2026-12-16_123953_4aabcdd4.png',
+    stripBg: true,
+    bgMode: 'checker',
+    topTrimPx: 6,
+    nativeFacing: -1,
+    drawH: 44,
+    isFloater: false,
+    isHeavy: true,
+    depth: '#1c0904',
+    rim: '#fb923c',
+    glow: '#f97316',
+    secondaryGlow: '#fde047',
+    eyeOffsetX: 0.10,
+    eyeOffsetY: 0.85,
+    weaponOffsetX: 0.38,
+    weaponOffsetY: 0.20,
+    skillType: 'ashen_ember_blade',
+    parts: [
+      { role: 'wing_back', poly: [[0.0, 0.16], [0.52, 0.16], [0.52, 0.88], [0.0, 0.88]], carvePoly: [[0.0, 0.20], [0.40, 0.20], [0.40, 0.88], [0.0, 0.88]], pivotX: 0.46, pivotY: 0.24, layer: 'behind' },
+      { role: 'leg_back', poly: [[0.26, 0.66], [0.50, 0.66], [0.50, 1.0], [0.26, 1.0]], carvePoly: [[0.28, 0.70], [0.48, 0.70], [0.48, 1.0], [0.28, 1.0]], pivotX: 0.40, pivotY: 0.68, layer: 'behind' },
+      { role: 'leg_front', poly: [[0.50, 0.66], [0.78, 0.66], [0.78, 1.0], [0.50, 1.0]], carvePoly: [[0.52, 0.70], [0.78, 0.70], [0.78, 1.0], [0.52, 1.0]], pivotX: 0.58, pivotY: 0.68, layer: 'behind' },
+      { role: 'head', poly: [[0.40, 0.0], [0.66, 0.0], [0.66, 0.24], [0.40, 0.24]], carvePoly: [[0.42, 0.0], [0.64, 0.0], [0.64, 0.21], [0.42, 0.21]], pivotX: 0.54, pivotY: 0.22, layer: 'front' },
+      { role: 'arm_back', poly: [[0.34, 0.34], [0.56, 0.34], [0.56, 0.66], [0.34, 0.66]], carvePoly: [[0.36, 0.40], [0.54, 0.40], [0.54, 0.66], [0.36, 0.66]], pivotX: 0.44, pivotY: 0.38, layer: 'front' },
+      { role: 'weapon', poly: [[0.50, 0.46], [0.94, 0.46], [0.94, 0.98], [0.50, 0.98]], carvePoly: [[0.54, 0.50], [0.94, 0.50], [0.94, 0.98], [0.54, 0.98]], pivotX: 0.62, pivotY: 0.52, layer: 'front' },
+    ],
+  },
+  doom_herald: {
+    src: '/assets/aistudio/Screenshot_2026-12-16_123539_202da8de.png',
+    stripBg: true,
+    bgMode: 'checker',
+    topTrimPx: 2,
+    nativeFacing: -1,
+    drawH: 46,
+    isFloater: true,
+    isHeavy: false,
+    depth: '#26040b',
+    rim: '#fb7185',
+    glow: '#e11d48',
+    secondaryGlow: '#fbbf24',
+    eyeOffsetX: 0.14,
+    eyeOffsetY: 0.80,
+    weaponOffsetX: 0.32,
+    weaponOffsetY: 0.68,
+    skillType: 'doom_herald_edict',
+    parts: [
+      { role: 'wing_front', poly: [[0.0, 0.0], [0.54, 0.0], [0.54, 0.74], [0.0, 0.74]], carvePoly: [[0.0, 0.0], [0.42, 0.0], [0.42, 0.72], [0.0, 0.72]], pivotX: 0.48, pivotY: 0.34, layer: 'behind' },
+      { role: 'skirt', poly: [[0.18, 0.52], [0.84, 0.52], [0.84, 0.94], [0.18, 0.94]], carvePoly: [[0.20, 0.58], [0.82, 0.58], [0.82, 0.94], [0.20, 0.94]], pivotX: 0.54, pivotY: 0.54, layer: 'behind' },
+      { role: 'head', poly: [[0.50, 0.02], [0.76, 0.02], [0.76, 0.28], [0.50, 0.28]], carvePoly: [[0.52, 0.02], [0.74, 0.02], [0.74, 0.24], [0.52, 0.24]], pivotX: 0.62, pivotY: 0.24, layer: 'front' },
+      { role: 'arm_back', poly: [[0.32, 0.32], [0.54, 0.32], [0.54, 0.58], [0.32, 0.58]], carvePoly: [[0.32, 0.32], [0.50, 0.32], [0.50, 0.54], [0.32, 0.54]], pivotX: 0.46, pivotY: 0.44, layer: 'front' },
+      { role: 'arm_front', poly: [[0.66, 0.20], [0.94, 0.20], [0.94, 0.56], [0.66, 0.56]], carvePoly: [[0.70, 0.20], [0.94, 0.20], [0.94, 0.52], [0.70, 0.52]], pivotX: 0.70, pivotY: 0.44, layer: 'front' },
+      { role: 'tendrils', poly: [[0.02, 0.68], [0.98, 0.68], [0.98, 1.0], [0.02, 1.0]], pivotX: 0.52, pivotY: 0.78, layer: 'front', carveFromTorso: false },
+    ],
+  },
+  eclipse_beast: {
+    src: '/assets/aistudio/Screenshot_2026-12-16_123607_0dda2116.png',
+    stripBg: true,
+    bgMode: 'checker',
+    topTrimPx: 4,
+    nativeFacing: -1,
+    drawH: 46,
+    isFloater: false,
+    isHeavy: true,
+    depth: '#16040a',
+    rim: '#fb7185',
+    glow: '#ef4444',
+    secondaryGlow: '#f97316',
+    eyeOffsetX: 0.28,
+    eyeOffsetY: 0.78,
+    weaponOffsetX: 0.38,
+    weaponOffsetY: 0.44,
+    skillType: 'eclipse_cataclysm',
+    parts: [
+      { role: 'mane', poly: [[0.02, 0.02], [0.62, 0.02], [0.62, 0.54], [0.02, 0.54]], pivotX: 0.48, pivotY: 0.34, layer: 'behind', carveFromTorso: false },
+      { role: 'leg_back', poly: [[0.04, 0.64], [0.36, 0.64], [0.36, 1.0], [0.04, 1.0]], carvePoly: [[0.04, 0.70], [0.34, 0.70], [0.34, 1.0], [0.04, 1.0]], pivotX: 0.24, pivotY: 0.66, layer: 'behind' },
+      { role: 'leg_front', poly: [[0.46, 0.64], [0.80, 0.64], [0.80, 1.0], [0.46, 1.0]], carvePoly: [[0.48, 0.70], [0.80, 0.70], [0.80, 1.0], [0.48, 1.0]], pivotX: 0.56, pivotY: 0.66, layer: 'behind' },
+      { role: 'head', poly: [[0.56, 0.04], [0.86, 0.04], [0.86, 0.34], [0.56, 0.34]], carvePoly: [[0.60, 0.04], [0.86, 0.04], [0.86, 0.30], [0.60, 0.30]], pivotX: 0.64, pivotY: 0.28, layer: 'front' },
+      { role: 'arm_back', poly: [[0.0, 0.30], [0.34, 0.30], [0.34, 0.74], [0.0, 0.74]], carvePoly: [[0.0, 0.36], [0.28, 0.36], [0.28, 0.74], [0.0, 0.74]], pivotX: 0.30, pivotY: 0.38, layer: 'front' },
+      { role: 'arm_front', poly: [[0.62, 0.38], [0.96, 0.38], [0.96, 0.76], [0.62, 0.76]], carvePoly: [[0.66, 0.42], [0.96, 0.42], [0.96, 0.76], [0.66, 0.76]], pivotX: 0.68, pivotY: 0.44, layer: 'front' },
+    ],
+  },
 };
 
 export function isAssetDemonKind(kind: EnemyKind): kind is AssetDemonKind {
@@ -1009,6 +1183,85 @@ export function isAssetDemonKind(kind: EnemyKind): kind is AssetDemonKind {
 
 export function getAssetDemonSpec(kind: EnemyKind): AssetDemonVisualSpec | null {
   return (ASSET_DEMON_SPECS as Partial<Record<EnemyKind, AssetDemonVisualSpec>>)[kind] ?? null;
+}
+
+export const ASSET_BOSS_SPECS: Record<AssetBossKind, AssetDemonVisualSpec> = {
+  abyssal_vanguard: {
+    src: '/assets/aistudio/image_402d4c3d.png',
+    stripBg: true,
+    bgMode: 'solid',
+    nativeFacing: 1,
+    drawH: 88,
+    isFloater: false,
+    isHeavy: true,
+    depth: '#17042e',
+    rim: '#c084fc',
+    glow: '#a855f7',
+    secondaryGlow: '#f43f5e',
+    eyeOffsetX: 0.08,
+    eyeOffsetY: 0.78,
+    weaponOffsetX: 0.34,
+    weaponOffsetY: 0.62,
+    skillType: 'dread_cleave',
+    parts: [
+      {
+        role: 'skirt',
+        poly: [[0.24, 0.63], [0.72, 0.63], [0.74, 0.85], [0.22, 0.85]],
+        pivotX: 0.48,
+        pivotY: 0.64,
+        layer: 'behind',
+        carveFromTorso: false,
+      },
+      {
+        role: 'leg_back',
+        poly: [[0.08, 0.67], [0.46, 0.67], [0.46, 1.0], [0.08, 1.0]],
+        carvePoly: [[0.08, 0.72], [0.44, 0.72], [0.44, 1.0], [0.08, 1.0]],
+        pivotX: 0.34,
+        pivotY: 0.69,
+        layer: 'behind',
+      },
+      {
+        role: 'leg_front',
+        poly: [[0.47, 0.67], [0.90, 0.67], [0.90, 1.0], [0.47, 1.0]],
+        carvePoly: [[0.49, 0.72], [0.90, 0.72], [0.90, 1.0], [0.49, 1.0]],
+        pivotX: 0.58,
+        pivotY: 0.69,
+        layer: 'behind',
+      },
+      {
+        role: 'head',
+        poly: [[0.20, 0.0], [0.72, 0.0], [0.70, 0.29], [0.22, 0.29]],
+        carvePoly: [[0.22, 0.0], [0.70, 0.0], [0.68, 0.26], [0.24, 0.26]],
+        pivotX: 0.46,
+        pivotY: 0.27,
+        layer: 'front',
+      },
+      {
+        role: 'arm_back',
+        poly: [[0.0, 0.30], [0.31, 0.30], [0.28, 0.82], [0.0, 0.82]],
+        carvePoly: [[0.0, 0.34], [0.26, 0.34], [0.25, 0.82], [0.0, 0.82]],
+        pivotX: 0.24,
+        pivotY: 0.35,
+        layer: 'front',
+      },
+      {
+        role: 'arm_front',
+        poly: [[0.65, 0.15], [1.0, 0.15], [1.0, 0.59], [0.64, 0.59]],
+        carvePoly: [[0.70, 0.16], [1.0, 0.16], [1.0, 0.57], [0.69, 0.57]],
+        pivotX: 0.68,
+        pivotY: 0.44,
+        layer: 'front',
+      },
+    ],
+  },
+};
+
+export function isAssetBossKind(kind: BossKind): kind is AssetBossKind {
+  return kind in ASSET_BOSS_SPECS;
+}
+
+export function getBossAssetSpec(kind: BossKind): AssetDemonVisualSpec | null {
+  return (ASSET_BOSS_SPECS as Partial<Record<BossKind, AssetDemonVisualSpec>>)[kind] ?? null;
 }
 
 export interface DemonPartSlice {
@@ -1049,6 +1302,8 @@ export interface LoadedDemonAsset {
 
 const processedCache = new Map<AssetDemonKind, LoadedDemonAsset>();
 const loadingStarted = new Set<AssetDemonKind>();
+const bossProcessedCache = new Map<AssetBossKind, LoadedDemonAsset>();
+const bossLoadingStarted = new Set<AssetBossKind>();
 
 function makeSilhouette(src: HTMLCanvasElement, color: string): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -1663,13 +1918,34 @@ function ensureAssetLoaded(kind: AssetDemonKind): void {
   img.src = spec.src;
 }
 
+function ensureBossAssetLoaded(kind: AssetBossKind): void {
+  if (bossProcessedCache.has(kind) || bossLoadingStarted.has(kind)) return;
+  if (typeof Image === 'undefined') return;
+  bossLoadingStarted.add(kind);
+  const spec = ASSET_BOSS_SPECS[kind];
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const built = buildProcessedAsset(img, spec);
+    if (built) bossProcessedCache.set(kind, built);
+  };
+  img.src = spec.src;
+}
+
 export function preloadAllDemonAssets(): void {
   (Object.keys(ASSET_DEMON_SPECS) as AssetDemonKind[]).forEach(ensureAssetLoaded);
+  (Object.keys(ASSET_BOSS_SPECS) as AssetBossKind[]).forEach(ensureBossAssetLoaded);
 }
 
 export function getLoadedDemonAsset(kind: AssetDemonKind): LoadedDemonAsset | null {
   ensureAssetLoaded(kind);
   return processedCache.get(kind) ?? null;
+}
+
+export function getLoadedBossAsset(kind: BossKind): LoadedDemonAsset | null {
+  if (!isAssetBossKind(kind)) return null;
+  ensureBossAssetLoaded(kind);
+  return bossProcessedCache.get(kind) ?? null;
 }
 
 if (typeof window !== 'undefined') {

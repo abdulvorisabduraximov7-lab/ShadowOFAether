@@ -1,7 +1,551 @@
+import {
+  getBossAssetSpec,
+  getLoadedBossAsset,
+  type AssetDemonVisualSpec,
+  type DemonPartSlice,
+  type LoadedDemonAsset,
+} from './demonAssetSprites';
 import { render3DCrystalParticle, render3DFacetedProjectile } from './objects3d';
 import { getExtrudedSprite25D, getTintedSpriteSilhouette } from './spriteExtrude25d';
 import { getBossSprite } from './sprites';
 import type { Boss, BossKind } from './types';
+
+interface BossPartTransform {
+  rot: number;
+  dx: number;
+  dy: number;
+  sx: number;
+  sy: number;
+}
+
+const bossPartTintCache = new WeakMap<HTMLCanvasElement, Map<string, HTMLCanvasElement>>();
+
+function getBossPartTintCanvas(src: HTMLCanvasElement, color: string): HTMLCanvasElement {
+  let byColor = bossPartTintCache.get(src);
+  if (!byColor) {
+    byColor = new Map<string, HTMLCanvasElement>();
+    bossPartTintCache.set(src, byColor);
+  }
+  const existing = byColor.get(color);
+  if (existing) return existing;
+
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  const g = c.getContext('2d');
+  if (g) {
+    g.drawImage(src, 0, 0);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = color;
+    g.fillRect(0, 0, c.width, c.height);
+  }
+  byColor.set(color, c);
+  return c;
+}
+
+function computeBossAssetPartTransform(
+  b: Boss,
+  part: DemonPartSlice,
+  t: number
+): BossPartTransform {
+  const breath = Math.sin(t * (b.phase === 2 ? 5.8 : 3.8));
+  const isStaggered = (b.staggerTimer ?? 0) > 0 && !b.dying;
+  const isHurt = b.hurtTimer > 0;
+  const isCharge = b.state === 'charge';
+  const isLeap = b.state === 'leap';
+  const isSlam = b.state === 'slam';
+  const isCast = b.state === 'cast' || b.state === 'special' || b.state === 'barrage';
+  const moving = Math.abs(b.vx) > 8;
+  const walkSw = moving ? Math.sin(b.animTime * (b.phase === 2 ? 12 : 9)) : breath * 0.2;
+
+  let rot = 0;
+  let dx = 0;
+  let dy = 0;
+  let sx = 1;
+  let sy = 1;
+
+  if (part.role === 'leg_front' || part.role === 'leg_back') {
+    const isFront = part.role === 'leg_front';
+    const sign = isFront ? 1 : -1;
+    if (isStaggered) {
+      rot = sign * 0.14;
+      dy = 1.2;
+    } else if (isLeap || Math.abs(b.vy) > 28) {
+      rot = isFront ? -0.34 : 0.36;
+      dy = isFront ? -3.0 : -1.5;
+    } else if (isSlam) {
+      rot = sign * 0.26;
+      dy = 1.8;
+    } else if (moving || isCharge) {
+      const freq = isCharge ? 16.5 : 11.2;
+      const stepPhase = Math.sin((isFront ? 0 : Math.PI) + b.animTime * freq);
+      rot = -stepPhase * (isCharge ? 0.48 : 0.38);
+      dy = Math.max(0, stepPhase) * -3.4;
+      dx = stepPhase * 1.4;
+    } else {
+      rot = breath * 0.04 * sign;
+    }
+    return { rot, dx, dy, sx, sy };
+  }
+
+  if (part.role === 'skirt') {
+    const drag = Math.max(-0.24, Math.min(0.24, -(b.vx * b.facing) / 260));
+    rot = drag + Math.sin(t * 7.2) * 0.08 + (isCharge ? -0.18 : 0);
+    sx = 1 + breath * 0.025;
+    return { rot, dx, dy, sx, sy };
+  }
+
+  if (part.role === 'head') {
+    if (isStaggered) {
+      rot = -0.24 + Math.sin(t * 26) * 0.12;
+      dy = 1.6;
+    } else if (isHurt) {
+      rot = -0.2;
+      dx = -1.5;
+    } else if (isCast) {
+      rot = -0.14 + Math.sin(t * 14) * 0.05;
+      dy = -1.2;
+    } else if (isCharge || isSlam) {
+      rot = 0.18;
+      dx = 1.8;
+      dy = 0.8;
+    } else {
+      rot = breath * 0.065;
+      dy = breath * 0.65;
+    }
+    return { rot, dx, dy, sx, sy };
+  }
+
+  if (part.role === 'arm_back') {
+    // Heavy spiked left gauntlet: hangs fierce at side, winds UP & slams DOWN in slam/charge!
+    if (isStaggered) {
+      rot = 0.3 + Math.sin(t * 20) * 0.14;
+      dy = 2.0;
+    } else if (isHurt) {
+      rot = 0.24;
+      dx = -1.2;
+    } else if (isSlam) {
+      const slamP = Math.sin(t * 16);
+      rot = 0.72 - Math.max(0, slamP) * 1.48;
+      dx = 3.2;
+      dy = slamP > 0 ? 2.4 : -2.6;
+    } else if (isCharge) {
+      rot = -0.58 + Math.sin(t * 18) * 0.18;
+      dx = 3.6;
+      dy = -1.4;
+    } else if (isCast) {
+      rot = 0.42 + Math.sin(t * 12) * 0.12;
+      dy = -1.8;
+    } else if (isLeap) {
+      rot = 0.82;
+      dy = -2.2;
+    } else {
+      rot = walkSw * 0.3 + breath * 0.08;
+      dy = breath * 0.8;
+    }
+    return { rot, dx, dy, sx, sy };
+  }
+
+  // arm_front: raised right violet-flame claw gauntlet
+  if (isStaggered) {
+    rot = 0.34 + Math.sin(t * 22) * 0.12;
+    dy = 2.2;
+  } else if (isHurt) {
+    rot = -0.22;
+    dx = -1.4;
+  } else if (isCast) {
+    rot = -0.34 - Math.sin(t * 15) * 0.14;
+    dx = 2.4;
+    dy = -3.4 - Math.cos(t * 15) * 1.2;
+    sx = 1.07;
+    sy = 1.07;
+  } else if (isCharge || isSlam) {
+    rot = 0.48 + Math.sin(t * 18) * 0.16;
+    dx = 4.0;
+    dy = -1.4;
+  } else if (isLeap) {
+    rot = -0.45;
+    dy = -2.4;
+  } else {
+    rot = -walkSw * 0.24 - breath * 0.09;
+    dy = -breath * 1.1;
+  }
+  return { rot, dx, dy, sx, sy };
+}
+
+function drawBossRigPart(
+  ctx: CanvasRenderingContext2D,
+  part: DemonPartSlice,
+  tf: BossPartTransform,
+  facing: 1 | -1,
+  spriteX: number,
+  spriteY: number,
+  drawW: number,
+  drawH: number,
+  tintColor: string | null,
+  alpha = 1,
+  extraDx = 0,
+  extraDy = 0,
+  t = 0
+): void {
+  const baseCanvas = facing === 1 ? part.canvasR : part.canvasL;
+  const img = tintColor ? getBossPartTintCanvas(baseCanvas, tintColor) : baseCanvas;
+  const pivotPx = facing === 1 ? part.pivotX * drawW : (1 - part.pivotX) * drawW;
+  const pivotPy = part.pivotY * drawH;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  if (alpha !== 1) ctx.globalAlpha *= alpha;
+  ctx.translate(spriteX + pivotPx + tf.dx * facing + extraDx, spriteY + pivotPy + tf.dy + extraDy);
+  ctx.rotate(tf.rot * facing);
+  ctx.scale(tf.sx, tf.sy);
+
+  if (part.role === 'skirt') {
+    // 10-slice billowing cloth wave on tattered waist armor/tassets
+    const slices = 10;
+    const shFull = img.height;
+    const swFull = img.width;
+    const startY = Math.max(0, part.boundsY * shFull);
+    const endY = Math.min(shFull, (part.boundsY + part.boundsH) * shFull);
+    const spanPy = Math.max(2, endY - startY);
+    const stepSrc = spanPy / slices;
+    const pivotSrcY = part.pivotY * shFull;
+    const maxDist = Math.max(4, Math.max(Math.abs(startY - pivotSrcY), Math.abs(endY - pivotSrcY)));
+    const scaleX = drawW / swFull;
+    const scaleY = drawH / shFull;
+    const bxR = facing === 1 ? part.boundsX : Math.max(0, 1 - (part.boundsX + part.boundsW));
+    const sx0 = Math.max(0, Math.floor(bxR * swFull));
+    const sw0 = Math.max(2, Math.min(swFull - sx0, Math.ceil(part.boundsW * swFull)));
+
+    for (let i = 0; i < slices; i++) {
+      const sy0 = startY + i * stepSrc;
+      const sh0 = Math.min(shFull - sy0, stepSrc + 0.75);
+      if (sh0 <= 0.2) continue;
+      const u = Math.min(1, Math.abs(sy0 + sh0 * 0.5 - pivotSrcY) / maxDist);
+      const bendX = Math.sin(t * 7.8 - u * 3.0) * 2.4 * Math.pow(u, 1.3);
+      ctx.drawImage(
+        img,
+        sx0,
+        sy0,
+        sw0,
+        sh0,
+        sx0 * scaleX - pivotPx + bendX * facing,
+        sy0 * scaleY - pivotPy,
+        sw0 * scaleX,
+        sh0 * scaleY + 0.45
+      );
+    }
+  } else {
+    ctx.drawImage(img, -pivotPx, -pivotPy, drawW, drawH);
+  }
+  ctx.restore();
+}
+
+function drawAbyssalFlameTongue(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  t: number,
+  seed: number,
+  outerCol: string,
+  midCol: string,
+  coreCol: string
+): void {
+  const sway1 = Math.sin(t * 11.5 + seed) * (w * 0.45);
+  const sway2 = Math.cos(t * 15.2 + seed * 1.7) * (w * 0.3);
+  const tall = h * (0.86 + 0.24 * Math.sin(t * 13 + seed * 2.1));
+
+  ctx.save();
+  ctx.translate(x, y);
+  // Outer violet flame body
+  ctx.fillStyle = outerCol;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.5, 0);
+  ctx.quadraticCurveTo(-w * 0.65 + sway1 * 0.4, -tall * 0.48, sway1, -tall);
+  ctx.quadraticCurveTo(w * 0.65 + sway2 * 0.4, -tall * 0.44, w * 0.5, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Mid magenta flame tongue
+  ctx.fillStyle = midCol;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.32, 0);
+  ctx.quadraticCurveTo(-w * 0.38 + sway1 * 0.3, -tall * 0.42, sway1 * 0.72, -tall * 0.76);
+  ctx.quadraticCurveTo(w * 0.38 + sway2 * 0.3, -tall * 0.36, w * 0.32, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Hot inner core diamond-spire
+  ctx.fillStyle = coreCol;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.14, 0);
+  ctx.lineTo(sway1 * 0.45, -tall * 0.48);
+  ctx.lineTo(w * 0.14, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function renderArticulatedAssetBoss(
+  ctx: CanvasRenderingContext2D,
+  b: Boss,
+  spec: AssetDemonVisualSpec,
+  asset: LoadedDemonAsset,
+  drawH: number,
+  worldTime: number,
+  pal: { depth: string; rim: string; trim: string; core: string; accent: string },
+  noWhite: boolean,
+  isHurtFlash: boolean,
+  isStaggered: boolean
+): void {
+  const drawW = drawH * asset.aspect;
+  const spriteX = -drawW * 0.5;
+  const spriteY = -drawH * 0.945;
+  const isPhase2 = b.phase === 2;
+  const isCharge = b.state === 'charge';
+  const isSlam = b.state === 'slam';
+  const isCast = b.state === 'cast' || b.state === 'special' || b.state === 'barrage';
+
+  const torsoImg = b.facing === 1 ? asset.torsoR : asset.torsoL;
+  const torsoDepthImg = b.facing === 1 ? asset.torsoDepthR : asset.torsoDepthL;
+  const bodyBob = Math.sin(worldTime * 4.2) * 1.1;
+  const bodyLean = isCharge ? 0.08 * b.facing : isSlam ? 0.06 * b.facing : 0;
+
+  const partTfs = new Map<DemonPartSlice, BossPartTransform>();
+  for (const part of asset.parts) {
+    partTfs.set(part, computeBossAssetPartTransform(b, part, worldTime));
+  }
+  const behindParts = asset.parts.filter((p) => p.layer === 'behind');
+  const frontParts = asset.parts.filter((p) => p.layer === 'front');
+
+  const depthDx = b.facing * 2.2;
+  const depthDy = 1.6;
+  const outerFlame = isPhase2 ? '#9333ea' : '#7e22ce';
+  const midFlame = isPhase2 ? '#f43f5e' : '#c084fc';
+  const coreFlame = isPhase2 ? '#fde047' : '#f5d0fe';
+
+  // Animated Violet-Magenta Flame Plumes rising behind crown, pauldrons & gauntlets
+  if (!b.dying) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = isPhase2 ? 0.88 : 0.72;
+    // Crown centerpiece flame
+    drawAbyssalFlameTongue(
+      ctx,
+      spriteX + (b.facing === 1 ? 0.46 : 0.54) * drawW,
+      spriteY + 0.12 * drawH + bodyBob,
+      drawW * 0.16,
+      drawH * (isCast ? 0.24 : 0.17),
+      worldTime,
+      0.5,
+      outerFlame,
+      midFlame,
+      coreFlame
+    );
+    // Left & Right spiked pauldron shoulder flames
+    for (const s of [-1, 1]) {
+      drawAbyssalFlameTongue(
+        ctx,
+        spriteX + (0.5 + s * 0.26) * drawW,
+        spriteY + 0.30 * drawH + bodyBob,
+        drawW * 0.14,
+        drawH * (isCast || isCharge ? 0.22 : 0.15),
+        worldTime,
+        2.1 + s * 1.4,
+        outerFlame,
+        midFlame,
+        coreFlame
+      );
+    }
+    // Waist / Belt flames
+    for (const s of [-1, 1]) {
+      drawAbyssalFlameTongue(
+        ctx,
+        spriteX + (0.5 + s * 0.17) * drawW,
+        spriteY + 0.62 * drawH + bodyBob,
+        drawW * 0.09,
+        drawH * 0.12,
+        worldTime,
+        4.3 + s,
+        outerFlame,
+        midFlame,
+        coreFlame
+      );
+    }
+    ctx.restore();
+  }
+
+  // 1. 2.5D Extruded Dark Depth Silhouette behind articulated torso & limbs
+  ctx.save();
+  ctx.globalAlpha *= 0.82;
+  for (const part of behindParts) {
+    drawBossRigPart(ctx, part, partTfs.get(part)!, b.facing, spriteX, spriteY, drawW, drawH, spec.depth, 1, depthDx, depthDy, worldTime);
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(depthDx, bodyBob + depthDy);
+  ctx.rotate(bodyLean);
+  ctx.drawImage(torsoDepthImg, spriteX, spriteY, drawW, drawH);
+  ctx.restore();
+  for (const part of frontParts) {
+    drawBossRigPart(ctx, part, partTfs.get(part)!, b.facing, spriteX, spriteY, drawW, drawH, spec.depth, 1, depthDx, depthDy, worldTime);
+  }
+  ctx.restore();
+
+  // 2. Crisp Violet Rim Highlight Aura behind main body
+  if (!b.dying) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = isPhase2 ? 0.48 + Math.sin(worldTime * 11) * 0.12 : 0.28;
+    const rimOff = -b.facing * 1.8;
+    for (const part of behindParts) {
+      drawBossRigPart(ctx, part, partTfs.get(part)!, b.facing, spriteX, spriteY, drawW, drawH, isPhase2 ? '#f43f5e' : spec.rim, 1, rimOff, -1.2, worldTime);
+    }
+    for (const part of frontParts) {
+      drawBossRigPart(ctx, part, partTfs.get(part)!, b.facing, spriteX, spriteY, drawW, drawH, isPhase2 ? '#f43f5e' : spec.rim, 1, rimOff, -1.2, worldTime);
+    }
+    ctx.restore();
+  }
+
+  // 3. Main Articulated Painted Armor Layers: Behind Parts -> Breathing Torso -> Front Parts
+  for (const part of behindParts) {
+    drawBossRigPart(ctx, part, partTfs.get(part)!, b.facing, spriteX, spriteY, drawW, drawH, null, 1, 0, 0, worldTime);
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(0, bodyBob);
+  ctx.rotate(bodyLean);
+  ctx.drawImage(torsoImg, spriteX, spriteY, drawW, drawH);
+  ctx.restore();
+  for (const part of frontParts) {
+    const isHeadOrArm = part.role === 'head' || part.role === 'arm_front' || part.role === 'arm_back';
+    drawBossRigPart(
+      ctx,
+      part,
+      partTfs.get(part)!,
+      b.facing,
+      spriteX,
+      spriteY,
+      drawW,
+      drawH,
+      null,
+      1,
+      0,
+      isHeadOrArm ? bodyBob * 0.65 : 0,
+      worldTime
+    );
+  }
+
+  // 4. Head-anchored 4 Glowing Violet Eyes + Forehead Abyssal Crystal + Raised Claw Flame Burst!
+  if (!b.dying) {
+    const headPart = frontParts.find((p) => p.role === 'head');
+    if (headPart) {
+      const htf = partTfs.get(headPart)!;
+      const hpX = b.facing === 1 ? headPart.pivotX * drawW : (1 - headPart.pivotX) * drawW;
+      const hpY = headPart.pivotY * drawH;
+      const eyePulse = 0.8 + 0.2 * Math.sin(worldTime * 14);
+      ctx.save();
+      ctx.translate(spriteX + hpX + htf.dx * b.facing, spriteY + hpY + htf.dy + bodyBob * 0.65);
+      ctx.rotate(htf.rot * b.facing);
+      ctx.scale(htf.sx, htf.sy);
+      // Center of helm mask relative to head pivot (0.46, 0.27)
+      const faceX = b.facing * (0.02 * drawW);
+      const faceY = -0.08 * drawH;
+      ctx.globalAlpha = eyePulse;
+      // Forehead diamond amethyst gem
+      drawStarGlint(ctx, faceX, faceY - drawH * 0.045, isCast ? 4.4 : 3.2, isPhase2 ? '#fde047' : '#e879f9');
+      // Four piercing glowing demon eyes (2 upper, 2 lower)
+      const eyeColor = isPhase2 ? '#fde047' : '#e879f9';
+      const innerEye = isPhase2 ? '#f43f5e' : '#c084fc';
+      for (const ex of [-drawW * 0.036, drawW * 0.036]) {
+        for (const eyOff of [-drawH * 0.014, drawH * 0.012]) {
+          drawEyeSlit(ctx, faceX + ex, faceY + eyOff, 2.3, 1.5, innerEye, eyeColor, b.facing * 0.14);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Raised right claw abyssal flame burst & rune sparks
+    const clawPart = frontParts.find((p) => p.role === 'arm_front');
+    if (clawPart) {
+      const ctf = partTfs.get(clawPart)!;
+      const cpX = b.facing === 1 ? clawPart.pivotX * drawW : (1 - clawPart.pivotX) * drawW;
+      const cpY = clawPart.pivotY * drawH;
+      ctx.save();
+      ctx.translate(spriteX + cpX + ctf.dx * b.facing, spriteY + cpY + ctf.dy + bodyBob * 0.65);
+      ctx.rotate(ctf.rot * b.facing);
+      ctx.scale(ctf.sx, ctf.sy);
+      const tipX = b.facing * drawW * 0.14;
+      const tipY = -drawH * 0.12;
+      drawAbyssalFlameTongue(
+        ctx,
+        tipX,
+        tipY,
+        drawW * 0.18,
+        drawH * (isCast || isCharge || isSlam ? 0.28 : 0.19),
+        worldTime,
+        7.4,
+        outerFlame,
+        midFlame,
+        coreFlame
+      );
+      drawStarGlint(ctx, tipX, tipY - drawH * 0.04, isCast ? 5.2 : 3.4, isPhase2 ? '#fde047' : '#e879f9');
+      ctx.restore();
+    }
+  }
+
+  // 5. Hurt / Stagger Emissive Flash Mask across articulated layers (ZERO white in Hell!)
+  if ((isHurtFlash || (isStaggered && Math.floor(worldTime * 16) % 2 === 0)) && !b.dying) {
+    const flashCol = isStaggered ? '#fde047' : noWhite ? '#fb923c' : '#ffffff';
+    ctx.save();
+    ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
+    ctx.globalAlpha = isStaggered ? 0.36 : noWhite ? 0.54 : 0.65;
+    for (const part of behindParts) {
+      drawBossRigPart(ctx, part, partTfs.get(part)!, b.facing, spriteX, spriteY, drawW, drawH, flashCol, 1, 0, 0, worldTime);
+    }
+    const torsoFlash = getBossPartTintCanvas(torsoImg, flashCol);
+    ctx.save();
+    ctx.translate(0, bodyBob);
+    ctx.rotate(bodyLean);
+    ctx.drawImage(torsoFlash, spriteX, spriteY, drawW, drawH);
+    ctx.restore();
+    for (const part of frontParts) {
+      const isHeadOrArm = part.role === 'head' || part.role === 'arm_front' || part.role === 'arm_back';
+      drawBossRigPart(
+        ctx,
+        part,
+        partTfs.get(part)!,
+        b.facing,
+        spriteX,
+        spriteY,
+        drawW,
+        drawH,
+        flashCol,
+        1,
+        0,
+        isHeadOrArm ? bodyBob * 0.65 : 0,
+        worldTime
+      );
+    }
+    ctx.restore();
+  }
+
+  // 6. Phase 2 Overdrive Rim Pulse around articulated frame
+  if (isPhase2 && !b.dying) {
+    const p2Col = pal.trim;
+    ctx.save();
+    ctx.globalAlpha = 0.24 + Math.sin(worldTime * 12) * 0.12;
+    for (const part of behindParts) {
+      drawBossRigPart(ctx, part, partTfs.get(part)!, b.facing, spriteX, spriteY, drawW, drawH, p2Col, 1, b.facing * 1.6, -1.2, worldTime);
+    }
+    for (const part of frontParts) {
+      drawBossRigPart(ctx, part, partTfs.get(part)!, b.facing, spriteX, spriteY, drawW, drawH, p2Col, 1, b.facing * 1.6, -1.2, worldTime);
+    }
+    ctx.restore();
+  }
+}
 
 function isSovereignRigBoss(kind: BossKind): boolean {
   return (
@@ -1294,6 +1838,14 @@ function getBossVisualColors(kind: BossKind, phase: 1 | 2): {
         core: '#fbbf24',
         accent: '#f97316',
       };
+    case 'abyssal_vanguard':
+      return {
+        depth: '#17042e',
+        rim: '#c084fc',
+        trim: phase === 2 ? '#f43f5e' : '#a855f7',
+        core: phase === 2 ? '#fde047' : '#e879f9',
+        accent: '#f43f5e',
+      };
     case 'hell_emperor':
       return {
         depth: '#1c0314',
@@ -1334,6 +1886,7 @@ function isHellBossKind(kind: BossKind): boolean {
     kind === 'seraphiel_fallen' ||
     kind === 'malgrath_abyssblade' ||
     kind === 'drakthar_hydra' ||
+    kind === 'abyssal_vanguard' ||
     kind === 'hell_emperor'
   );
 }
@@ -1373,11 +1926,13 @@ export function renderBoss25D(
     b.kind === 'hellforge_titan' ||
     b.kind === 'vorthak_core' ||
     b.kind === 'malgrath_abyssblade' ||
-    b.kind === 'drakthar_hydra';
+    b.kind === 'drakthar_hydra' ||
+    b.kind === 'abyssal_vanguard';
   const hasCape =
     b.phase === 2 ||
     b.kind === 'malakor' ||
     b.kind === 'hell_emperor' ||
+    b.kind === 'abyssal_vanguard' ||
     b.kind === 'dread_captain' ||
     b.kind === 'crimson_archfiend' ||
     b.kind === 'ash_reaper' ||
@@ -1426,6 +1981,8 @@ export function renderBoss25D(
   const drawSize =
     b.kind === 'drakthar_hydra'
       ? 92
+      : b.kind === 'abyssal_vanguard'
+      ? 88
       : b.kind === 'vorthak_core'
       ? 86
       : b.kind === 'malgrath_abyssblade' || b.kind === 'malakor' || b.kind === 'hell_emperor'
@@ -1608,8 +2165,23 @@ export function renderBoss25D(
   }
 
   const isHurtFlash = b.hurtTimer > 0 && Math.floor(worldTime * 30) % 2 === 0;
+  const loadedBossAsset = getLoadedBossAsset(b.kind);
+  const bossAssetSpec = getBossAssetSpec(b.kind);
 
-  if (isSovereignRigBoss(b.kind)) {
+  if (loadedBossAsset && bossAssetSpec) {
+    renderArticulatedAssetBoss(
+      ctx,
+      b,
+      bossAssetSpec,
+      loadedBossAsset,
+      drawSize,
+      worldTime,
+      pal,
+      noWhite,
+      isHurtFlash,
+      isStaggered
+    );
+  } else if (isSovereignRigBoss(b.kind)) {
     renderSovereignBossRig(ctx, b, drawSize, worldTime, pal, noWhite, isHurtFlash, isStaggered);
   } else {
     ctx.drawImage(ext.canvas, spriteX, spriteY, fullW, fullH);
@@ -2113,10 +2685,13 @@ export function renderBoss25DAfterimage(
     b.kind === 'hellforge_titan' ||
     b.kind === 'vorthak_core' ||
     b.kind === 'malgrath_abyssblade' ||
-    b.kind === 'drakthar_hydra';
+    b.kind === 'drakthar_hydra' ||
+    b.kind === 'abyssal_vanguard';
   const drawSize =
     b.kind === 'drakthar_hydra'
       ? 92
+      : b.kind === 'abyssal_vanguard'
+      ? 88
       : b.kind === 'vorthak_core'
       ? 86
       : b.kind === 'malgrath_abyssblade'
@@ -2140,10 +2715,16 @@ export function renderBoss25DAfterimage(
       ? 0.88
       : 0.905;
 
+  const assetAfter = getLoadedBossAsset(b.kind);
   ctx.save();
   ctx.globalAlpha = Math.max(0, img.alpha * (isSovereignRigBoss(b.kind) ? 0.36 : 0.45));
   ctx.globalCompositeOperation = noWhite ? 'source-over' : 'lighter';
-  if (rigBoss) {
+  if (assetAfter) {
+    const aw = drawSize * assetAfter.aspect;
+    const baseImg = img.facing === 1 ? assetAfter.right : assetAfter.left;
+    const tintedImg = getBossPartTintCanvas(baseImg, pal.trim);
+    ctx.drawImage(tintedImg, cx - aw * 0.5, footY - drawSize * 0.945, aw, drawSize);
+  } else if (rigBoss) {
     ctx.translate(cx, footY);
     renderSovereignBossRig(
       ctx,

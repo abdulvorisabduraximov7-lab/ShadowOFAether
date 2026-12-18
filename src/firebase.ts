@@ -92,10 +92,19 @@ try {
 export const auth = authInstance;
 
 export const OWNER_EMAIL = 'abdulvorisabduraximov7@gmail.com';
+export const OWNER_EMAILS: readonly string[] = [
+  'abdulvorisabduraximov7@gmail.com',
+  'abdulvorisabduraximov1@gmail.com',
+];
+
+export function isOwnerEmail(email: string | null | undefined): boolean {
+  if (!email || typeof email !== 'string') return false;
+  return OWNER_EMAILS.includes(email.trim().toLowerCase());
+}
 
 export function isOwnerAccount(user: User | null): boolean {
   if (!user || !user.emailVerified || !user.email) return false;
-  return user.email.trim().toLowerCase() === OWNER_EMAIL;
+  return isOwnerEmail(user.email);
 }
 
 const googleProvider = new GoogleAuthProvider();
@@ -300,7 +309,7 @@ export function sanitizeProgress(
     typeof raw.email === 'string' && raw.email.trim()
       ? raw.email.trim().toLowerCase()
       : (fallbackEmail || '').trim().toLowerCase();
-  const isAccOwner = rawEmail === OWNER_EMAIL;
+  const isAccOwner = isOwnerEmail(rawEmail);
 
   const diamonds = Math.max(0, Math.min(9999999, Math.floor(Number(raw.diamonds) || 0)));
   const lifetimeDiamonds = Math.max(
@@ -381,6 +390,214 @@ export function sanitizeProgress(
     result.playerNumericId = playerNumericId;
   }
   return result;
+}
+
+function mergeUniqueStrings(a: unknown, b: unknown, max: number, maxLen: number): string[] {
+  const out: string[] = [];
+  const pushFrom = (arr: unknown) => {
+    if (!Array.isArray(arr)) return;
+    for (const item of arr) {
+      if (typeof item === 'string' && item.length > 0 && item.length <= maxLen && !out.includes(item)) {
+        out.push(item);
+        if (out.length >= max) return;
+      }
+    }
+  };
+  pushFrom(a);
+  if (out.length < max) pushFrom(b);
+  return out;
+}
+
+function mergeUniqueInts(a: unknown, b: unknown, max: number): number[] {
+  const out: number[] = [];
+  const pushFrom = (arr: unknown) => {
+    if (!Array.isArray(arr)) return;
+    for (const item of arr) {
+      if (typeof item === 'number' && Number.isInteger(item) && item >= 0 && item <= 30 && !out.includes(item)) {
+        out.push(item);
+        if (out.length >= max) return;
+      }
+    }
+  };
+  pushFrom(a);
+  if (out.length < max) pushFrom(b);
+  return out;
+}
+
+function pickHigherRank(a: PlayerRankId | undefined, b: PlayerRankId | undefined, hasOwnerPriv: boolean): PlayerRankId {
+  if (hasOwnerPriv) return 'owner';
+  const ia = a && RANK_ORDER.includes(a) && a !== 'owner' ? RANK_ORDER.indexOf(a) : 0;
+  const ib = b && RANK_ORDER.includes(b) && b !== 'owner' ? RANK_ORDER.indexOf(b) : 0;
+  return RANK_ORDER[Math.max(ia, ib)] ?? 'starter';
+}
+
+export function mergeUserProgressData(
+  baseRaw: Partial<UserProgressData> | Record<string, unknown>,
+  incomingRaw: Partial<UserProgressData> | Record<string, unknown>,
+  uid: string,
+  fallbackName: string,
+  fallbackEmail = '',
+  options?: {
+    preferIncomingDiamonds?: boolean;
+    preferIncomingEquippedSword?: boolean;
+    preferIncomingIdentity?: boolean;
+    preserveExistingSwords?: boolean;
+  }
+): UserProgressData {
+  const baseObj = (baseRaw ?? {}) as Record<string, unknown>;
+  const incObj = (incomingRaw ?? {}) as Record<string, unknown>;
+  const ownerEmailMatch =
+    isOwnerEmail(fallbackEmail) ||
+    (typeof baseObj.email === 'string' && isOwnerEmail(baseObj.email)) ||
+    (typeof incObj.email === 'string' && isOwnerEmail(incObj.email));
+
+  const grantedOwnerRank = Boolean(baseObj.grantedOwnerRank) || Boolean(incObj.grantedOwnerRank);
+  const hasOwnerPriv = ownerEmailMatch || grantedOwnerRank;
+
+  const baseDiamonds =
+    typeof baseObj.diamonds === 'number' && Number.isFinite(baseObj.diamonds)
+      ? Math.max(0, Math.min(9999999, Math.floor(baseObj.diamonds)))
+      : 0;
+  const hasIncomingDiamonds =
+    typeof incObj.diamonds === 'number' && Number.isFinite(incObj.diamonds);
+  const incomingDiamonds = hasIncomingDiamonds
+    ? Math.max(0, Math.min(9999999, Math.floor(incObj.diamonds as number)))
+    : baseDiamonds;
+  const resolvedDiamonds =
+    options?.preferIncomingDiamonds !== false && hasIncomingDiamonds
+      ? incomingDiamonds
+      : baseDiamonds;
+
+  const baseLifetime =
+    typeof baseObj.lifetimeDiamonds === 'number' && Number.isFinite(baseObj.lifetimeDiamonds)
+      ? Math.max(0, Math.min(99999999, Math.floor(baseObj.lifetimeDiamonds)))
+      : 0;
+  const incLifetime =
+    typeof incObj.lifetimeDiamonds === 'number' && Number.isFinite(incObj.lifetimeDiamonds)
+      ? Math.max(0, Math.min(99999999, Math.floor(incObj.lifetimeDiamonds)))
+      : 0;
+
+  const mergedOwnedSwords =
+    options?.preserveExistingSwords !== false
+      ? mergeUniqueStrings(baseObj.ownedSwords, incObj.ownedSwords, 120, 64)
+      : Array.isArray(incObj.ownedSwords)
+      ? mergeUniqueStrings(incObj.ownedSwords, undefined, 120, 64)
+      : mergeUniqueStrings(baseObj.ownedSwords, undefined, 120, 64);
+
+  const incEq = typeof incObj.equippedSwordId === 'string' ? incObj.equippedSwordId.slice(0, 64) : undefined;
+  const baseEq = typeof baseObj.equippedSwordId === 'string' ? baseObj.equippedSwordId.slice(0, 64) : '';
+  let resolvedEquippedSword = '';
+  if (options?.preferIncomingEquippedSword !== false && incEq !== undefined) {
+    resolvedEquippedSword = incEq === '' || mergedOwnedSwords.includes(incEq) ? incEq : (mergedOwnedSwords.includes(baseEq) ? baseEq : '');
+  } else {
+    resolvedEquippedSword = baseEq && mergedOwnedSwords.includes(baseEq) ? baseEq : (incEq && mergedOwnedSwords.includes(incEq) ? incEq : '');
+  }
+
+  const baseRooms = sanitizeSanctuaryRooms(baseObj.sanctuaryRooms);
+  const incRooms = sanitizeSanctuaryRooms(incObj.sanctuaryRooms);
+  const mergedRooms: SanctuaryRoomLevels = {
+    hall: Math.max(1, Math.min(5, Math.max(baseRooms.hall, incRooms.hall))),
+    armory: Math.max(0, Math.min(5, Math.max(baseRooms.armory, incRooms.armory))),
+    trophy_vault: Math.max(0, Math.min(5, Math.max(baseRooms.trophy_vault, incRooms.trophy_vault))),
+    forge: Math.max(0, Math.min(5, Math.max(baseRooms.forge, incRooms.forge))),
+    observatory: Math.max(0, Math.min(5, Math.max(baseRooms.observatory, incRooms.observatory))),
+    abyss_altar: Math.max(0, Math.min(5, Math.max(baseRooms.abyss_altar, incRooms.abyss_altar))),
+  };
+
+  const baseNick = typeof baseObj.nickname === 'string' && baseObj.nickname.trim() ? baseObj.nickname : undefined;
+  const incNick = typeof incObj.nickname === 'string' && incObj.nickname.trim() ? incObj.nickname : undefined;
+  const resolvedNick = options?.preferIncomingIdentity
+    ? (incNick ?? baseNick ?? '')
+    : (baseNick ?? incNick ?? '');
+
+  const baseRace = isValidPlayerRace(baseObj.race) ? baseObj.race : undefined;
+  const incRace = isValidPlayerRace(incObj.race) ? incObj.race : undefined;
+  const resolvedRace = options?.preferIncomingIdentity
+    ? (incRace ?? baseRace)
+    : (baseRace ?? incRace);
+
+  const basePid =
+    typeof baseObj.playerNumericId === 'number' &&
+    Number.isInteger(baseObj.playerNumericId) &&
+    baseObj.playerNumericId >= (ownerEmailMatch ? 1 : 2) &&
+    baseObj.playerNumericId <= 999999999
+      ? baseObj.playerNumericId
+      : undefined;
+  const incPid =
+    typeof incObj.playerNumericId === 'number' &&
+    Number.isInteger(incObj.playerNumericId) &&
+    incObj.playerNumericId >= (ownerEmailMatch ? 1 : 2) &&
+    incObj.playerNumericId <= 999999999
+      ? incObj.playerNumericId
+      : undefined;
+
+  const baseRank = typeof baseObj.highestRankId === 'string' ? (baseObj.highestRankId as PlayerRankId) : undefined;
+  const incRank = typeof incObj.highestRankId === 'string' ? (incObj.highestRankId as PlayerRankId) : undefined;
+  const resolvedRank = pickHigherRank(baseRank, incRank, hasOwnerPriv);
+
+  const merged: Partial<UserProgressData> = {
+    uid,
+    playerNumericId: ownerEmailMatch ? 1 : (basePid ?? incPid),
+    displayName:
+      (typeof incObj.displayName === 'string' && incObj.displayName.trim()
+        ? incObj.displayName
+        : typeof baseObj.displayName === 'string' && baseObj.displayName.trim()
+        ? baseObj.displayName
+        : fallbackName),
+    nickname: resolvedNick,
+    email:
+      (typeof baseObj.email === 'string' && baseObj.email.trim()
+        ? baseObj.email
+        : typeof incObj.email === 'string' && incObj.email.trim()
+        ? incObj.email
+        : fallbackEmail),
+    diamonds: resolvedDiamonds,
+    lifetimeDiamonds: Math.max(baseLifetime, incLifetime, resolvedDiamonds),
+    ownedSwords: mergedOwnedSwords,
+    equippedSwordId: resolvedEquippedSword,
+    levelsCleared: mergeUniqueInts(baseObj.levelsCleared, incObj.levelsCleared, 32),
+    relicsFound: mergeUniqueInts(baseObj.relicsFound, incObj.relicsFound, 32),
+    highScore: Math.max(
+      Math.floor(Number(baseObj.highScore) || 0),
+      Math.floor(Number(incObj.highScore) || 0)
+    ),
+    phase2Unlocked: Boolean(baseObj.phase2Unlocked) || Boolean(incObj.phase2Unlocked),
+    slainEnemies: mergeUniqueStrings(baseObj.slainEnemies, incObj.slainEnemies, 80, 48),
+    defeatedBosses: mergeUniqueStrings(baseObj.defeatedBosses, incObj.defeatedBosses, 32, 48),
+    highestRankId: resolvedRank,
+    grantedOwnerRank,
+    demonVitalityUnlocked:
+      (Boolean(baseObj.demonVitalityUnlocked) || Boolean(incObj.demonVitalityUnlocked)) &&
+      (resolvedRank === 'demon' || resolvedRank === 'owner' || hasOwnerPriv),
+    rankScore: Math.max(
+      Math.floor(Number(baseObj.rankScore) || 0),
+      Math.floor(Number(incObj.rankScore) || 0)
+    ),
+    equippedArmorId:
+      typeof incObj.equippedArmorId === 'string' && incObj.equippedArmorId.trim()
+        ? incObj.equippedArmorId
+        : typeof baseObj.equippedArmorId === 'string' && baseObj.equippedArmorId.trim()
+        ? baseObj.equippedArmorId
+        : 'aether_cloak',
+    ownedArmors: mergeUniqueStrings(baseObj.ownedArmors, incObj.ownedArmors, 20, 64),
+    sanctuaryRooms: mergedRooms,
+    sanctuaryDecorations: mergeUniqueStrings(baseObj.sanctuaryDecorations, incObj.sanctuaryDecorations, 32, 64),
+    unlockedAchievements: mergeUniqueStrings(baseObj.unlockedAchievements, incObj.unlockedAchievements, 96, 64),
+    claimedAchievements: mergeUniqueStrings(baseObj.claimedAchievements, incObj.claimedAchievements, 96, 64),
+    equippedTitle:
+      typeof incObj.equippedTitle === 'string'
+        ? incObj.equippedTitle
+        : typeof baseObj.equippedTitle === 'string'
+        ? baseObj.equippedTitle
+        : '',
+    bestComboStreak: Math.max(
+      Math.floor(Number(baseObj.bestComboStreak) || 0),
+      Math.floor(Number(incObj.bestComboStreak) || 0)
+    ),
+    ...(resolvedRace ? { race: resolvedRace } : {}),
+  };
+
+  return sanitizeProgress(merged, uid, fallbackName, fallbackEmail);
 }
 
 export function subscribeAuth(cb: (user: User | null) => void): () => void {
@@ -550,6 +767,15 @@ function isTransientOfflineError(error: unknown): boolean {
 
 const saveQueueByUid = new Map<string, Promise<void>>();
 
+export async function waitForPendingSaves(uid: string, timeoutMs = 2500): Promise<void> {
+  const pending = saveQueueByUid.get(uid);
+  if (!pending) return;
+  await Promise.race([
+    pending.catch(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
+}
+
 function computeNextCounterState(counterSnap: {
   exists: () => boolean;
   data: () => Record<string, unknown> | undefined;
@@ -703,7 +929,8 @@ function buildUserUpdatePayload(
     'playerNumericId' in existingDoc &&
     (typeof existingDoc.playerNumericId !== 'number' ||
       !Number.isInteger(existingDoc.playerNumericId) ||
-      existingDoc.playerNumericId < 2)
+      existingDoc.playerNumericId < 2 ||
+      existingDoc.playerNumericId > 999999999)
   ) {
     updatePayload.playerNumericId = deleteField();
   }
@@ -1207,39 +1434,43 @@ export async function saveUserProgress(
     let lastError: unknown = null;
     let lastOp: OperationType = OperationType.WRITE;
 
+    const hasValidIncomingNumericId =
+      ownerAcc ||
+      (typeof data.playerNumericId === 'number' &&
+        Number.isInteger(data.playerNumericId) &&
+        data.playerNumericId >= 2 &&
+        data.playerNumericId <= 999999999);
+
+    let forceCreatePrecheck = !hasValidIncomingNumericId;
+
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        lastOp = OperationType.GET;
-        const preSnap = await readDocServerFirst(ref);
         let preAssignedId: number | undefined = ownerAcc ? 1 : undefined;
         let preCandidate: { nickname: string; nickKey: string } | undefined;
 
-        if (!preSnap.exists()) {
-          preAssignedId = ownerAcc ? 1 : await allocateSequentialPlayerId(user);
-          preCandidate = await findAvailableNicknameCandidate(
-            sanitizeNickname(data.nickname || '', fallbackName),
-            user.uid,
-            preAssignedId,
-            fallbackName
-          );
-        } else {
-          const preDoc = preSnap.data() as Record<string, unknown>;
-          const existingNumericId =
-            typeof preDoc.playerNumericId === 'number' &&
-            Number.isInteger(preDoc.playerNumericId) &&
-            preDoc.playerNumericId >= (ownerAcc ? 1 : 2)
-              ? preDoc.playerNumericId
-              : undefined;
-          if (
-            !ownerAcc &&
-            !existingNumericId &&
-            !(
-              typeof data.playerNumericId === 'number' &&
-              Number.isInteger(data.playerNumericId) &&
-              data.playerNumericId >= 2
-            )
-          ) {
-            preAssignedId = await allocateSequentialPlayerId(user);
+        if (forceCreatePrecheck) {
+          lastOp = OperationType.GET;
+          const preSnap = await readDocServerFirst(ref);
+          if (!preSnap.exists()) {
+            preAssignedId = ownerAcc ? 1 : await allocateSequentialPlayerId(user);
+            preCandidate = await findAvailableNicknameCandidate(
+              sanitizeNickname(data.nickname || '', fallbackName),
+              user.uid,
+              preAssignedId,
+              fallbackName
+            );
+          } else {
+            const preDoc = preSnap.data() as Record<string, unknown>;
+            const existingNumericId =
+              typeof preDoc.playerNumericId === 'number' &&
+              Number.isInteger(preDoc.playerNumericId) &&
+              preDoc.playerNumericId >= (ownerAcc ? 1 : 2) &&
+              preDoc.playerNumericId <= 999999999
+                ? preDoc.playerNumericId
+                : undefined;
+            if (!ownerAcc && !existingNumericId && !hasValidIncomingNumericId) {
+              preAssignedId = await allocateSequentialPlayerId(user);
+            }
           }
         }
 
@@ -1252,11 +1483,10 @@ export async function saveUserProgress(
             lastOp = OperationType.GET;
             const snap = await tx.get(ref);
             if (!snap.exists()) {
-              const candidate =
-                preCandidate ?? {
-                  nickname: sanitizeNickname(data.nickname || '', fallbackName),
-                  nickKey: normalizeNicknameKey(data.nickname || '', fallbackName),
-                };
+              if (!preCandidate) {
+                throw new Error('USER_DOC_NEEDS_CREATE_PRECHECK');
+              }
+              const candidate = preCandidate;
               const nickRef = doc(db, 'nicknames', candidate.nickKey);
               const nickSnap = await tx.get(nickRef);
               if (nickSnap.exists() && (nickSnap.data() as { uid?: unknown })?.uid !== user.uid) {
@@ -1296,7 +1526,8 @@ export async function saveUserProgress(
             const existingNumericId =
               typeof existingDoc.playerNumericId === 'number' &&
               Number.isInteger(existingDoc.playerNumericId) &&
-              existingDoc.playerNumericId >= (ownerAcc ? 1 : 2)
+              existingDoc.playerNumericId >= (ownerAcc ? 1 : 2) &&
+              existingDoc.playerNumericId <= 999999999
                 ? existingDoc.playerNumericId
                 : undefined;
             const resolvedNumericId =
@@ -1305,28 +1536,30 @@ export async function saveUserProgress(
                 : existingNumericId ??
                   (typeof data.playerNumericId === 'number' &&
                   Number.isInteger(data.playerNumericId) &&
-                  data.playerNumericId >= 2
+                  data.playerNumericId >= 2 &&
+                  data.playerNumericId <= 999999999
                     ? data.playerNumericId
                     : preAssignedId);
-            // Never allow background progress saves to overwrite an existing saved nickname or race.
-            const serverNickname =
-              typeof existingDoc.nickname === 'string' && existingDoc.nickname.trim()
-                ? sanitizeNickname(existingDoc.nickname, fallbackName)
-                : data.nickname;
-            const existingRace = isValidPlayerRace(existingDoc.race) ? existingDoc.race : undefined;
-            const resolvedRace =
-              existingRace ?? (isValidPlayerRace(data.race) ? data.race : undefined);
-            const clean = sanitizeProgress(
+
+            // Merge incoming progress with existing server document so monotonic progress
+            // (swords, cleared worlds, relics, bestiary, achievements, sanctuary, lifetime stats)
+            // can never be wiped by a stale client snapshot.
+            const clean = mergeUserProgressData(
+              existingDoc,
               {
                 ...data,
-                ...(serverNickname ? { nickname: serverNickname } : {}),
                 ...(typeof resolvedNumericId === 'number' ? { playerNumericId: resolvedNumericId } : {}),
-                ...(resolvedRace ? { race: resolvedRace } : {}),
                 grantedOwnerRank: serverGrantedOwner,
               },
               user.uid,
               fallbackName,
-              fallbackEmail
+              fallbackEmail,
+              {
+                preferIncomingDiamonds: typeof data.diamonds === 'number',
+                preferIncomingEquippedSword: typeof data.equippedSwordId === 'string',
+                preferIncomingIdentity: false,
+                preserveExistingSwords: true,
+              }
             );
 
             const updatePayload = buildUserUpdatePayload(
@@ -1341,6 +1574,10 @@ export async function saveUserProgress(
           });
           return;
         } catch (txErr) {
+          if (txErr instanceof Error && txErr.message === 'USER_DOC_NEEDS_CREATE_PRECHECK') {
+            forceCreatePrecheck = true;
+            throw txErr;
+          }
           if (diagHolder.snap && txErr instanceof Error && !txErr.message.includes('tokEm=')) {
             const diag = await buildUserUpdateDiag(
               user,
@@ -1358,8 +1595,15 @@ export async function saveUserProgress(
         }
       } catch (error) {
         lastError = error;
-        if (attempt < 2 && (isTransientOfflineError(error) || isNicknameTakenError(error))) {
-          await new Promise((r) => setTimeout(r, 850 * (attempt + 1)));
+        if (
+          attempt < 2 &&
+          (isTransientOfflineError(error) ||
+            isNicknameTakenError(error) ||
+            (error instanceof Error && error.message === 'USER_DOC_NEEDS_CREATE_PRECHECK'))
+        ) {
+          if (!(error instanceof Error && error.message === 'USER_DOC_NEEDS_CREATE_PRECHECK')) {
+            await new Promise((r) => setTimeout(r, 850 * (attempt + 1)));
+          }
           continue;
         }
         break;
@@ -2375,20 +2619,31 @@ export async function fetchLeaderboard(maxRows = 150): Promise<LeaderboardEntry[
       orderBy('rankScore', 'desc'),
       limit(Math.max(10, Math.min(200, maxRows)))
     );
-    const snap = await getDocs(q);
-    const rows: LeaderboardEntry[] = [];
-    snap.forEach((docSnap) => {
+    const ownerQ = query(
+      collection(db, 'leaderboard'),
+      where('rankId', '==', 'owner'),
+      limit(50)
+    );
+    const [snap, ownerSnap] = await Promise.all([
+      getDocs(q),
+      getDocs(ownerQ).catch(() => null),
+    ]);
+
+    const byUid = new Map<string, LeaderboardEntry>();
+    const ingestDoc = (docSnap: { id: string; data: () => Record<string, unknown> }) => {
       const d = docSnap.data();
       const rawRank = typeof d.rankId === 'string' ? d.rankId : 'starter';
-      const isOwnerEntry = Boolean(d.isOwnerBadge) && rawRank === 'owner';
+      const isOwnerEntry = Boolean(d.isOwnerBadge) || rawRank === 'owner';
       const numericId =
         typeof d.playerNumericId === 'number' &&
         Number.isInteger(d.playerNumericId) &&
         d.playerNumericId >= 1
           ? d.playerNumericId
           : undefined;
-      rows.push({
-        uid: String(d.uid || docSnap.id),
+      const uid = String(d.uid || docSnap.id);
+      const updatedAtObj = d.updatedAt as { toMillis?: () => number } | undefined;
+      byUid.set(uid, {
+        uid,
         ...(typeof numericId === 'number' ? { playerNumericId: numericId } : {}),
         nickname: sanitizeNickname(String(d.nickname || ''), 'Aether Knight'),
         rankId: RANK_ORDER.includes(rawRank as PlayerRankId)
@@ -2402,15 +2657,18 @@ export async function fetchLeaderboard(maxRows = 150): Promise<LeaderboardEntry[
         isOwnerBadge: isOwnerEntry,
         ...(isValidPlayerRace(d.race) ? { race: d.race } : {}),
         updatedAtMs:
-          d.updatedAt && typeof d.updatedAt.toMillis === 'function'
-            ? d.updatedAt.toMillis()
+          updatedAtObj && typeof updatedAtObj.toMillis === 'function'
+            ? updatedAtObj.toMillis()
             : Date.now(),
       });
-    });
-    return rows.sort((a, b) => {
-      if (a.isOwnerBadge !== b.isOwnerBadge) return a.isOwnerBadge ? -1 : 1;
-      return b.rankScore - a.rankScore;
-    });
+    };
+
+    snap.forEach((docSnap) => ingestDoc(docSnap));
+    if (ownerSnap) {
+      ownerSnap.forEach((docSnap) => ingestDoc(docSnap));
+    }
+
+    return Array.from(byUid.values()).sort((a, b) => b.rankScore - a.rankScore);
   } catch (error) {
     if (isTransientOfflineError(error)) return [];
     handleFirestoreError(error, OperationType.LIST, path);
@@ -2559,6 +2817,43 @@ export function subscribeUserPendingGifts(
   );
 }
 
+function isGiftDocValidForStatusUpdate(
+  data: Record<string, unknown>,
+  giftId: string
+): boolean {
+  return (
+    typeof data.giftId === 'string' &&
+    data.giftId === giftId &&
+    /^[a-zA-Z0-9_-]{1,128}$/.test(data.giftId) &&
+    typeof data.senderUid === 'string' &&
+    /^[a-zA-Z0-9_-]{1,128}$/.test(data.senderUid) &&
+    typeof data.senderEmail === 'string' &&
+    data.senderEmail.length <= 160 &&
+    typeof data.recipientUid === 'string' &&
+    /^[a-zA-Z0-9_-]{1,128}$/.test(data.recipientUid) &&
+    typeof data.recipientEmail === 'string' &&
+    data.recipientEmail.length <= 160 &&
+    typeof data.recipientName === 'string' &&
+    data.recipientName.length <= 80 &&
+    (data.giftType === 'diamonds' || data.giftType === 'sword' || data.giftType === 'bundle') &&
+    typeof data.diamondsAmount === 'number' &&
+    Number.isInteger(data.diamondsAmount) &&
+    data.diamondsAmount >= 0 &&
+    data.diamondsAmount <= 9999999 &&
+    Array.isArray(data.swordIds) &&
+    data.swordIds.length <= 20 &&
+    (data.swordIds.length === 0 ||
+      (typeof data.swordIds[0] === 'string' && data.swordIds[0].length <= 64)) &&
+    typeof data.message === 'string' &&
+    data.message.length <= 160 &&
+    data.status === 'pending' &&
+    Boolean(data.createdAt) &&
+    typeof (data.createdAt as { toMillis?: unknown }).toMillis === 'function' &&
+    Boolean(data.updatedAt) &&
+    typeof (data.updatedAt as { toMillis?: unknown }).toMillis === 'function'
+  );
+}
+
 export async function acceptOwnerGift(
   user: User,
   gift: OwnerGiftRecord,
@@ -2566,6 +2861,7 @@ export async function acceptOwnerGift(
     displayName: string;
     nickname?: string;
     diamonds: number;
+    lifetimeDiamonds?: number;
     ownedSwords: string[];
     equippedSwordId: string;
     levelsCleared: number[];
@@ -2577,62 +2873,214 @@ export async function acceptOwnerGift(
   }
 ): Promise<{
   newDiamonds: number;
+  newLifetimeDiamonds: number;
   newOwnedSwords: string[];
+  claimed: boolean;
 }> {
+  const previous = saveQueueByUid.get(user.uid) ?? Promise.resolve();
+  const ownerAcc = isOwnerAccount(user);
   const path = `owner_gifts/${gift.giftId}`;
   const userRef = doc(db, 'users', user.uid);
   const giftRef = doc(db, 'owner_gifts', gift.giftId);
+  const fallbackName = user.displayName || currentProgress.displayName || 'Aether Knight';
+  const fallbackEmail = user.email || '';
 
-  const newDiamonds = Math.min(9999999, Math.max(0, currentProgress.diamonds) + Math.max(0, gift.diamondsAmount));
-  const mergedSwords = [...currentProgress.ownedSwords];
-  for (const sid of gift.swordIds) {
-    if (!mergedSwords.includes(sid) && mergedSwords.length < 120) {
-      mergedSwords.push(sid);
+  const task = previous.catch(() => undefined).then(async () => {
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const forceFullPayload = attempt > 0;
+      const diagHolder: {
+        snap: { existing: Record<string, unknown>; payload: Record<string, unknown> } | null;
+      } = { snap: null };
+
+      try {
+        return await runTransaction(db, async (tx) => {
+          const [userSnap, giftSnap] = await Promise.all([tx.get(userRef), tx.get(giftRef)]);
+          const existingDoc = userSnap.exists() ? (userSnap.data() as Record<string, unknown>) : {};
+
+          if (!giftSnap.exists() || (giftSnap.data() as { status?: unknown })?.status !== 'pending') {
+            const fallbackOwned = Array.isArray(existingDoc.ownedSwords)
+              ? existingDoc.ownedSwords.filter((s): s is string => typeof s === 'string')
+              : currentProgress.ownedSwords;
+            const fallbackDiamonds =
+              typeof existingDoc.diamonds === 'number' && Number.isFinite(existingDoc.diamonds)
+                ? Math.max(0, Math.floor(existingDoc.diamonds))
+                : currentProgress.diamonds;
+            const fallbackLifetime =
+              typeof existingDoc.lifetimeDiamonds === 'number' &&
+              Number.isFinite(existingDoc.lifetimeDiamonds)
+                ? Math.max(fallbackDiamonds, Math.floor(existingDoc.lifetimeDiamonds))
+                : Math.max(fallbackDiamonds, currentProgress.lifetimeDiamonds ?? 0);
+            return {
+              newDiamonds: fallbackDiamonds,
+              newLifetimeDiamonds: fallbackLifetime,
+              newOwnedSwords: fallbackOwned,
+              claimed: false,
+            };
+          }
+
+          const giftData = giftSnap.data() as Record<string, unknown>;
+          const baseDiamonds =
+            typeof existingDoc.diamonds === 'number' && Number.isFinite(existingDoc.diamonds)
+              ? Math.max(0, Math.floor(existingDoc.diamonds))
+              : Math.max(0, currentProgress.diamonds);
+          const serverGiftDiamonds =
+            typeof giftData.diamondsAmount === 'number' && Number.isFinite(giftData.diamondsAmount)
+              ? Math.max(0, Math.floor(giftData.diamondsAmount))
+              : Math.max(0, Math.floor(gift.diamondsAmount || 0));
+          const newDiamonds = Math.min(9999999, baseDiamonds + serverGiftDiamonds);
+
+          const existingOwned = Array.isArray(existingDoc.ownedSwords)
+            ? existingDoc.ownedSwords.filter((s): s is string => typeof s === 'string')
+            : currentProgress.ownedSwords;
+          const serverGiftSwords = Array.isArray(giftData.swordIds)
+            ? giftData.swordIds.filter((s): s is string => typeof s === 'string')
+            : gift.swordIds;
+          const mergedSwords = [...existingOwned];
+          for (const sid of serverGiftSwords) {
+            if (sid.length > 0 && sid.length <= 64 && !mergedSwords.includes(sid) && mergedSwords.length < 120) {
+              mergedSwords.push(sid);
+            }
+          }
+
+          const baseLifetime =
+            typeof existingDoc.lifetimeDiamonds === 'number' &&
+            Number.isFinite(existingDoc.lifetimeDiamonds)
+              ? Math.max(0, Math.floor(existingDoc.lifetimeDiamonds))
+              : Math.max(0, Math.floor(currentProgress.lifetimeDiamonds ?? 0));
+          const nextLifetime = Math.min(99999999, Math.max(baseLifetime + serverGiftDiamonds, newDiamonds));
+
+          const markGiftClaimed = () => {
+            if (isGiftDocValidForStatusUpdate(giftData, gift.giftId)) {
+              tx.update(giftRef, {
+                status: 'accepted',
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              tx.delete(giftRef);
+            }
+          };
+
+          if (!userSnap.exists()) {
+            const clean = sanitizeProgress(
+              {
+                ...currentProgress,
+                diamonds: newDiamonds,
+                lifetimeDiamonds: nextLifetime,
+                ownedSwords: mergedSwords,
+                grantedOwnerRank: ownerAcc,
+              },
+              user.uid,
+              fallbackName,
+              fallbackEmail
+            );
+            tx.set(userRef, {
+              ...clean,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            markGiftClaimed();
+            return {
+              newDiamonds: clean.diamonds,
+              newLifetimeDiamonds: clean.lifetimeDiamonds,
+              newOwnedSwords: clean.ownedSwords,
+              claimed: true,
+            };
+          }
+
+          const serverGrantedOwner = ownerAcc || existingDoc.grantedOwnerRank === true;
+          const clean = mergeUserProgressData(
+            existingDoc,
+            {
+              ...currentProgress,
+              diamonds: newDiamonds,
+              lifetimeDiamonds: nextLifetime,
+              ownedSwords: mergedSwords,
+              grantedOwnerRank: serverGrantedOwner,
+            },
+            user.uid,
+            fallbackName,
+            fallbackEmail,
+            {
+              preferIncomingDiamonds: true,
+              preferIncomingEquippedSword: false,
+              preferIncomingIdentity: false,
+              preserveExistingSwords: true,
+            }
+          );
+
+          const canMinimalPatch =
+            !forceFullPayload && isExistingUserDocValidForPatch(existingDoc, user.uid, ownerAcc);
+          if (canMinimalPatch) {
+            const minimalPayload: Record<string, unknown> = {
+              diamonds: clean.diamonds,
+              lifetimeDiamonds: clean.lifetimeDiamonds,
+              ownedSwords: clean.ownedSwords,
+              email: clean.email,
+              updatedAt: serverTimestamp(),
+            };
+            diagHolder.snap = { existing: existingDoc, payload: minimalPayload };
+            tx.update(userRef, minimalPayload);
+          } else {
+            const fullPayload = buildUserUpdatePayload(
+              clean,
+              existingDoc,
+              ownerAcc,
+              userSnap.metadata.fromCache
+            );
+            diagHolder.snap = { existing: existingDoc, payload: fullPayload };
+            tx.update(userRef, fullPayload);
+          }
+
+          markGiftClaimed();
+
+          return {
+            newDiamonds: clean.diamonds,
+            newLifetimeDiamonds: clean.lifetimeDiamonds,
+            newOwnedSwords: clean.ownedSwords,
+            claimed: true,
+          };
+        });
+      } catch (error) {
+        lastError = error;
+        const code =
+          error && typeof error === 'object' && 'code' in error
+            ? String((error as { code?: unknown }).code ?? '').toLowerCase()
+            : '';
+        const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+        const isPerm = code === 'permission-denied' || msg.includes('missing or insufficient permissions');
+        if (attempt === 0 && isPerm) {
+          continue;
+        }
+        if (diagHolder.snap && error instanceof Error && !error.message.includes('tokEm=')) {
+          const diag = await buildUserUpdateDiag(
+            user,
+            'acceptGift',
+            diagHolder.snap.existing,
+            diagHolder.snap.payload
+          );
+          lastError = new Error(`${error.message} | ${diag}`);
+        }
+        if (attempt < 2 && isTransientOfflineError(error)) {
+          await new Promise((r) => setTimeout(r, 650 * (attempt + 1)));
+          continue;
+        }
+        break;
+      }
     }
-  }
 
-  try {
-    const userSnap = await getDoc(userRef);
-    const batch = writeBatch(db);
-    const clean = sanitizeProgress(
-      {
-        ...currentProgress,
-        diamonds: newDiamonds,
-        ownedSwords: mergedSwords,
-      },
-      user.uid,
-      user.displayName || currentProgress.displayName || 'Aether Knight',
-      user.email || ''
-    );
+    handleFirestoreError(lastError, OperationType.UPDATE, path);
+  });
 
-    if (!userSnap.exists()) {
-      batch.set(userRef, {
-        ...clean,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      batch.update(userRef, {
-        diamonds: clean.diamonds,
-        ownedSwords: clean.ownedSwords,
-        email: clean.email,
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    batch.update(giftRef, {
-      status: 'accepted',
-      updatedAt: serverTimestamp(),
-    });
-
-    await batch.commit();
-    return {
-      newDiamonds: clean.diamonds,
-      newOwnedSwords: clean.ownedSwords,
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  saveQueueByUid.set(
+    user.uid,
+    task.then(
+      () => undefined,
+      () => undefined
+    )
+  );
+  return task;
 }
 
 export async function declineOwnerGift(giftId: string): Promise<void> {
@@ -2892,13 +3340,16 @@ export async function findPlayerByNickname(
       if (targetUid && targetUid !== excludeUid) {
         const lbSnap = await getDoc(doc(db, 'leaderboard', targetUid));
         const lb = lbSnap.exists() ? (lbSnap.data() as Record<string, unknown>) : {};
+        const lbIsOwner = Boolean(lb.isOwnerBadge) || lb.rankId === 'owner';
         return {
           uid: targetUid,
           nickname: sanitizeNickname(
             String(lb.nickname || data.nickname || clean),
             clean
           ),
-          rankId: RANK_ORDER.includes(lb.rankId as PlayerRankId)
+          rankId: lbIsOwner
+            ? 'owner'
+            : RANK_ORDER.includes(lb.rankId as PlayerRankId)
             ? (lb.rankId as PlayerRankId)
             : 'starter',
           race: normalizeArenaRace(lb.race),

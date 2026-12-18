@@ -23,6 +23,8 @@ interface GlobalRankModalProps {
   onClose: () => void;
 }
 
+type GlobalRankTab = 'global' | 'owners';
+
 export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
   lang,
   t,
@@ -38,6 +40,7 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<GlobalRankTab>('global');
 
   const isUz = lang === 'uz';
   const isRu = lang === 'ru';
@@ -59,11 +62,22 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
     void loadRows();
   }, []);
 
+  const isOwnerEntry = (entry: LeaderboardEntry) =>
+    entry.rankId === 'owner' || Boolean(entry.isOwnerBadge);
+
+  const ownerEntries = useMemo(() => {
+    return entries
+      .filter((entry) => isOwnerEntry(entry))
+      .sort((a, b) => b.rankScore - a.rankScore);
+  }, [entries]);
+
   const rankedEntries = useMemo(() => {
-    return entries.map((entry, index) => ({
-      ...entry,
-      placement: index + 1,
-    }));
+    return entries
+      .filter((entry) => !isOwnerEntry(entry))
+      .map((entry, index) => ({
+        ...entry,
+        placement: index + 1,
+      }));
   }, [entries]);
 
   const top10 = useMemo(() => rankedEntries.slice(0, 10), [rankedEntries]);
@@ -74,9 +88,14 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
     const q = searchQuery.trim().toLowerCase();
     const digitsOnly = q.replace(/\s+/g, '');
     if (!q) return [];
-    return rankedEntries.filter((e) => {
+    const pool =
+      activeTab === 'owners'
+        ? ownerEntries.map((entry) => ({ ...entry, placement: null as number | null }))
+        : rankedEntries.map((entry) => ({ ...entry, placement: entry.placement as number | null }));
+
+    return pool.filter((e) => {
       if (e.nickname.toLowerCase().includes(q)) return true;
-      const formatted = formatPlayerId(e.isOwnerBadge ? 1 : e.playerNumericId);
+      const formatted = formatPlayerId(isOwnerEntry(e) ? 1 : e.playerNumericId);
       const compact = formatted.replace(/\s+/g, '');
       return (
         formatted.toLowerCase().includes(q) ||
@@ -84,12 +103,16 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
         (typeof e.playerNumericId === 'number' && String(e.playerNumericId) === digitsOnly)
       );
     });
-  }, [rankedEntries, searchQuery]);
+  }, [activeTab, ownerEntries, rankedEntries, searchQuery]);
 
   const selfStanding = useMemo(() => {
     if (!currentUid) return null;
     return rankedEntries.find((e) => e.uid === currentUid) ?? null;
   }, [currentUid, rankedEntries]);
+
+  const selfIsOwnerRank =
+    currentRankId === 'owner' ||
+    (Boolean(currentUid) && ownerEntries.some((e) => e.uid === currentUid));
 
   const resolveTitleLabel = (titleId: string): string => {
     if (!titleId) return '';
@@ -132,6 +155,32 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
     };
   };
 
+  const globalTabLabel = isUz
+    ? 'Global Reyting'
+    : isRu
+    ? 'Глобальный'
+    : isTr
+    ? 'Küresel Sıralama'
+    : 'Global';
+
+  const ownersTabLabel = 'Owners';
+
+  const ownersEmptyLabel = isUz
+    ? 'Hozircha Owners ro‘yxatida hech kim yo‘q.'
+    : isRu
+    ? 'В разделе Owners пока нет записей.'
+    : isTr
+    ? 'Owners listesinde henüz kimse yok.'
+    : 'No Owners found yet.';
+
+  const ownersSubtitle = isUz
+    ? 'O‘yin yaratuvchilari va Owner darajasidagi maxsus hisoblar — Global reytingdan alohida'
+    : isRu
+    ? 'Создатели игры и аккаунты ранга Owner — отдельно от общего рейтинга'
+    : isTr
+    ? 'Oyun kurucuları ve Owner rütbesindeki hesaplar — genel sıralamadan ayrı'
+    : 'Game creators and Owner-rank accounts — listed separately from Global rankings';
+
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-5"
@@ -150,18 +199,68 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
               <h2 className="font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase bg-gradient-to-r from-amber-100 via-yellow-300 to-cyan-200 bg-clip-text text-transparent">
                 {t.globalRankTitle}
               </h2>
-              <p className="text-xs text-slate-300">{t.globalRankSubtitle}</p>
+              <p className="text-xs text-slate-300">
+                {activeTab === 'owners' ? ownersSubtitle : t.globalRankSubtitle}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex items-center gap-1 p-1 rounded-xl border border-amber-300/30 bg-slate-950/85"
+              role="tablist"
+              aria-label="Leaderboard sections"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'global'}
+                onClick={() => {
+                  audio.playSfx('ui');
+                  setActiveTab('global');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === 'global'
+                    ? 'bg-gradient-to-r from-cyan-500/25 to-indigo-500/25 text-cyan-100 border border-cyan-300/50 shadow-sm'
+                    : 'text-slate-300 hover:text-white border border-transparent'
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5 text-cyan-300" />
+                <span>{globalTabLabel}</span>
+                <span className="text-[11px] font-mono tabular-nums text-cyan-200/80">
+                  {rankedEntries.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'owners'}
+                onClick={() => {
+                  audio.playSfx('ui');
+                  setActiveTab('owners');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === 'owners'
+                    ? 'bg-gradient-to-r from-amber-500/30 to-rose-500/25 text-amber-100 border border-amber-300/60 shadow-sm'
+                    : 'text-slate-300 hover:text-amber-100 border border-transparent'
+                }`}
+              >
+                <Crown className="w-3.5 h-3.5 text-amber-300" />
+                <span>{ownersTabLabel}</span>
+                <span className="text-[11px] font-mono tabular-nums text-amber-200/85">
+                  {ownerEntries.length}
+                </span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 audio.playSfx('ui');
                 void loadRows();
               }}
-              className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-400/40 bg-slate-900/90 text-xs font-semibold text-cyan-200 hover:border-cyan-300 cursor-pointer"
+              className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-400/40 bg-slate-900/90 text-xs font-semibold text-cyan-200 hover:border-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>{t.refreshBtn}</span>
@@ -172,7 +271,7 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
                 audio.playSfx('uiClose');
                 onClose();
               }}
-              className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 bg-slate-900/90 text-xs font-semibold text-slate-200 hover:border-amber-300/60 cursor-pointer"
+              className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 bg-slate-900/90 text-xs font-semibold text-slate-200 hover:border-amber-300/60 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4" />
               <span>{t.close}</span>
@@ -196,7 +295,7 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {t.clearBtn}
               </button>
@@ -208,15 +307,15 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
               {searchedResults.length > 0 ? (
                 searchedResults.map((row) => {
                   const rMeta = PLAYER_RANKS[row.rankId] ?? PLAYER_RANKS.starter;
-                  const displayId = formatPlayerId(row.isOwnerBadge ? 1 : row.playerNumericId);
+                  const displayId = formatPlayerId(isOwnerEntry(row) ? 1 : row.playerNumericId);
                   return (
                     <div
                       key={row.uid}
                       className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-400/50 bg-purple-950/35 px-3.5 py-2.5"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className="font-display font-extrabold text-base text-amber-300 tabular-nums w-8">
-                          #{row.placement}
+                        <span className="font-display font-extrabold text-sm text-amber-300 tabular-nums min-w-[3.2rem]">
+                          {row.placement !== null ? `#${row.placement}` : 'OWNER'}
                         </span>
                         <RankCrest rankId={row.rankId} size={42} animate />
                         <div className="min-w-0">
@@ -301,7 +400,11 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
               <div className="text-right">
                 <div className="text-[10px] text-slate-400 uppercase">{t.placementLabel}</div>
                 <div className="font-display font-extrabold text-base text-amber-300">
-                  {selfStanding ? `#${selfStanding.placement}` : '—'}
+                  {selfIsOwnerRank
+                    ? 'Owners'
+                    : selfStanding
+                    ? `#${selfStanding.placement}`
+                    : '—'}
                 </div>
               </div>
               <div className="text-right">
@@ -314,10 +417,92 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
           </div>
         )}
 
-        {/* Loading / Empty */}
+        {/* Loading / Content by Active Tab */}
         {loading && entries.length === 0 ? (
           <div className="py-12 text-center text-sm text-slate-300">{t.loadingLeaderboard}</div>
-        ) : entries.length === 0 ? (
+        ) : activeTab === 'owners' ? (
+          ownerEntries.length === 0 ? (
+            <div className="py-12 text-center text-sm text-slate-400">{ownersEmptyLabel}</div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <Crown className="w-4 h-4 text-amber-300" />
+                  Owners ({ownerEntries.length})
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {ownerEntries.map((row) => {
+                  const rMeta = PLAYER_RANKS[row.rankId] ?? PLAYER_RANKS.owner;
+                  const isSelf = currentUid === row.uid;
+                  const displayId = formatPlayerId(row.playerNumericId ?? 1);
+                  return (
+                    <div
+                      key={row.uid}
+                      className={`relative overflow-hidden rounded-2xl border-2 bg-gradient-to-br from-amber-950/75 via-[#21102a]/92 to-slate-950/95 p-4 flex items-center justify-between gap-3.5 shadow-[0_0_28px_rgba(251,191,36,0.2)] ${
+                        isSelf ? 'border-cyan-300 ring-1 ring-cyan-300/60' : 'border-amber-300/65'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <RankCrest rankId="owner" size={62} animate />
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                            <span className="font-display font-extrabold text-base text-white truncate">
+                              {row.nickname}
+                            </span>
+                            <span
+                              className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase border"
+                              style={{
+                                color: rMeta.primaryColor,
+                                borderColor: `${rMeta.primaryColor}88`,
+                                backgroundColor: `${rMeta.secondaryColor}44`,
+                              }}
+                            >
+                              {rMeta.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-300">
+                            <span className="font-mono text-cyan-300/90 tabular-nums">
+                              ID: {displayId}
+                            </span>
+                            {row.race && (
+                              <span
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase border"
+                                style={{
+                                  color: getRaceDef(row.race, lang).palette.primary,
+                                  borderColor: `${getRaceDef(row.race, lang).palette.borderHex}99`,
+                                  backgroundColor: getRaceDef(row.race, lang).palette.darkBg,
+                                }}
+                              >
+                                <RaceCrownEmblem raceId={row.race} className="w-3.5 h-2" />
+                                {getRaceDef(row.race, lang).name}
+                              </span>
+                            )}
+                          </div>
+                          {row.equippedTitle && (
+                            <div className="text-[11px] font-semibold text-amber-200/90 truncate">
+                              {resolveTitleLabel(row.equippedTitle)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-right tabular-nums shrink-0">
+                        <div className="font-display font-extrabold text-sm text-amber-200">
+                          {row.rankScore.toLocaleString()} pts
+                        </div>
+                        <div className="text-[11px] text-slate-300 mt-0.5">
+                          Lv {row.sanctuaryLevel} · {row.achievementsCount} <Trophy className="inline w-3 h-3 text-amber-300" />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )
+        ) : rankedEntries.length === 0 ? (
           <div className="py-12 text-center text-sm text-slate-400">{t.emptyLeaderboard}</div>
         ) : (
           <div className="space-y-4">
@@ -327,7 +512,7 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
                 const st = getPlacementBadgeStyle(row.placement);
                 const rMeta = PLAYER_RANKS[row.rankId] ?? PLAYER_RANKS.starter;
                 const isSelf = currentUid === row.uid;
-                const displayId = formatPlayerId(row.isOwnerBadge ? 1 : row.playerNumericId);
+                const displayId = formatPlayerId(row.playerNumericId);
                 return (
                   <div
                     key={row.uid}
@@ -382,7 +567,6 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
 
                     <div className="relative space-y-0.5 max-w-full">
                       <div className="font-display font-extrabold text-base text-white truncate flex items-center justify-center gap-1.5">
-                        {row.isOwnerBadge && <Crown className="w-4 h-4 text-amber-300 shrink-0" />}
                         <span className="truncate">{row.nickname}</span>
                       </div>
                       <div className="text-[10px] font-mono text-cyan-300/85 tabular-nums">
@@ -419,7 +603,7 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
                   {rank4to10.map((row) => {
                     const rMeta = PLAYER_RANKS[row.rankId] ?? PLAYER_RANKS.starter;
                     const isSelf = currentUid === row.uid;
-                    const displayId = formatPlayerId(row.isOwnerBadge ? 1 : row.playerNumericId);
+                    const displayId = formatPlayerId(row.playerNumericId);
                     return (
                       <div
                         key={row.uid}
@@ -498,7 +682,7 @@ export const GlobalRankModal: React.FC<GlobalRankModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {rankedEntries.slice(10, 60).map((row) => {
                     const rMeta = PLAYER_RANKS[row.rankId] ?? PLAYER_RANKS.starter;
-                    const displayId = formatPlayerId(row.isOwnerBadge ? 1 : row.playerNumericId);
+                    const displayId = formatPlayerId(row.playerNumericId);
                     return (
                       <div
                         key={row.uid}

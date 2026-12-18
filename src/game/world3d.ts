@@ -606,11 +606,19 @@ export function renderHero25DBackPass(
   glowColor: string,
   accentColor = '#a5f3fc',
   noWhite = false,
-  race?: 'angel' | 'demon' | 'hybrid' | 'shadow' | null
+  race?: 'angel' | 'demon' | 'hybrid' | 'shadow' | null,
+  shadowGroundY?: number
 ): void {
-  // 1. Dual 2.5D Grounded Shadow (contact puddle + oblique direction cast shadow)
-  renderGroundShadow25D(ctx, footX, footY + 0.5, 7.8, 2.1, 0.54);
-  renderGroundShadow25D(ctx, footX + 2.4, footY - 0.4, 6.0, 1.6, 0.28);
+  // 1. Dual 2.5D Grounded Shadow projected onto raycast floor plane (scales cleanly with jump altitude)
+  const resolvedGroundY =
+    typeof shadowGroundY === 'number' && Number.isFinite(shadowGroundY)
+      ? Math.max(footY, shadowGroundY)
+      : footY;
+  const alt = Math.max(0, resolvedGroundY - footY);
+  const altScale = 1 / (1 + alt * 0.016);
+  const altAlpha = Math.max(0.16, 0.54 * altScale);
+  renderGroundShadow25D(ctx, footX, resolvedGroundY + 0.5, 7.8 * altScale, 2.1 * altScale, altAlpha);
+  renderGroundShadow25D(ctx, footX + 2.4 * altScale, resolvedGroundY - 0.4, 6.0 * altScale, 1.6 * altScale, altAlpha * 0.52);
 
   // 1B. Grounded Race Ritual Seal under Boots (matching reference gothic circles)
   if (race) {
@@ -933,7 +941,7 @@ export function renderHero25DBackPass(
   }
   ctx.restore();
 
-  // 3. Smooth Tapered 2.5D Dual-Layer Scarf Ribbon
+  // 3. Smooth Tapered 2.5D Dual-Layer XPBD Scarf Ribbon (quadratic midpoint spline)
   if (scarfNodes.length >= 2) {
     ctx.save();
     ctx.lineCap = 'round';
@@ -974,32 +982,48 @@ export function renderHero25DBackPass(
         : noWhite
         ? '#9f1239'
         : '#0891b2';
+
+    const drawRibbonSeg = (
+      idx: number,
+      offX: number,
+      offY: number
+    ) => {
+      const nLen = scarfNodes.length;
+      const p0 = idx === 0
+        ? scarfNodes[0]
+        : {
+            x: (scarfNodes[idx - 1].x + scarfNodes[idx].x) * 0.5,
+            y: (scarfNodes[idx - 1].y + scarfNodes[idx].y) * 0.5,
+          };
+      const ctrl = scarfNodes[idx];
+      const p1 = idx === nLen - 2
+        ? scarfNodes[idx + 1]
+        : {
+            x: (scarfNodes[idx].x + scarfNodes[idx + 1].x) * 0.5,
+            y: (scarfNodes[idx].y + scarfNodes[idx + 1].y) * 0.5,
+          };
+      ctx.beginPath();
+      ctx.moveTo(p0.x + offX, p0.y + offY);
+      ctx.quadraticCurveTo(ctrl.x + offX, ctrl.y + offY, p1.x + offX, p1.y + offY);
+      ctx.stroke();
+    };
+
     for (let i = 0; i < scarfNodes.length - 1; i++) {
-      const a = scarfNodes[i];
-      const b = scarfNodes[i + 1];
       const t = i / (scarfNodes.length - 1);
       ctx.strokeStyle = scarfBack;
-      ctx.lineWidth = Math.max(1.2, 3.0 - t * 1.5);
-      ctx.beginPath();
-      ctx.moveTo(a.x + 0.7, a.y + 0.8);
-      ctx.lineTo(b.x + 0.7, b.y + 0.8);
-      ctx.stroke();
+      ctx.lineWidth = Math.max(1.1, 3.0 - t * 1.75);
+      drawRibbonSeg(i, 0.7, 0.8);
     }
     for (let i = 0; i < scarfNodes.length - 1; i++) {
-      const a = scarfNodes[i];
-      const b = scarfNodes[i + 1];
       const t = i / (scarfNodes.length - 1);
       ctx.strokeStyle =
-        i === scarfNodes.length - 2
+        i >= scarfNodes.length - 3
           ? scarfTip
-          : i === 0
+          : i <= 1
           ? scarfRoot
           : cloakEdge;
-      ctx.lineWidth = Math.max(0.9, 2.3 - t * 1.15);
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
+      ctx.lineWidth = Math.max(0.85, 2.3 - t * 1.35);
+      drawRibbonSeg(i, 0, 0);
     }
     ctx.restore();
   }

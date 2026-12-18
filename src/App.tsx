@@ -83,9 +83,11 @@ import {
   isNicknameTakenError,
   isOwnerAccount,
   loadOrInitUserProgress,
+  mergeUserProgressData,
   publishArenaFighterState,
   readUserDocQuick,
   refundCancelledArenaStake,
+  sanitizeProgress,
   saveUserNickname,
   saveUserProgress,
   saveUserRace,
@@ -99,6 +101,7 @@ import {
   subscribeMyActiveArenaDuels,
   subscribeUserPendingGifts,
   syncLeaderboardEntry,
+  waitForPendingSaves,
   type ArenaDuelRecord,
   type OwnerGiftRecord,
   type UserProgressData,
@@ -137,13 +140,21 @@ import {
   type RaceSkillKey,
 } from './game/races';
 import {
+  ARMORS,
   DEFAULT_SANCTUARY_ROOMS,
   DEMON_VITALITY_COST,
+  SANCTUARY_BLESSINGS,
+  SANCTUARY_BLESSING_DURATION_MS,
   SANCTUARY_DECORATIONS,
   SANCTUARY_ROOMS,
+  TRAINING_CRYSTAL_BOUNTIES,
   computeSanctuaryBonuses,
+  getArmorById,
+  getMaxActiveBlessings,
   getRoomUpgradeCost,
   sanitizeSanctuaryRooms,
+  type ActiveSanctuaryBlessings,
+  type SanctuaryBlessingId,
   type SanctuaryRoomId,
   type SanctuaryRoomLevels,
 } from './game/sanctuary';
@@ -270,6 +281,74 @@ function saveAccountIdentityCache(
   }
 }
 
+interface AccountCloudDirtyMarker {
+  seq: number;
+  ts: number;
+}
+
+function loadAccountCloudCache(
+  uid: string,
+  fallbackName = 'Aether Knight',
+  fallbackEmail = ''
+): UserProgressData | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(`soa_cloud_cache_${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UserProgressData>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return sanitizeProgress(parsed, uid, fallbackName, fallbackEmail);
+  } catch {
+    return null;
+  }
+}
+
+function saveAccountCloudCache(
+  uid: string,
+  progress: UserProgressData,
+  dirtySeq?: number
+): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(`soa_cloud_cache_${uid}`, JSON.stringify(progress));
+    if (typeof dirtySeq === 'number') {
+      const marker: AccountCloudDirtyMarker = { seq: dirtySeq, ts: Date.now() };
+      window.localStorage.setItem(`soa_cloud_dirty_${uid}`, JSON.stringify(marker));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadAccountCloudDirty(uid: string): AccountCloudDirtyMarker | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(`soa_cloud_dirty_${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AccountCloudDirtyMarker>;
+    if (typeof parsed.seq !== 'number' || !Number.isFinite(parsed.seq)) return null;
+    return {
+      seq: parsed.seq,
+      ts: typeof parsed.ts === 'number' ? parsed.ts : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearAccountCloudDirty(uid: string, expectedSeq?: number): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (typeof expectedSeq === 'number') {
+      const cur = loadAccountCloudDirty(uid);
+      if (cur && cur.seq !== expectedSeq) return;
+    }
+    window.localStorage.removeItem(`soa_cloud_dirty_${uid}`);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function loadGuestRaceState(): { race: PlayerRaceId | null; world7Cleared: boolean } {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -322,6 +401,80 @@ function saveGuestBestiary(slainEnemies: string[], defeatedBosses: string[]): vo
       GUEST_BESTIARY_KEY,
       JSON.stringify({ slainEnemies, defeatedBosses })
     );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+interface SanctuaryLocalExtras {
+  activeBlessings: ActiveSanctuaryBlessings;
+  claimedTrainingBounties: string[];
+  bountyResetDay: string;
+}
+
+function getLocalDayStamp(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+function getSanctuaryExtrasKey(scopeId: string): string {
+  return `soa_sanctuary_extras_${scopeId || 'guest'}`;
+}
+
+function loadSanctuaryExtras(scopeId: string): SanctuaryLocalExtras {
+  const today = getLocalDayStamp();
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return {
+        activeBlessings: {},
+        claimedTrainingBounties: [],
+        bountyResetDay: today,
+      };
+    }
+    const raw = window.localStorage.getItem(getSanctuaryExtrasKey(scopeId));
+    if (!raw) {
+      const initial: SanctuaryLocalExtras = {
+        activeBlessings: {},
+        claimedTrainingBounties: [],
+        bountyResetDay: today,
+      };
+      window.localStorage.setItem(getSanctuaryExtrasKey(scopeId), JSON.stringify(initial));
+      return initial;
+    }
+    const parsed = JSON.parse(raw) as Partial<SanctuaryLocalExtras>;
+    const now = Date.now();
+    const rawBlessings = parsed.activeBlessings && typeof parsed.activeBlessings === 'object' ? parsed.activeBlessings : {};
+    const cleanBlessings: ActiveSanctuaryBlessings = {};
+    for (const b of SANCTUARY_BLESSINGS) {
+      const exp = (rawBlessings as Record<string, unknown>)[b.id];
+      if (typeof exp === 'number' && Number.isFinite(exp) && exp > now) {
+        cleanBlessings[b.id] = exp;
+      }
+    }
+    const sameDay = parsed.bountyResetDay === today;
+    const bounties =
+      sameDay && Array.isArray(parsed.claimedTrainingBounties)
+        ? parsed.claimedTrainingBounties.filter((id): id is string => typeof id === 'string')
+        : [];
+    return {
+      activeBlessings: cleanBlessings,
+      claimedTrainingBounties: bounties,
+      bountyResetDay: today,
+    };
+  } catch {
+    return {
+      activeBlessings: {},
+      claimedTrainingBounties: [],
+      bountyResetDay: today,
+    };
+  }
+}
+
+function saveSanctuaryExtras(scopeId: string, extras: SanctuaryLocalExtras): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(getSanctuaryExtrasKey(scopeId), JSON.stringify(extras));
+    }
   } catch {
     // ignore storage errors
   }
@@ -383,6 +536,7 @@ function getBossCrestVariant(kind: BossKind, isHellWorld: boolean): BossCrestVar
     isHellWorld ||
     kind === 'malakor' ||
     kind === 'hell_emperor' ||
+    kind === 'abyssal_vanguard' ||
     kind === 'brimstone_warden' ||
     kind === 'ash_reaper' ||
     kind === 'crimson_archfiend' ||
@@ -530,7 +684,7 @@ function BossHudBar({
 
   return (
     <div
-      className={`relative overflow-hidden absolute top-12 left-1/2 -translate-x-1/2 w-[88%] max-w-lg rounded-xl px-4 py-2.5 pointer-events-none border backdrop-blur-md transition-colors duration-300 ${frameClass}`}
+      className={`overflow-hidden absolute top-12 left-1/2 -translate-x-1/2 z-20 w-[88%] max-w-lg rounded-xl px-4 py-2.5 pointer-events-none border backdrop-blur-md transition-colors duration-300 ${frameClass}`}
     >
       <span
         aria-hidden="true"
@@ -711,6 +865,17 @@ function ShadowOfAetherApp() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [diamonds, setDiamonds] = useState(0);
   const [ownedSwords, setOwnedSwords] = useState<string[]>([]);
+  const [ownerGachaPulled, setOwnerGachaPulled] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('soa_owner_gacha_pulled_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const ownerGachaPulledRef = useRef<string[]>(ownerGachaPulled);
   const [equippedSwordId, setEquippedSwordId] = useState('');
   const [persistedLevelsCleared, setPersistedLevelsCleared] = useState<number[]>([]);
   const [persistedRelicsFound, setPersistedRelicsFound] = useState<number[]>([]);
@@ -729,6 +894,7 @@ function ShadowOfAetherApp() {
   const [highScore, setHighScore] = useState(0);
   const [pendingGifts, setPendingGifts] = useState<OwnerGiftRecord[]>([]);
   const [busyGiftId, setBusyGiftId] = useState<string | null>(null);
+  const [giftError, setGiftError] = useState<string | null>(null);
   const [giftCelebration, setGiftCelebration] = useState<{
     gift: OwnerGiftRecord;
     diamondsAdded: number;
@@ -745,8 +911,14 @@ function ShadowOfAetherApp() {
   const [highestRankId, setHighestRankId] = useState<PlayerRankId>('starter');
   const [grantedOwnerRank, setGrantedOwnerRank] = useState(false);
   const [demonVitalityUnlocked, setDemonVitalityUnlocked] = useState(false);
+  const [ownedArmors, setOwnedArmors] = useState<string[]>(['aether_cloak']);
+  const [equippedArmorId, setEquippedArmorId] = useState<string>('aether_cloak');
   const [sanctuaryRooms, setSanctuaryRooms] = useState<SanctuaryRoomLevels>({ ...DEFAULT_SANCTUARY_ROOMS });
   const [sanctuaryDecorations, setSanctuaryDecorations] = useState<string[]>([]);
+  const [sanctuaryExtras, setSanctuaryExtras] = useState<SanctuaryLocalExtras>(() =>
+    loadSanctuaryExtras('guest')
+  );
+  const [sanctuaryClockMs, setSanctuaryClockMs] = useState<number>(() => Date.now());
   const [unlockedAchievements, setUnlockedAchievements] = useState<string[]>([]);
   const [claimedAchievements, setClaimedAchievements] = useState<string[]>([]);
   const [equippedTitle, setEquippedTitle] = useState('');
@@ -798,6 +970,8 @@ function ShadowOfAetherApp() {
     highestRankId,
     grantedOwnerRank,
     demonVitalityUnlocked,
+    ownedArmors,
+    equippedArmorId,
     rankScore: 0,
     sanctuaryRooms,
     sanctuaryDecorations,
@@ -825,6 +999,8 @@ function ShadowOfAetherApp() {
     highestRankId,
     grantedOwnerRank,
     demonVitalityUnlocked,
+    ownedArmors,
+    equippedArmorId,
     rankScore: metaRef.current.rankScore,
     sanctuaryRooms,
     sanctuaryDecorations,
@@ -837,6 +1013,136 @@ function ShadowOfAetherApp() {
 
   const progressLoadedRef = useRef(false);
   const skipRankToastOnHydrateRef = useRef(true);
+  const cloudSaveSeqRef = useRef(0);
+  const cloudRetryTimerRef = useRef<number | null>(null);
+  const cloudRetryAttemptRef = useRef(0);
+  const hydratedFromFallbackRef = useRef(false);
+
+  const buildFullProgressSnapshot = useCallback(
+    (
+      user: User,
+      overrides?: {
+        diamonds?: number;
+        lifetimeDiamonds?: number;
+        ownedSwords?: string[];
+        equippedSwordId?: string;
+        levelsCleared?: number[];
+        relicsFound?: number[];
+        phase2Unlocked?: boolean;
+        slainEnemies?: string[];
+        defeatedBosses?: string[];
+        highScore?: number;
+        nickname?: string;
+        highestRankId?: PlayerRankId;
+        demonVitalityUnlocked?: boolean;
+        ownedArmors?: string[];
+        equippedArmorId?: string;
+        rankScore?: number;
+        sanctuaryRooms?: SanctuaryRoomLevels;
+        sanctuaryDecorations?: string[];
+        unlockedAchievements?: string[];
+        claimedAchievements?: string[];
+        equippedTitle?: string;
+        bestComboStreak?: number;
+        race?: PlayerRaceId | null;
+      }
+    ): UserProgressData => {
+      const m = metaRef.current;
+      if (overrides) {
+        if (overrides.diamonds !== undefined) m.diamonds = overrides.diamonds;
+        if (overrides.lifetimeDiamonds !== undefined) m.lifetimeDiamonds = overrides.lifetimeDiamonds;
+        if (overrides.ownedSwords !== undefined) m.ownedSwords = overrides.ownedSwords;
+        if (overrides.equippedSwordId !== undefined) m.equippedSwordId = overrides.equippedSwordId;
+        if (overrides.levelsCleared !== undefined) m.persistedLevelsCleared = overrides.levelsCleared;
+        if (overrides.relicsFound !== undefined) m.persistedRelicsFound = overrides.relicsFound;
+        if (overrides.phase2Unlocked !== undefined) m.persistedPhase2Unlocked = overrides.phase2Unlocked;
+        if (overrides.slainEnemies !== undefined) m.slainEnemies = overrides.slainEnemies;
+        if (overrides.defeatedBosses !== undefined) m.defeatedBosses = overrides.defeatedBosses;
+        if (overrides.highScore !== undefined) m.highScore = overrides.highScore;
+        if (overrides.nickname !== undefined) m.nickname = overrides.nickname;
+        if (overrides.highestRankId !== undefined) m.highestRankId = overrides.highestRankId;
+        if (overrides.demonVitalityUnlocked !== undefined) m.demonVitalityUnlocked = overrides.demonVitalityUnlocked;
+        if (overrides.ownedArmors !== undefined) m.ownedArmors = overrides.ownedArmors;
+        if (overrides.equippedArmorId !== undefined) m.equippedArmorId = overrides.equippedArmorId;
+        if (overrides.rankScore !== undefined) m.rankScore = overrides.rankScore;
+        if (overrides.sanctuaryRooms !== undefined) m.sanctuaryRooms = overrides.sanctuaryRooms;
+        if (overrides.sanctuaryDecorations !== undefined) m.sanctuaryDecorations = overrides.sanctuaryDecorations;
+        if (overrides.unlockedAchievements !== undefined) m.unlockedAchievements = overrides.unlockedAchievements;
+        if (overrides.claimedAchievements !== undefined) m.claimedAchievements = overrides.claimedAchievements;
+        if (overrides.equippedTitle !== undefined) m.equippedTitle = overrides.equippedTitle;
+        if (overrides.bestComboStreak !== undefined) m.bestComboStreak = overrides.bestComboStreak;
+        if (overrides.race !== undefined) m.selectedRace = overrides.race;
+      }
+
+      const fallbackName = user.displayName || 'Aether Knight';
+      const fallbackEmail = user.email || '';
+      return sanitizeProgress(
+        {
+          uid: user.uid,
+          playerNumericId: m.playerNumericId,
+          displayName: fallbackName,
+          nickname: m.nickname,
+          email: fallbackEmail,
+          diamonds: m.diamonds,
+          lifetimeDiamonds: m.lifetimeDiamonds,
+          ownedSwords: m.ownedSwords,
+          equippedSwordId: m.equippedSwordId,
+          levelsCleared: m.persistedLevelsCleared,
+          relicsFound: m.persistedRelicsFound,
+          phase2Unlocked: m.persistedPhase2Unlocked,
+          slainEnemies: m.slainEnemies,
+          defeatedBosses: m.defeatedBosses,
+          highScore: m.highScore,
+          highestRankId: m.highestRankId,
+          grantedOwnerRank: m.grantedOwnerRank,
+          demonVitalityUnlocked: m.demonVitalityUnlocked,
+          ownedArmors: m.ownedArmors,
+          equippedArmorId: m.equippedArmorId,
+          rankScore: m.rankScore,
+          sanctuaryRooms: m.sanctuaryRooms,
+          sanctuaryDecorations: m.sanctuaryDecorations,
+          unlockedAchievements: m.unlockedAchievements,
+          claimedAchievements: m.claimedAchievements,
+          equippedTitle: m.equippedTitle,
+          bestComboStreak: m.bestComboStreak,
+          race: m.selectedRace ?? undefined,
+        },
+        user.uid,
+        fallbackName,
+        fallbackEmail
+      );
+    },
+    []
+  );
+
+  const scheduleCloudRetry = useCallback((uid: string) => {
+    if (cloudRetryTimerRef.current !== null) return;
+    const delayMs = Math.min(15000, 2500 * Math.pow(2, Math.min(3, cloudRetryAttemptRef.current)));
+    cloudRetryTimerRef.current = window.setTimeout(() => {
+      cloudRetryTimerRef.current = null;
+      const m = metaRef.current;
+      if (m.accountMode !== 'google' || !m.authUser || m.authUser.uid !== uid || !progressLoadedRef.current) {
+        return;
+      }
+      const dirty = loadAccountCloudDirty(uid);
+      if (!dirty) {
+        cloudRetryAttemptRef.current = 0;
+        return;
+      }
+      const cached =
+        loadAccountCloudCache(uid, m.authUser.displayName || 'Aether Knight', m.authUser.email || '') ??
+        buildFullProgressSnapshot(m.authUser);
+      void saveUserProgress(m.authUser, cached)
+        .then(() => {
+          clearAccountCloudDirty(uid, dirty.seq);
+          cloudRetryAttemptRef.current = 0;
+        })
+        .catch(() => {
+          cloudRetryAttemptRef.current += 1;
+          scheduleCloudRetry(uid);
+        });
+    }, delayMs);
+  }, [buildFullProgressSnapshot]);
 
   const persistProgress = useCallback(
     (overrides?: {
@@ -853,6 +1159,8 @@ function ShadowOfAetherApp() {
       nickname?: string;
       highestRankId?: PlayerRankId;
       demonVitalityUnlocked?: boolean;
+      ownedArmors?: string[];
+      equippedArmorId?: string;
       rankScore?: number;
       sanctuaryRooms?: SanctuaryRoomLevels;
       sanctuaryDecorations?: string[];
@@ -864,36 +1172,29 @@ function ShadowOfAetherApp() {
     }) => {
       const m = metaRef.current;
       if (m.accountMode !== 'google' || !m.authUser || !progressLoadedRef.current) return;
-      void saveUserProgress(m.authUser, {
-        uid: m.authUser.uid,
-        playerNumericId: m.playerNumericId,
-        displayName: m.authUser.displayName || 'Aether Knight',
-        nickname: overrides?.nickname ?? m.nickname,
-        diamonds: overrides?.diamonds ?? m.diamonds,
-        lifetimeDiamonds: overrides?.lifetimeDiamonds ?? m.lifetimeDiamonds,
-        ownedSwords: overrides?.ownedSwords ?? m.ownedSwords,
-        equippedSwordId: overrides?.equippedSwordId ?? m.equippedSwordId,
-        levelsCleared: overrides?.levelsCleared ?? m.persistedLevelsCleared,
-        relicsFound: overrides?.relicsFound ?? m.persistedRelicsFound,
-        phase2Unlocked: overrides?.phase2Unlocked ?? m.persistedPhase2Unlocked,
-        slainEnemies: overrides?.slainEnemies ?? m.slainEnemies,
-        defeatedBosses: overrides?.defeatedBosses ?? m.defeatedBosses,
-        highScore: overrides?.highScore ?? m.highScore,
-        highestRankId: overrides?.highestRankId ?? m.highestRankId,
-        demonVitalityUnlocked: overrides?.demonVitalityUnlocked ?? m.demonVitalityUnlocked,
-        rankScore: overrides?.rankScore ?? m.rankScore,
-        sanctuaryRooms: overrides?.sanctuaryRooms ?? m.sanctuaryRooms,
-        sanctuaryDecorations: overrides?.sanctuaryDecorations ?? m.sanctuaryDecorations,
-        unlockedAchievements: overrides?.unlockedAchievements ?? m.unlockedAchievements,
-        claimedAchievements: overrides?.claimedAchievements ?? m.claimedAchievements,
-        equippedTitle: overrides?.equippedTitle ?? m.equippedTitle,
-        bestComboStreak: overrides?.bestComboStreak ?? m.bestComboStreak,
-        race: (overrides?.race !== undefined ? overrides.race : m.selectedRace) ?? undefined,
-      }).catch((err) => {
-        console.error('Progress save error:', err);
-      });
+      const user = m.authUser;
+      const snapshot = buildFullProgressSnapshot(user, overrides);
+      const seq = ++cloudSaveSeqRef.current;
+      saveAccountCloudCache(user.uid, snapshot, seq);
+
+      void saveUserProgress(user, snapshot)
+        .then(() => {
+          clearAccountCloudDirty(user.uid, seq);
+          if (cloudSaveSeqRef.current === seq) {
+            cloudRetryAttemptRef.current = 0;
+            if (cloudRetryTimerRef.current !== null) {
+              window.clearTimeout(cloudRetryTimerRef.current);
+              cloudRetryTimerRef.current = null;
+            }
+          }
+        })
+        .catch((err) => {
+          console.error('Progress save error:', err);
+          cloudRetryAttemptRef.current += 1;
+          scheduleCloudRetry(user.uid);
+        });
     },
-    []
+    [buildFullProgressSnapshot, scheduleCloudRetry]
   );
 
   // Initialize Canvas Engine once
@@ -1046,24 +1347,153 @@ function ShadowOfAetherApp() {
   // Subscribe to Firebase Auth State
   useEffect(() => {
     let activeUserUid: string | null = null;
+    let hydrateRetryTimer: number | null = null;
+
+    const applyHydratedState = (
+      user: User,
+      resolvedProgress: UserProgressData,
+      ownerAcc: boolean,
+      giftedSword: SwordDef | null
+    ) => {
+      const loadedNick = sanitizeNickname(
+        resolvedProgress.nickname || '',
+        user.displayName || 'Aether Knight'
+      );
+      const loadedLifetime = Math.max(resolvedProgress.lifetimeDiamonds ?? 0, resolvedProgress.diamonds);
+      const loadedGrantedOwner = Boolean(resolvedProgress.grantedOwnerRank);
+      const loadedDemonVitality = ownerAcc || Boolean(resolvedProgress.demonVitalityUnlocked);
+      const loadedRank: PlayerRankId =
+        ownerAcc || loadedGrantedOwner ? 'owner' : (resolvedProgress.highestRankId ?? 'starter');
+      const loadedRooms = sanitizeSanctuaryRooms(resolvedProgress.sanctuaryRooms);
+      const loadedDecorations = resolvedProgress.sanctuaryDecorations ?? [];
+      const loadedArmors =
+        Array.isArray(resolvedProgress.ownedArmors) && resolvedProgress.ownedArmors.length > 0
+          ? resolvedProgress.ownedArmors
+          : ['aether_cloak'];
+      const loadedEqArmor = resolvedProgress.equippedArmorId || 'aether_cloak';
+      const loadedUnlockedAch = resolvedProgress.unlockedAchievements ?? [];
+      const loadedClaimedAch = resolvedProgress.claimedAchievements ?? [];
+      const loadedTitle = resolvedProgress.equippedTitle ?? '';
+      const loadedBestCombo = resolvedProgress.bestComboStreak ?? 0;
+      const loadedRace: PlayerRaceId | null = isValidPlayerRace(resolvedProgress.race)
+        ? resolvedProgress.race
+        : null;
+      const loadedSlain = resolvedProgress.slainEnemies ?? [];
+      const loadedBosses = resolvedProgress.defeatedBosses ?? [];
+
+      metaRef.current.playerNumericId = resolvedProgress.playerNumericId;
+      metaRef.current.nickname = loadedNick;
+      metaRef.current.diamonds = resolvedProgress.diamonds;
+      metaRef.current.lifetimeDiamonds = loadedLifetime;
+      metaRef.current.ownedSwords = [...resolvedProgress.ownedSwords];
+      metaRef.current.equippedSwordId = resolvedProgress.equippedSwordId;
+      metaRef.current.persistedLevelsCleared = [...resolvedProgress.levelsCleared];
+      metaRef.current.persistedRelicsFound = [...resolvedProgress.relicsFound];
+      metaRef.current.persistedPhase2Unlocked = Boolean(resolvedProgress.phase2Unlocked);
+      metaRef.current.slainEnemies = loadedSlain;
+      metaRef.current.defeatedBosses = loadedBosses;
+      metaRef.current.highScore = resolvedProgress.highScore;
+      metaRef.current.highestRankId = loadedRank;
+      metaRef.current.grantedOwnerRank = loadedGrantedOwner;
+      metaRef.current.demonVitalityUnlocked = loadedDemonVitality;
+      metaRef.current.ownedArmors = loadedArmors;
+      metaRef.current.equippedArmorId = loadedEqArmor;
+      metaRef.current.rankScore = resolvedProgress.rankScore ?? 0;
+      metaRef.current.sanctuaryRooms = loadedRooms;
+      metaRef.current.sanctuaryDecorations = loadedDecorations;
+      metaRef.current.unlockedAchievements = loadedUnlockedAch;
+      metaRef.current.claimedAchievements = loadedClaimedAch;
+      metaRef.current.equippedTitle = loadedTitle;
+      metaRef.current.bestComboStreak = loadedBestCombo;
+      metaRef.current.selectedRace = loadedRace;
+
+      progressLoadedRef.current = true;
+
+      setPlayerNumericId(resolvedProgress.playerNumericId);
+      setNickname(loadedNick);
+      setLifetimeDiamonds(loadedLifetime);
+      setHighestRankId(loadedRank);
+      setGrantedOwnerRank(loadedGrantedOwner);
+      setDemonVitalityUnlocked(loadedDemonVitality);
+      setOwnedArmors(loadedArmors);
+      setEquippedArmorId(loadedEqArmor);
+      setSanctuaryRooms(loadedRooms);
+      setSanctuaryDecorations(loadedDecorations);
+      setSanctuaryExtras(loadSanctuaryExtras(user.uid));
+      setUnlockedAchievements(loadedUnlockedAch);
+      setClaimedAchievements(loadedClaimedAch);
+      setEquippedTitle(loadedTitle);
+      setBestComboStreak(loadedBestCombo);
+      setSelectedRace(loadedRace);
+      world7RacePromptedRef.current = false;
+
+      setDiamonds(resolvedProgress.diamonds);
+      setOwnedSwords([...resolvedProgress.ownedSwords]);
+      setEquippedSwordId(resolvedProgress.equippedSwordId);
+      setPersistedLevelsCleared([...resolvedProgress.levelsCleared]);
+      setPersistedRelicsFound([...resolvedProgress.relicsFound]);
+      setPersistedPhase2Unlocked(Boolean(resolvedProgress.phase2Unlocked));
+      setSlainEnemies(loadedSlain);
+      setDefeatedBosses(loadedBosses);
+      setHighScore(resolvedProgress.highScore);
+      engineRef.current?.setEquippedSword(resolvedProgress.equippedSwordId);
+      engineRef.current?.setRace(loadedRace);
+
+      if (ownerAcc) {
+        const allWorldIds = LEVELS.map((l) => l.id);
+        engineRef.current?.syncMetaProgress(allWorldIds, allWorldIds);
+      } else {
+        engineRef.current?.syncMetaProgress(
+          resolvedProgress.levelsCleared,
+          resolvedProgress.relicsFound
+        );
+      }
+
+      if (giftedSword) {
+        setStarterGiftBanner({ sword: giftedSword, key: Date.now() });
+      }
+    };
 
     const hydrateUserProgress = async (user: User) => {
       const ownerAcc = isOwnerAccount(user);
+      const fallbackName = user.displayName || 'Aether Knight';
+      const fallbackEmail = user.email || '';
+      if (hydrateRetryTimer !== null) {
+        window.clearTimeout(hydrateRetryTimer);
+        hydrateRetryTimer = null;
+      }
+
       try {
-        const { progress } = await loadOrInitUserProgress(user);
+        const { progress: rawServerProgress } = await loadOrInitUserProgress(user);
         if (activeUserUid !== user.uid) return;
-        if (!ownerAcc && user.emailVerified && typeof progress.playerNumericId !== 'number') {
+
+        let needsSyncToCloud = false;
+        if (!ownerAcc && user.emailVerified && typeof rawServerProgress.playerNumericId !== 'number') {
           const fallbackAllocatedId = await allocateSequentialPlayerId(user);
           if (activeUserUid !== user.uid) return;
           if (typeof fallbackAllocatedId === 'number') {
-            progress.playerNumericId = fallbackAllocatedId;
-            void saveUserProgress(user, {
-              ...progress,
-              playerNumericId: fallbackAllocatedId,
-            }).catch((err) => console.error('Player ID recovery save error:', err));
+            rawServerProgress.playerNumericId = fallbackAllocatedId;
+            needsSyncToCloud = true;
           }
         }
-        progressLoadedRef.current = true;
+
+        const dirtyMarker = loadAccountCloudDirty(user.uid);
+        const localBackup = loadAccountCloudCache(user.uid, fallbackName, fallbackEmail);
+        const shouldReconcileLocal = Boolean((dirtyMarker || hydratedFromFallbackRef.current) && localBackup);
+        if (shouldReconcileLocal) {
+          needsSyncToCloud = true;
+        }
+
+        const progress =
+          shouldReconcileLocal && localBackup
+            ? mergeUserProgressData(rawServerProgress, localBackup, user.uid, fallbackName, fallbackEmail, {
+                preferIncomingDiamonds: true,
+                preferIncomingEquippedSword: true,
+                preferIncomingIdentity: false,
+                preserveExistingSwords: true,
+              })
+            : rawServerProgress;
+
         let nextOwned = [...progress.ownedSwords];
         let nextEquipped = progress.equippedSwordId;
         let giftedSword: SwordDef | null = null;
@@ -1084,6 +1514,7 @@ function ShadowOfAetherApp() {
               nextEquipped = starter.id;
             }
             giftedSword = starter;
+            needsSyncToCloud = true;
           }
         }
 
@@ -1092,16 +1523,18 @@ function ShadowOfAetherApp() {
         try {
           const rawPending = window.localStorage.getItem(`soa_nick_pending_${user.uid}`);
           if (rawPending && rawPending.trim()) {
-            pendingNick = sanitizeNickname(rawPending, user.displayName || 'Aether Knight');
+            pendingNick = sanitizeNickname(rawPending, fallbackName);
           }
         } catch {
           pendingNick = null;
         }
-        let loadedNick = sanitizeNickname(progress.nickname || '', user.displayName || 'Aether Knight');
+        let loadedNick = sanitizeNickname(progress.nickname || '', fallbackName);
         if (pendingNick && pendingNick.toLowerCase() !== loadedNick.toLowerCase()) {
           try {
             loadedNick = await saveUserNickname(user, pendingNick, {
               ...progress,
+              ownedSwords: nextOwned,
+              equippedSwordId: nextEquipped,
               nickname: pendingNick,
             });
             try {
@@ -1128,17 +1561,7 @@ function ShadowOfAetherApp() {
             // ignore
           }
         }
-        const loadedLifetime = Math.max(progress.lifetimeDiamonds ?? 0, progress.diamonds);
-        const loadedGrantedOwner = Boolean(progress.grantedOwnerRank);
-        const loadedDemonVitality = ownerAcc || Boolean(progress.demonVitalityUnlocked);
-        const loadedRank: PlayerRankId =
-          ownerAcc || loadedGrantedOwner ? 'owner' : (progress.highestRankId ?? 'starter');
-        const loadedRooms = sanitizeSanctuaryRooms(progress.sanctuaryRooms);
-        const loadedDecorations = progress.sanctuaryDecorations ?? [];
-        const loadedUnlockedAch = progress.unlockedAchievements ?? [];
-        const loadedClaimedAch = progress.claimedAchievements ?? [];
-        const loadedTitle = progress.equippedTitle ?? '';
-        const loadedBestCombo = progress.bestComboStreak ?? 0;
+
         let loadedRace: PlayerRaceId | null = isValidPlayerRace(progress.race) ? progress.race : null;
         const pendingRace = loadPendingRaceMarker(user.uid);
         if (
@@ -1154,6 +1577,8 @@ function ShadowOfAetherApp() {
               ...progress,
               nickname: loadedNick,
               diamonds: recoveredDiamonds,
+              ownedSwords: nextOwned,
+              equippedSwordId: nextEquipped,
               race: pendingRace.race,
             });
             progress.diamonds = recoveredDiamonds;
@@ -1175,6 +1600,8 @@ function ShadowOfAetherApp() {
             void saveUserRace(user, accountCachedRace, progress.diamonds, {
               ...progress,
               nickname: loadedNick,
+              ownedSwords: nextOwned,
+              equippedSwordId: nextEquipped,
               race: accountCachedRace,
             }).catch(() => undefined);
           }
@@ -1185,77 +1612,69 @@ function ShadowOfAetherApp() {
           race: loadedRace,
         });
 
-        metaRef.current.playerNumericId = progress.playerNumericId;
-        metaRef.current.nickname = loadedNick;
-        metaRef.current.lifetimeDiamonds = loadedLifetime;
-        metaRef.current.highestRankId = loadedRank;
-        metaRef.current.grantedOwnerRank = loadedGrantedOwner;
-        metaRef.current.demonVitalityUnlocked = loadedDemonVitality;
-        metaRef.current.sanctuaryRooms = loadedRooms;
-        metaRef.current.sanctuaryDecorations = loadedDecorations;
-        metaRef.current.unlockedAchievements = loadedUnlockedAch;
-        metaRef.current.claimedAchievements = loadedClaimedAch;
-        metaRef.current.equippedTitle = loadedTitle;
-        metaRef.current.bestComboStreak = loadedBestCombo;
-        metaRef.current.selectedRace = loadedRace;
-
-        setPlayerNumericId(progress.playerNumericId);
-        setNickname(loadedNick);
-        setLifetimeDiamonds(loadedLifetime);
-        setHighestRankId(loadedRank);
-        setGrantedOwnerRank(loadedGrantedOwner);
-        setDemonVitalityUnlocked(loadedDemonVitality);
-        setSanctuaryRooms(loadedRooms);
-        setSanctuaryDecorations(loadedDecorations);
-        setUnlockedAchievements(loadedUnlockedAch);
-        setClaimedAchievements(loadedClaimedAch);
-        setEquippedTitle(loadedTitle);
-        setBestComboStreak(loadedBestCombo);
-        setSelectedRace(loadedRace);
-        world7RacePromptedRef.current = false;
-
-        setDiamonds(progress.diamonds);
-        setOwnedSwords(nextOwned);
-        setEquippedSwordId(nextEquipped);
-        setPersistedLevelsCleared(progress.levelsCleared);
-        setPersistedRelicsFound(progress.relicsFound);
-        setPersistedPhase2Unlocked(Boolean(progress.phase2Unlocked));
-        const loadedSlain = progress.slainEnemies ?? [];
-        const loadedBosses = progress.defeatedBosses ?? [];
-        metaRef.current.slainEnemies = loadedSlain;
-        metaRef.current.defeatedBosses = loadedBosses;
-        setSlainEnemies(loadedSlain);
-        setDefeatedBosses(loadedBosses);
-        setHighScore(progress.highScore);
-        engineRef.current?.setEquippedSword(nextEquipped);
-        engineRef.current?.setRace(loadedRace);
-
-        if (ownerAcc) {
-          const allWorldIds = LEVELS.map((l) => l.id);
-          engineRef.current?.syncMetaProgress(allWorldIds, allWorldIds);
-        } else {
-          engineRef.current?.syncMetaProgress(progress.levelsCleared, progress.relicsFound);
-        }
-
-        if (giftedSword) {
-          setStarterGiftBanner({ sword: giftedSword, key: Date.now() });
-          void saveUserProgress(user, {
+        const finalProgress = sanitizeProgress(
+          {
             ...progress,
             nickname: loadedNick,
             ownedSwords: nextOwned,
             equippedSwordId: nextEquipped,
             race: loadedRace ?? undefined,
-          }).catch((err) => console.error('Starter gift save error:', err));
+          },
+          user.uid,
+          fallbackName,
+          fallbackEmail
+        );
+
+        hydratedFromFallbackRef.current = false;
+        applyHydratedState(user, finalProgress, ownerAcc, giftedSword);
+
+        if (needsSyncToCloud) {
+          const seq = ++cloudSaveSeqRef.current;
+          saveAccountCloudCache(user.uid, finalProgress, seq);
+          void saveUserProgress(user, finalProgress)
+            .then(() => {
+              clearAccountCloudDirty(user.uid, seq);
+            })
+            .catch((err) => {
+              console.error('Cloud reconciliation save error:', err);
+              scheduleCloudRetry(user.uid);
+            });
+        } else {
+          saveAccountCloudCache(user.uid, finalProgress);
         }
       } catch (err) {
         console.error('Failed to load user progress:', err);
+        if (activeUserUid !== user.uid) return;
+        const localBackup = loadAccountCloudCache(user.uid, fallbackName, fallbackEmail);
+        if (localBackup) {
+          hydratedFromFallbackRef.current = true;
+          skipRankToastOnHydrateRef.current = true;
+          applyHydratedState(user, localBackup, ownerAcc, null);
+        }
+        hydrateRetryTimer = window.setTimeout(() => {
+          hydrateRetryTimer = null;
+          if (activeUserUid === user.uid && (!progressLoadedRef.current || hydratedFromFallbackRef.current)) {
+            void hydrateUserProgress(user);
+          }
+        }, 4000);
       }
     };
 
     const unsub = subscribeAuth((user) => {
+      if (hydrateRetryTimer !== null) {
+        window.clearTimeout(hydrateRetryTimer);
+        hydrateRetryTimer = null;
+      }
+      if (cloudRetryTimerRef.current !== null) {
+        window.clearTimeout(cloudRetryTimerRef.current);
+        cloudRetryTimerRef.current = null;
+      }
+
       if (user) {
         activeUserUid = user.uid;
         progressLoadedRef.current = false;
+        hydratedFromFallbackRef.current = false;
+        cloudRetryAttemptRef.current = 0;
         skipRankToastOnHydrateRef.current = true;
         const ownerAcc = isOwnerAccount(user);
         const cachedIdentity = loadAccountIdentityCache(user.uid);
@@ -1276,6 +1695,8 @@ function ShadowOfAetherApp() {
       } else {
         activeUserUid = null;
         progressLoadedRef.current = false;
+        hydratedFromFallbackRef.current = false;
+        cloudRetryAttemptRef.current = 0;
         skipRankToastOnHydrateRef.current = true;
         setAuthUser(null);
         setPendingGifts([]);
@@ -1287,6 +1708,26 @@ function ShadowOfAetherApp() {
           setAccountMode('prompt');
           metaRef.current.playerNumericId = undefined;
           metaRef.current.nickname = 'Aether Knight';
+          metaRef.current.diamonds = 0;
+          metaRef.current.lifetimeDiamonds = 0;
+          metaRef.current.ownedSwords = [];
+          metaRef.current.equippedSwordId = '';
+          metaRef.current.persistedLevelsCleared = [];
+          metaRef.current.persistedRelicsFound = [];
+          metaRef.current.persistedPhase2Unlocked = false;
+          metaRef.current.highScore = 0;
+          metaRef.current.highestRankId = 'starter';
+          metaRef.current.grantedOwnerRank = false;
+          metaRef.current.demonVitalityUnlocked = false;
+          metaRef.current.ownedArmors = ['aether_cloak'];
+          metaRef.current.equippedArmorId = 'aether_cloak';
+          metaRef.current.rankScore = 0;
+          metaRef.current.sanctuaryRooms = { ...DEFAULT_SANCTUARY_ROOMS };
+          metaRef.current.sanctuaryDecorations = [];
+          metaRef.current.unlockedAchievements = [];
+          metaRef.current.claimedAchievements = [];
+          metaRef.current.equippedTitle = '';
+          metaRef.current.bestComboStreak = 0;
           metaRef.current.selectedRace = null;
           setPlayerNumericId(undefined);
           setDiamonds(0);
@@ -1295,8 +1736,11 @@ function ShadowOfAetherApp() {
           setHighestRankId('starter');
           setGrantedOwnerRank(false);
           setDemonVitalityUnlocked(false);
+          setOwnedArmors(['aether_cloak']);
+          setEquippedArmorId('aether_cloak');
           setSanctuaryRooms({ ...DEFAULT_SANCTUARY_ROOMS });
           setSanctuaryDecorations([]);
+          setSanctuaryExtras(loadSanctuaryExtras('guest'));
           setUnlockedAchievements([]);
           setClaimedAchievements([]);
           setEquippedTitle('');
@@ -1325,19 +1769,61 @@ function ShadowOfAetherApp() {
       }
     });
 
-    const handleOnline = () => {
-      const currentUser = metaRef.current.authUser;
-      if (currentUser && !progressLoadedRef.current) {
+    const flushOrRehydrate = () => {
+      const m = metaRef.current;
+      const currentUser = m.authUser;
+      if (!currentUser || m.accountMode !== 'google') return;
+      if (!progressLoadedRef.current || hydratedFromFallbackRef.current) {
         void hydrateUserProgress(currentUser);
+        return;
+      }
+      const dirty = loadAccountCloudDirty(currentUser.uid);
+      if (dirty) {
+        const cached =
+          loadAccountCloudCache(
+            currentUser.uid,
+            currentUser.displayName || 'Aether Knight',
+            currentUser.email || ''
+          ) ?? buildFullProgressSnapshot(currentUser);
+        void saveUserProgress(currentUser, cached)
+          .then(() => {
+            clearAccountCloudDirty(currentUser.uid, dirty.seq);
+            cloudRetryAttemptRef.current = 0;
+          })
+          .catch(() => {
+            scheduleCloudRetry(currentUser.uid);
+          });
       }
     };
-    window.addEventListener('online', handleOnline);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        const m = metaRef.current;
+        if (m.accountMode === 'google' && m.authUser && progressLoadedRef.current) {
+          const dirty = loadAccountCloudDirty(m.authUser.uid);
+          if (dirty) {
+            flushOrRehydrate();
+          }
+        }
+      }
+    };
+
+    window.addEventListener('online', flushOrRehydrate);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      window.removeEventListener('online', handleOnline);
+      if (hydrateRetryTimer !== null) {
+        window.clearTimeout(hydrateRetryTimer);
+      }
+      if (cloudRetryTimerRef.current !== null) {
+        window.clearTimeout(cloudRetryTimerRef.current);
+        cloudRetryTimerRef.current = null;
+      }
+      window.removeEventListener('online', flushOrRehydrate);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       unsub();
     };
-  }, []);
+  }, [buildFullProgressSnapshot, scheduleCloudRetry]);
 
   // Live subscription to pending Owner Gifts for signed-in Google accounts
   useEffect(() => {
@@ -1360,8 +1846,16 @@ function ShadowOfAetherApp() {
         setEquippedSwordId(nextEquipped);
         engineRef.current?.setEquippedSword(nextEquipped);
       }
+      const m = metaRef.current;
+      if (m.accountMode === 'google' && m.authUser && progressLoadedRef.current) {
+        const snapshot = buildFullProgressSnapshot(m.authUser, {
+          ownedSwords: nextOwned,
+          ...(nextEquipped || nextOwned.length === 0 ? { equippedSwordId: nextEquipped } : {}),
+        });
+        saveAccountCloudCache(m.authUser.uid, snapshot);
+      }
     },
-    []
+    [buildFullProgressSnapshot]
   );
 
   // Live Arena Invites, Active Duels & Cancelled Stake Auto-Refund Subscriptions
@@ -1447,7 +1941,11 @@ function ShadowOfAetherApp() {
             localRole: isChallenger ? 'challenger' : 'opponent',
             localUid: authUser.uid,
             localNickname: isChallenger ? duel.challengerNickname : duel.opponentNickname,
-            localRankId: isChallenger ? duel.challengerRankId : duel.opponentRankId,
+            localRankId: hasOwnerRank
+              ? 'owner'
+              : isChallenger
+              ? duel.challengerRankId
+              : duel.opponentRankId,
             localRace: isChallenger ? duel.challengerRace : duel.opponentRace,
             localSwordId: isChallenger ? duel.challengerSwordId : duel.opponentSwordId,
             rivalUid: isChallenger ? duel.opponentUid : duel.challengerUid,
@@ -1524,9 +2022,18 @@ function ShadowOfAetherApp() {
     const scoreChanged = nextHighScore !== highScore;
 
     if (levelsChanged || relicsChanged || scoreChanged) {
-      if (levelsChanged) setPersistedLevelsCleared(mergedLevels);
-      if (relicsChanged) setPersistedRelicsFound(mergedRelics);
-      if (scoreChanged) setHighScore(nextHighScore);
+      if (levelsChanged) {
+        metaRef.current.persistedLevelsCleared = mergedLevels;
+        setPersistedLevelsCleared(mergedLevels);
+      }
+      if (relicsChanged) {
+        metaRef.current.persistedRelicsFound = mergedRelics;
+        setPersistedRelicsFound(mergedRelics);
+      }
+      if (scoreChanged) {
+        metaRef.current.highScore = nextHighScore;
+        setHighScore(nextHighScore);
+      }
       persistProgress({
         levelsCleared: mergedLevels,
         relicsFound: mergedRelics,
@@ -1769,6 +2276,7 @@ function ShadowOfAetherApp() {
         onClick: () => {
           audio.unlock();
           audio.playSfx('ui');
+          setGiftError(null);
           setShowOwnerGiftsModal(true);
         },
       },
@@ -1792,7 +2300,7 @@ function ShadowOfAetherApp() {
       {
         label: t.switchAccount,
         hint: isOwner
-          ? `Owner (${OWNER_EMAIL})`
+          ? `Owner (${authUser?.email || OWNER_EMAIL})`
           : accountMode === 'google'
           ? authUser?.displayName || t.googleAccount
           : t.guestUnsaved,
@@ -1916,6 +2424,7 @@ function ShadowOfAetherApp() {
         setShowDiamondShopModal(false);
         setShowSwordsModal(false);
         setShowOwnerGiftsModal(false);
+        setGiftError(null);
         setShowOwnerPanelModal(false);
         setShowProfileModal(false);
         setShowSanctuaryModal(false);
@@ -2238,19 +2747,40 @@ function ShadowOfAetherApp() {
       }
 
       const currentPoolOwned = ownerAcc
-        ? SWORDS.map((s) => s.id)
+        ? ownerGachaPulledRef.current
         : metaRef.current.ownedSwords;
-      const { sword, isNew } = rollGachaSword(rarity, currentPoolOwned);
-      const nextDiamonds = ownerAcc ? curDiamonds : curDiamonds - meta.cost;
+      const { sword, isNew, exhausted } = rollGachaSword(rarity, currentPoolOwned);
+      if (exhausted || !sword) {
+        return {
+          ok: false,
+          error: curT.gachaAllOwnedInTier,
+        };
+      }
+
+      if (ownerAcc) {
+        const nextPulled = ownerGachaPulledRef.current.includes(sword.id)
+          ? ownerGachaPulledRef.current
+          : [...ownerGachaPulledRef.current, sword.id];
+        ownerGachaPulledRef.current = nextPulled;
+        setOwnerGachaPulled(nextPulled);
+        try {
+          window.localStorage.setItem('soa_owner_gacha_pulled_v1', JSON.stringify(nextPulled));
+        } catch {
+          // ignore storage quota errors
+        }
+        return { ok: true, sword, isNew: true };
+      }
+
+      const nextDiamonds = curDiamonds - meta.cost;
       const nextOwned =
-        !ownerAcc && isNew
+        isNew && !metaRef.current.ownedSwords.includes(sword.id)
           ? [...metaRef.current.ownedSwords, sword.id]
           : metaRef.current.ownedSwords;
 
       metaRef.current.diamonds = nextDiamonds;
       metaRef.current.ownedSwords = nextOwned;
-      if (!ownerAcc) setDiamonds(nextDiamonds);
-      if (!ownerAcc && isNew) setOwnedSwords(nextOwned);
+      setDiamonds(nextDiamonds);
+      if (isNew) setOwnedSwords(nextOwned);
 
       persistProgress({ diamonds: nextDiamonds, ownedSwords: nextOwned });
       return { ok: true, sword, isNew };
@@ -2310,9 +2840,28 @@ function ShadowOfAetherApp() {
   }, []);
 
   const handleContinueGuest = useCallback(async () => {
-    if (authUser) {
+    const signingOutUser = authUser ?? metaRef.current.authUser;
+    if (signingOutUser) {
+      if (progressLoadedRef.current && loadAccountCloudDirty(signingOutUser.uid)) {
+        const snapshot =
+          loadAccountCloudCache(
+            signingOutUser.uid,
+            signingOutUser.displayName || 'Aether Knight',
+            signingOutUser.email || ''
+          ) ?? buildFullProgressSnapshot(signingOutUser);
+        await saveUserProgress(signingOutUser, snapshot)
+          .then(() => clearAccountCloudDirty(signingOutUser.uid))
+          .catch(() => undefined);
+      }
+      await waitForPendingSaves(signingOutUser.uid, 2500);
       await signOutAccount();
     }
+    if (cloudRetryTimerRef.current !== null) {
+      window.clearTimeout(cloudRetryTimerRef.current);
+      cloudRetryTimerRef.current = null;
+    }
+    progressLoadedRef.current = false;
+    hydratedFromFallbackRef.current = false;
     const gifted = getRandomCommonSword();
     const guestRaceState = loadGuestRaceState();
     setAuthUser(null);
@@ -2320,6 +2869,7 @@ function ShadowOfAetherApp() {
     setShowAccountModal(false);
     setShowOwnerPanelModal(false);
     setShowOwnerGiftsModal(false);
+    setGiftError(null);
     setShowProfileModal(false);
     setShowTopLeftProfileMenu(false);
     setShowRaceModal(false);
@@ -2330,20 +2880,48 @@ function ShadowOfAetherApp() {
     lastStartedDuelIdRef.current = null;
     setPendingGifts([]);
     const guestNick = loadGuestNickname();
+    const guestBestiary = loadGuestBestiary();
+    metaRef.current.playerNumericId = undefined;
     metaRef.current.nickname = guestNick;
+    metaRef.current.diamonds = 0;
+    metaRef.current.lifetimeDiamonds = 0;
+    metaRef.current.ownedSwords = [gifted.id];
+    metaRef.current.equippedSwordId = gifted.id;
+    metaRef.current.persistedLevelsCleared = [];
+    metaRef.current.persistedRelicsFound = [];
+    metaRef.current.persistedPhase2Unlocked = false;
+    metaRef.current.highScore = 0;
+    metaRef.current.highestRankId = 'starter';
+    metaRef.current.grantedOwnerRank = false;
+    metaRef.current.demonVitalityUnlocked = false;
+    metaRef.current.ownedArmors = ['aether_cloak'];
+    metaRef.current.equippedArmorId = 'aether_cloak';
+    metaRef.current.rankScore = 0;
+    metaRef.current.sanctuaryRooms = { ...DEFAULT_SANCTUARY_ROOMS };
+    metaRef.current.sanctuaryDecorations = [];
+    metaRef.current.unlockedAchievements = [];
+    metaRef.current.claimedAchievements = [];
+    metaRef.current.equippedTitle = '';
+    metaRef.current.bestComboStreak = 0;
+    metaRef.current.selectedRace = guestRaceState.race;
+    metaRef.current.slainEnemies = guestBestiary.slainEnemies;
+    metaRef.current.defeatedBosses = guestBestiary.defeatedBosses;
+    setPlayerNumericId(undefined);
     setDiamonds(0);
     setLifetimeDiamonds(0);
     setNickname(guestNick);
     setHighestRankId('starter');
     setGrantedOwnerRank(false);
     setDemonVitalityUnlocked(false);
+    setOwnedArmors(['aether_cloak']);
+    setEquippedArmorId('aether_cloak');
     setSanctuaryRooms({ ...DEFAULT_SANCTUARY_ROOMS });
     setSanctuaryDecorations([]);
+    setSanctuaryExtras(loadSanctuaryExtras('guest'));
     setUnlockedAchievements([]);
     setClaimedAchievements([]);
     setEquippedTitle('');
     setBestComboStreak(0);
-    metaRef.current.selectedRace = guestRaceState.race;
     setSelectedRace(guestRaceState.race);
     setGuestWorld7Unlocked(guestRaceState.world7Cleared);
     world7RacePromptedRef.current = false;
@@ -2352,9 +2930,6 @@ function ShadowOfAetherApp() {
     setPersistedLevelsCleared([]);
     setPersistedRelicsFound([]);
     setPersistedPhase2Unlocked(false);
-    const guestBestiary = loadGuestBestiary();
-    metaRef.current.slainEnemies = guestBestiary.slainEnemies;
-    metaRef.current.defeatedBosses = guestBestiary.defeatedBosses;
     setSlainEnemies(guestBestiary.slainEnemies);
     setDefeatedBosses(guestBestiary.defeatedBosses);
     setMenuPhase(1);
@@ -2368,58 +2943,100 @@ function ShadowOfAetherApp() {
     engineRef.current?.setMenuPhase(1);
     engineRef.current?.setEquippedSword(gifted.id);
     engineRef.current?.syncMetaProgress([], []);
-  }, [authUser]);
+  }, [authUser, buildFullProgressSnapshot]);
 
   const handleAcceptGift = useCallback(async (gift: OwnerGiftRecord) => {
-    const user = metaRef.current.authUser;
-    if (!user || metaRef.current.accountMode !== 'google') return;
+    const user = auth.currentUser ?? metaRef.current.authUser;
+    if (!user || metaRef.current.accountMode !== 'google') {
+      setGiftError(
+        language === 'uz'
+          ? "Sovg'ani qabul qilish uchun Google akkauntga kiring."
+          : language === 'ru'
+          ? 'Войдите в Google-аккаунт, чтобы принять подарок.'
+          : language === 'tr'
+          ? 'Hediyeyi kabul etmek için Google hesabıyla giriş yapın.'
+          : 'Sign in with a Google account to accept gifts.'
+      );
+      return;
+    }
+    setGiftError(null);
     setBusyGiftId(gift.giftId);
     try {
       const res = await acceptOwnerGift(user, gift, {
         displayName: user.displayName || 'Aether Knight',
         nickname: metaRef.current.nickname,
         diamonds: metaRef.current.diamonds,
+        lifetimeDiamonds: metaRef.current.lifetimeDiamonds,
         ownedSwords: metaRef.current.ownedSwords,
         equippedSwordId: metaRef.current.equippedSwordId,
         levelsCleared: metaRef.current.persistedLevelsCleared,
         relicsFound: metaRef.current.persistedRelicsFound,
         highScore: metaRef.current.highScore,
+        slainEnemies: metaRef.current.slainEnemies,
+        defeatedBosses: metaRef.current.defeatedBosses,
         race: metaRef.current.selectedRace ?? undefined,
       });
-      const nextLifetime = Math.max(
-        metaRef.current.lifetimeDiamonds + Math.max(0, gift.diamondsAmount),
-        res.newDiamonds
-      );
       metaRef.current.diamonds = res.newDiamonds;
-      metaRef.current.lifetimeDiamonds = nextLifetime;
+      metaRef.current.lifetimeDiamonds = res.newLifetimeDiamonds;
       metaRef.current.ownedSwords = res.newOwnedSwords;
       setDiamonds(res.newDiamonds);
-      setLifetimeDiamonds(nextLifetime);
+      setLifetimeDiamonds(res.newLifetimeDiamonds);
       setOwnedSwords(res.newOwnedSwords);
-      persistProgress({ lifetimeDiamonds: nextLifetime });
+
+      const snapshot = buildFullProgressSnapshot(user, {
+        diamonds: res.newDiamonds,
+        lifetimeDiamonds: res.newLifetimeDiamonds,
+        ownedSwords: res.newOwnedSwords,
+      });
+      saveAccountCloudCache(user.uid, snapshot);
       setPendingGifts((prev) => prev.filter((g) => g.giftId !== gift.giftId));
 
-      const swordsAdded = gift.swordIds
-        .map((id) => getSwordById(id))
-        .filter((s): s is SwordDef => Boolean(s));
+      if (res.claimed) {
+        const swordsAdded = gift.swordIds
+          .map((id) => getSwordById(id))
+          .filter((s): s is SwordDef => Boolean(s));
 
-      audio.unlock();
-      audio.playOwnerGiftFanfare();
-      setShowOwnerGiftsModal(false);
-      setGiftCelebration({
-        gift,
-        diamondsAdded: gift.diamondsAmount,
-        swordsAdded,
-      });
+        audio.unlock();
+        audio.playOwnerGiftFanfare();
+        setShowOwnerGiftsModal(false);
+        setGiftCelebration({
+          gift,
+          diamondsAdded: gift.diamondsAmount,
+          swordsAdded,
+        });
+      } else {
+        audio.playSfx('uiClose');
+      }
     } catch (err) {
       console.error('Accept gift error:', err);
+      const raw = err instanceof Error ? err.message : String(err);
+      const isPerm = raw.toLowerCase().includes('permission-denied') || raw.toLowerCase().includes('insufficient permissions');
+      setGiftError(
+        language === 'uz'
+          ? isPerm
+            ? "Ruxsat xatosi: sahifani yangilab qayta urinib ko'ring."
+            : "Sovg'ani qabul qilib bo'lmadi. Internetni tekshirib qayta urining."
+          : language === 'ru'
+          ? isPerm
+            ? 'Ошибка доступа: обновите страницу и повторите попытку.'
+            : 'Не удалось принять подарок. Проверьте интернет и попробуйте снова.'
+          : language === 'tr'
+          ? isPerm
+            ? 'İzin hatası: sayfayı yenileyip tekrar deneyin.'
+            : 'Hediye kabul edilemedi. İnterneti kontrol edip tekrar deneyin.'
+          : isPerm
+          ? 'Permission error: please refresh the page and try again.'
+          : 'Could not accept gift. Please check your connection and try again.'
+      );
     } finally {
       setBusyGiftId(null);
     }
-  }, [persistProgress]);
+  }, [buildFullProgressSnapshot, language]);
 
   const handleDeclineGift = useCallback(async (gift: OwnerGiftRecord) => {
-    if (!metaRef.current.authUser || metaRef.current.accountMode !== 'google') return;
+    const user = auth.currentUser ?? metaRef.current.authUser;
+    if (!user || metaRef.current.accountMode !== 'google') return;
+    setGiftError(null);
     setBusyGiftId(gift.giftId);
     try {
       await declineOwnerGift(gift.giftId);
@@ -2427,19 +3044,48 @@ function ShadowOfAetherApp() {
       setPendingGifts((prev) => prev.filter((g) => g.giftId !== gift.giftId));
     } catch (err) {
       console.error('Decline gift error:', err);
+      setGiftError(
+        language === 'uz'
+          ? "Sovg'ani rad etib bo'lmadi. Qayta urinib ko'ring."
+          : language === 'ru'
+          ? 'Не удалось отклонить подарок. Попробуйте снова.'
+          : language === 'tr'
+          ? 'Hediye reddedilemedi. Tekrar deneyin.'
+          : 'Could not decline gift. Please try again.'
+      );
     } finally {
       setBusyGiftId(null);
     }
-  }, []);
+  }, [language]);
 
   const handleSignOut = useCallback(async () => {
-    if (authUser) {
+    const signingOutUser = authUser ?? metaRef.current.authUser;
+    if (signingOutUser) {
+      if (progressLoadedRef.current && loadAccountCloudDirty(signingOutUser.uid)) {
+        const snapshot =
+          loadAccountCloudCache(
+            signingOutUser.uid,
+            signingOutUser.displayName || 'Aether Knight',
+            signingOutUser.email || ''
+          ) ?? buildFullProgressSnapshot(signingOutUser);
+        await saveUserProgress(signingOutUser, snapshot)
+          .then(() => clearAccountCloudDirty(signingOutUser.uid))
+          .catch(() => undefined);
+      }
+      await waitForPendingSaves(signingOutUser.uid, 2500);
       await signOutAccount();
     }
+    if (cloudRetryTimerRef.current !== null) {
+      window.clearTimeout(cloudRetryTimerRef.current);
+      cloudRetryTimerRef.current = null;
+    }
+    progressLoadedRef.current = false;
+    hydratedFromFallbackRef.current = false;
     setAuthUser(null);
     setAccountMode('prompt');
     setShowOwnerPanelModal(false);
     setShowOwnerGiftsModal(false);
+    setGiftError(null);
     setShowProfileModal(false);
     setShowTopLeftProfileMenu(false);
     setShowRaceModal(false);
@@ -2449,9 +3095,32 @@ function ShadowOfAetherApp() {
     setActiveArenaDuel(null);
     lastStartedDuelIdRef.current = null;
     setPendingGifts([]);
+    const guestBestiary = loadGuestBestiary();
     metaRef.current.playerNumericId = undefined;
     metaRef.current.nickname = 'Aether Knight';
+    metaRef.current.diamonds = 0;
+    metaRef.current.lifetimeDiamonds = 0;
+    metaRef.current.ownedSwords = [];
+    metaRef.current.equippedSwordId = '';
+    metaRef.current.persistedLevelsCleared = [];
+    metaRef.current.persistedRelicsFound = [];
+    metaRef.current.persistedPhase2Unlocked = false;
+    metaRef.current.highScore = 0;
+    metaRef.current.highestRankId = 'starter';
+    metaRef.current.grantedOwnerRank = false;
+    metaRef.current.demonVitalityUnlocked = false;
+    metaRef.current.ownedArmors = ['aether_cloak'];
+    metaRef.current.equippedArmorId = 'aether_cloak';
+    metaRef.current.rankScore = 0;
+    metaRef.current.sanctuaryRooms = { ...DEFAULT_SANCTUARY_ROOMS };
+    metaRef.current.sanctuaryDecorations = [];
+    metaRef.current.unlockedAchievements = [];
+    metaRef.current.claimedAchievements = [];
+    metaRef.current.equippedTitle = '';
+    metaRef.current.bestComboStreak = 0;
     metaRef.current.selectedRace = null;
+    metaRef.current.slainEnemies = guestBestiary.slainEnemies;
+    metaRef.current.defeatedBosses = guestBestiary.defeatedBosses;
     setPlayerNumericId(undefined);
     setDiamonds(0);
     setLifetimeDiamonds(0);
@@ -2459,8 +3128,11 @@ function ShadowOfAetherApp() {
     setHighestRankId('starter');
     setGrantedOwnerRank(false);
     setDemonVitalityUnlocked(false);
+    setOwnedArmors(['aether_cloak']);
+    setEquippedArmorId('aether_cloak');
     setSanctuaryRooms({ ...DEFAULT_SANCTUARY_ROOMS });
     setSanctuaryDecorations([]);
+    setSanctuaryExtras(loadSanctuaryExtras('guest'));
     setUnlockedAchievements([]);
     setClaimedAchievements([]);
     setEquippedTitle('');
@@ -2472,9 +3144,6 @@ function ShadowOfAetherApp() {
     setPersistedLevelsCleared([]);
     setPersistedRelicsFound([]);
     setPersistedPhase2Unlocked(false);
-    const guestBestiary = loadGuestBestiary();
-    metaRef.current.slainEnemies = guestBestiary.slainEnemies;
-    metaRef.current.defeatedBosses = guestBestiary.defeatedBosses;
     setSlainEnemies(guestBestiary.slainEnemies);
     setDefeatedBosses(guestBestiary.defeatedBosses);
     setMenuPhase(1);
@@ -2487,7 +3156,7 @@ function ShadowOfAetherApp() {
     engineRef.current?.setMenuPhase(1);
     engineRef.current?.setEquippedSword('');
     engineRef.current?.syncMetaProgress([], []);
-  }, [authUser]);
+  }, [authUser, buildFullProgressSnapshot]);
 
   const handleSaveNickname = useCallback(
     async (rawNextNick: string) => {
@@ -2534,6 +3203,12 @@ function ShadowOfAetherApp() {
             nickname: savedNick,
             race: metaRef.current.selectedRace,
           });
+          if (progressLoadedRef.current) {
+            saveAccountCloudCache(
+              activeAuth.uid,
+              buildFullProgressSnapshot(activeAuth, { nickname: savedNick })
+            );
+          }
 
           try {
             window.localStorage.removeItem(`soa_nick_pending_${activeAuth.uid}`);
@@ -2576,7 +3251,7 @@ function ShadowOfAetherApp() {
         saveGuestNickname(cleanNick);
       }
     },
-    [authUser, isOwner]
+    [authUser, buildFullProgressSnapshot, isOwner]
   );
 
   const handleSelectTitle = useCallback(
@@ -2666,6 +3341,127 @@ function ShadowOfAetherApp() {
       });
     },
     [persistProgress]
+  );
+
+  const sanctuaryScopeId = useMemo(
+    () => (accountMode === 'google' && authUser ? authUser.uid : 'guest'),
+    [accountMode, authUser]
+  );
+
+  const handleBuyArmor = useCallback(
+    (armorId: string) => {
+      const armor = ARMORS.find((a) => a.id === armorId);
+      if (!armor) return;
+      const ownerAcc = metaRef.current.accountMode === 'google' && isOwnerAccount(metaRef.current.authUser);
+      const alreadyOwned = ownerAcc || metaRef.current.ownedArmors.includes(armorId);
+      if (alreadyOwned) {
+        metaRef.current.equippedArmorId = armorId;
+        setEquippedArmorId(armorId);
+        audio.unlock();
+        audio.playSfx('swordEquip');
+        persistProgress({ equippedArmorId: armorId });
+        return;
+      }
+      if (metaRef.current.diamonds < armor.cost) return;
+      const nextDiamonds = metaRef.current.diamonds - armor.cost;
+      const nextArmors = Array.from(new Set(['aether_cloak', ...metaRef.current.ownedArmors, armorId]));
+      metaRef.current.diamonds = nextDiamonds;
+      metaRef.current.ownedArmors = nextArmors;
+      metaRef.current.equippedArmorId = armorId;
+      setDiamonds(nextDiamonds);
+      setOwnedArmors(nextArmors);
+      setEquippedArmorId(armorId);
+      audio.unlock();
+      audio.playSfx('sanctuaryUpgrade');
+      persistProgress({
+        diamonds: nextDiamonds,
+        ownedArmors: nextArmors,
+        equippedArmorId: armorId,
+      });
+    },
+    [persistProgress]
+  );
+
+  const handleEquipArmor = useCallback(
+    (armorId: string) => {
+      const ownerAcc = metaRef.current.accountMode === 'google' && isOwnerAccount(metaRef.current.authUser);
+      if (!ownerAcc && !metaRef.current.ownedArmors.includes(armorId)) return;
+      metaRef.current.equippedArmorId = armorId;
+      setEquippedArmorId(armorId);
+      audio.unlock();
+      audio.playSfx('swordEquip');
+      persistProgress({ equippedArmorId: armorId });
+    },
+    [persistProgress]
+  );
+
+  const handleActivateBlessing = useCallback(
+    (blessingId: SanctuaryBlessingId) => {
+      const now = Date.now();
+      const maxSlots = isOwner ? 4 : getMaxActiveBlessings(metaRef.current.sanctuaryRooms);
+      setSanctuaryExtras((prev) => {
+        const nextBlessings: ActiveSanctuaryBlessings = {};
+        const entries: Array<[SanctuaryBlessingId, number]> = [];
+        for (const b of SANCTUARY_BLESSINGS) {
+          const exp = prev.activeBlessings[b.id];
+          if (typeof exp === 'number' && exp > now && b.id !== blessingId) {
+            entries.push([b.id, exp]);
+          }
+        }
+        // Keep most recent (maxSlots - 1) other blessings if capacity reached
+        entries.sort((a, b) => b[1] - a[1]);
+        for (const [id, exp] of entries.slice(0, Math.max(0, maxSlots - 1))) {
+          nextBlessings[id] = exp;
+        }
+        nextBlessings[blessingId] = now + SANCTUARY_BLESSING_DURATION_MS;
+        const next: SanctuaryLocalExtras = {
+          ...prev,
+          activeBlessings: nextBlessings,
+        };
+        saveSanctuaryExtras(sanctuaryScopeId, next);
+        return next;
+      });
+      setSanctuaryClockMs(now);
+    },
+    [isOwner, sanctuaryScopeId]
+  );
+
+  const handleClaimTrainingBounty = useCallback(
+    (bountyId: string): number => {
+      const def = TRAINING_CRYSTAL_BOUNTIES.find((b) => b.id === bountyId);
+      if (!def) return 0;
+      const today = getLocalDayStamp();
+      const already =
+        sanctuaryExtras.bountyResetDay === today &&
+        sanctuaryExtras.claimedTrainingBounties.includes(bountyId);
+      if (already) return 0;
+
+      const ownerAcc = metaRef.current.accountMode === 'google' && isOwnerAccount(metaRef.current.authUser);
+      if (!ownerAcc) {
+        const nextDiamonds = Math.min(9999999, metaRef.current.diamonds + def.rewardDiamonds);
+        const nextLifetime = Math.max(metaRef.current.lifetimeDiamonds + def.rewardDiamonds, nextDiamonds);
+        metaRef.current.diamonds = nextDiamonds;
+        metaRef.current.lifetimeDiamonds = nextLifetime;
+        setDiamonds(nextDiamonds);
+        setLifetimeDiamonds(nextLifetime);
+        setDiamondGainBadge({ amount: def.rewardDiamonds, key: Date.now() + Math.random() });
+        persistProgress({ diamonds: nextDiamonds, lifetimeDiamonds: nextLifetime });
+      }
+      setSanctuaryExtras((prev) => {
+        const baseList = prev.bountyResetDay === today ? prev.claimedTrainingBounties : [];
+        const next: SanctuaryLocalExtras = {
+          ...prev,
+          bountyResetDay: today,
+          claimedTrainingBounties: Array.from(new Set([...baseList, bountyId])),
+        };
+        saveSanctuaryExtras(sanctuaryScopeId, next);
+        return next;
+      });
+      audio.unlock();
+      audio.playSfx('achievementUnlock');
+      return def.rewardDiamonds;
+    },
+    [persistProgress, sanctuaryExtras.bountyResetDay, sanctuaryExtras.claimedTrainingBounties, sanctuaryScopeId]
   );
 
   const handleClaimAchievement = useCallback(
@@ -2764,6 +3560,15 @@ function ShadowOfAetherApp() {
     }
   }, [effectivePhase2Unlocked, worldModalPhase]);
 
+  // Keep Sanctuary blessing expiration timers ticking smoothly
+  useEffect(() => {
+    const intervalMs = showSanctuaryModal ? 2000 : 12000;
+    const timer = window.setInterval(() => {
+      setSanctuaryClockMs(Date.now());
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [showSanctuaryModal]);
+
   // Owner automatically has ALL Sanctuary rooms unlocked at max level
   const effectiveSanctuaryRooms: SanctuaryRoomLevels = useMemo(() => {
     if (!isOwner) return sanctuaryRooms;
@@ -2777,16 +3582,33 @@ function ShadowOfAetherApp() {
     };
   }, [isOwner, sanctuaryRooms]);
 
+  const effectiveOwnedArmors = useMemo(
+    () => (isOwner ? ARMORS.map((a) => a.id) : ownedArmors),
+    [isOwner, ownedArmors]
+  );
+
   // Sanctuary combat bonuses -> Engine live sync (HP/MP stay strictly normal unless Demon Vitality is unlocked)
   const sanctuaryBonuses = useMemo(
     () =>
       computeSanctuaryBonuses(
         effectiveSanctuaryRooms,
-        sanctuaryDecorations.length,
-        defeatedBosses.length,
-        isOwner || demonVitalityUnlocked
+        isOwner ? SANCTUARY_DECORATIONS.length : sanctuaryDecorations.length,
+        isOwner ? 22 : defeatedBosses.length,
+        isOwner || demonVitalityUnlocked,
+        equippedArmorId,
+        sanctuaryExtras.activeBlessings,
+        sanctuaryClockMs
       ),
-    [effectiveSanctuaryRooms, sanctuaryDecorations.length, defeatedBosses.length, isOwner, demonVitalityUnlocked]
+    [
+      effectiveSanctuaryRooms,
+      isOwner,
+      sanctuaryDecorations.length,
+      defeatedBosses.length,
+      demonVitalityUnlocked,
+      equippedArmorId,
+      sanctuaryExtras.activeBlessings,
+      sanctuaryClockMs,
+    ]
   );
 
   useEffect(() => {
@@ -2977,6 +3799,15 @@ function ShadowOfAetherApp() {
           nickname: metaRef.current.nickname,
           race: nextRace,
         });
+        if (progressLoadedRef.current) {
+          saveAccountCloudCache(
+            activeAuth.uid,
+            buildFullProgressSnapshot(activeAuth, {
+              diamonds: nextDiamonds,
+              race: nextRace,
+            })
+          );
+        }
         const hasOwnerPriv = ownerAcc || m.grantedOwnerRank;
         void syncLeaderboardEntry(activeAuth, {
           playerNumericId: m.playerNumericId,
@@ -3003,7 +3834,7 @@ function ShadowOfAetherApp() {
 
       setShowRaceModal(false);
     },
-    [authUser]
+    [authUser, buildFullProgressSnapshot]
   );
 
   // Track best combo streak from live engine HUD
@@ -3481,6 +4312,11 @@ function ShadowOfAetherApp() {
                       <span className="text-[11px] font-extrabold text-white truncate max-w-[110px]">
                         {ar.localNickname}
                       </span>
+                      {ar.localRankId === 'owner' && (
+                        <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase border border-amber-300/75 bg-amber-500/20 text-amber-200">
+                          OWNER
+                        </span>
+                      )}
                       {localRaceDef && (
                         <span
                           className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase border"
@@ -3580,6 +4416,11 @@ function ShadowOfAetherApp() {
                           }}
                         >
                           {rivalRaceDef.name}
+                        </span>
+                      )}
+                      {ar.rivalRankId === 'owner' && (
+                        <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase border border-amber-300/75 bg-amber-500/20 text-amber-200">
+                          OWNER
                         </span>
                       )}
                       <span className="text-[11px] font-extrabold text-white truncate max-w-[110px]">
@@ -3688,6 +4529,18 @@ function ShadowOfAetherApp() {
                       </span>
                     </>
                   )}
+                  {sanctuaryBonuses.activeBlessings.length > 0 && (
+                    <>
+                      <span aria-hidden="true" className="text-white/20 hidden lg:inline">·</span>
+                      <span
+                        className="hidden lg:inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300"
+                        title={sanctuaryBonuses.activeBlessings.join(', ')}
+                      >
+                        <Castle className="w-3 h-3 text-cyan-300" />
+                        +{sanctuaryBonuses.activeBlessings.length}
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 {/* Right: Live Combat Streak + H & K Quick Cast + Mute + Fullscreen Toggle + Pause */}
@@ -3723,8 +4576,8 @@ function ShadowOfAetherApp() {
                     const isG = sp.id === 'sword_wave';
                     const isH = !isK && !isG;
                     const isFinisher = isH && hud.finisherReady && hud.gameState === 'PLAYING';
-                    const enoughMp = !isK || isOwner || hud.mp >= sp.cost || hud.powerUpSeconds > 0;
-                    const cdVal = isK ? (isOwner ? 0 : hud.skillKCooldown) : isG ? hud.skillGCooldown : 0;
+                    const enoughMp = !isK || effectiveIsOwnerHud || hud.mp >= sp.cost || hud.powerUpSeconds > 0;
+                    const cdVal = isK ? (effectiveIsOwnerHud ? 0 : hud.skillKCooldown) : isG ? hud.skillGCooldown : 0;
                     const maxCd = isK ? 1.3 : isG ? 0.28 : 1;
                     const onCd = cdVal > 0;
                     const cdCurtainPct = onCd ? Math.min(100, Math.max(0, (cdVal / maxCd) * 100)) : 0;
@@ -3861,7 +4714,9 @@ function ShadowOfAetherApp() {
           {/* Transient Unlock / Phase Banner */}
           {hud?.gameState === 'PLAYING' && hud.bannerText && (
             <div
-              className={`absolute top-14 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded text-xs font-semibold pointer-events-none whitespace-nowrap border ${
+              className={`absolute ${
+                !hud.arena && hud.boss && hud.boss.active && !hud.boss.defeated ? 'top-28' : 'top-14'
+              } z-20 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded text-xs font-semibold pointer-events-none whitespace-nowrap border ${
                 hud.phase === 2
                   ? 'bg-[#14050b]/92 border-rose-400/75 text-orange-200 shadow-[0_0_16px_rgba(225,29,72,0.35)]'
                   : 'bg-slate-950/88 border-amber-400/70 text-amber-200'
@@ -3938,19 +4793,19 @@ function ShadowOfAetherApp() {
                     HP
                   </div>
                   <div className="text-[11px] font-bold tabular-nums text-white mt-0.5">
-                    {isOwner ? '∞/∞' : `${Math.ceil(hud.hp)}/${hud.maxHp}`}
+                    {effectiveIsOwnerHud ? '∞/∞' : `${Math.ceil(hud.hp)}/${hud.maxHp}`}
                   </div>
                   <div className="relative mt-1 h-1.5 w-14 rounded-full bg-black/70 overflow-hidden border border-rose-500/30">
                     <div
                       className="absolute inset-0 origin-left bg-amber-200/80 transition-transform duration-300 ease-out"
                       style={{
-                        transform: `scaleX(${isOwner ? 1 : Math.max(0, Math.min(1, hpTrailPct / 100))})`,
+                        transform: `scaleX(${effectiveIsOwnerHud ? 1 : Math.max(0, Math.min(1, hpTrailPct / 100))})`,
                       }}
                     />
                     <div
                       className="absolute inset-0 origin-left bg-gradient-to-r from-rose-500 to-amber-300 transition-transform duration-150 ease-out"
                       style={{
-                        transform: `scaleX(${isOwner ? 1 : Math.max(0, Math.min(1, hpPct / 100))})`,
+                        transform: `scaleX(${effectiveIsOwnerHud ? 1 : Math.max(0, Math.min(1, hpPct / 100))})`,
                       }}
                     />
                   </div>
@@ -4006,13 +4861,13 @@ function ShadowOfAetherApp() {
                     {hud.powerUpSeconds > 0 ? `Over ${hud.powerUpSeconds}s` : 'MP'}
                   </div>
                   <div className="text-[11px] font-bold tabular-nums text-white mt-0.5">
-                    {isOwner ? '∞/∞' : `${Math.floor(hud.mp)}/${hud.maxMp}`}
+                    {effectiveIsOwnerHud ? '∞/∞' : `${Math.floor(hud.mp)}/${hud.maxMp}`}
                   </div>
                   <div className="relative mt-1 h-1.5 w-14 rounded-full bg-black/70 overflow-hidden border border-cyan-400/30">
                     <div
                       className="absolute inset-0 origin-left bg-sky-200/75 transition-transform duration-250 ease-out"
                       style={{
-                        transform: `scaleX(${isOwner ? 1 : Math.max(0, Math.min(1, mpTrailPct / 100))})`,
+                        transform: `scaleX(${effectiveIsOwnerHud ? 1 : Math.max(0, Math.min(1, mpTrailPct / 100))})`,
                       }}
                     />
                     <div
@@ -4022,7 +4877,7 @@ function ShadowOfAetherApp() {
                           : 'bg-gradient-to-r from-cyan-400 to-indigo-400'
                       }`}
                       style={{
-                        transform: `scaleX(${isOwner ? 1 : Math.max(0, Math.min(1, mpPct / 100))})`,
+                        transform: `scaleX(${effectiveIsOwnerHud ? 1 : Math.max(0, Math.min(1, mpPct / 100))})`,
                       }}
                     />
                   </div>
@@ -4775,14 +5630,13 @@ function ShadowOfAetherApp() {
                           <Castle className="w-4 h-4 text-purple-300" />
                         </span>
                         <div className="min-w-0">
-                          <div className="font-display text-xs font-extrabold tracking-wider text-white uppercase truncate">
-                            {t.sanctuaryMenuLabel}
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-display text-xs font-extrabold tracking-wider text-white uppercase truncate">
+                              {t.sanctuaryMenuLabel}
+                            </span>
                           </div>
-                          <div className="text-[9.5px] text-purple-200/85 truncate">
-                            Lv.{sanctuaryBonuses.totalRoomLevel} · +{sanctuaryBonuses.bonusDamagePct}% DMG
-                            {sanctuaryBonuses.bonusHp > 0
-                              ? ` · +${sanctuaryBonuses.bonusHp} HP`
-                              : ` · ${SANCTUARY_ROOMS.filter((r) => effectiveSanctuaryRooms[r.id] > 0).length}/6`}
+                          <div className="text-[9.5px] text-purple-200/85 truncate tabular-nums">
+                            Lv.{sanctuaryBonuses.totalRoomLevel} · +{sanctuaryBonuses.bonusDamagePct}% DMG · {sanctuaryBonuses.defensePct}% DEF
                           </div>
                         </div>
                       </div>
@@ -6747,22 +7601,7 @@ function ShadowOfAetherApp() {
               </div>
             )}
 
-            {/* Support & Bug Reporting Service (abdulvorisabduraximov7@gmail.com) */}
-            <SupportSection
-              lang={language}
-              authUser={authUser}
-              isOwner={isOwner}
-              playerName={nickname || authUser?.displayName || 'Aether Knight'}
-              worldContext={`${hud ? `${hud.levelName} (P${hud.phase}, ${hud.gameState})` : 'Title Menu'} · Race: ${selectedRace ?? 'none'} · Lang: ${language.toUpperCase()}`}
-              onOpenAccountModal={() => {
-                setShowLanguagePicker(false);
-                setLanguageSearch('');
-                setShowControlsModal(false);
-                setShowAccountModal(true);
-              }}
-            />
-
-            {/* Support & Bug Reporting Service (abdulvorisabduraximov7@gmail.com) */}
+            {/* Support & Bug Reporting Service */}
             <SupportSection
               lang={language}
               authUser={authUser}
@@ -6868,7 +7707,7 @@ function ShadowOfAetherApp() {
           isInfiniteDiamonds={isOwner}
           isOwner={isOwner}
           phase2Unlocked={effectivePhase2Unlocked}
-          ownedSwords={effectiveOwnedSwords}
+          ownedSwords={isOwner ? ownerGachaPulled : effectiveOwnedSwords}
           equippedSwordId={equippedSwordId}
           onSpinBanner={handleSpinBanner}
           onEquipSword={handleEquipSword}
@@ -6915,9 +7754,13 @@ function ShadowOfAetherApp() {
           t={t}
           pendingGifts={pendingGifts}
           busyGiftId={busyGiftId}
+          errorText={giftError}
           onAcceptGift={handleAcceptGift}
           onDeclineGift={handleDeclineGift}
-          onClose={() => setShowOwnerGiftsModal(false)}
+          onClose={() => {
+            setGiftError(null);
+            setShowOwnerGiftsModal(false);
+          }}
         />
       )}
 
@@ -7191,13 +8034,31 @@ function ShadowOfAetherApp() {
           demonVitalityUnlocked={isOwner || demonVitalityUnlocked}
           ownedSwords={effectiveOwnedSwords}
           equippedSwordId={equippedSwordId}
+          ownedArmors={effectiveOwnedArmors}
+          equippedArmorId={equippedArmorId}
           defeatedBosses={defeatedBosses}
+          clearedLevels={allCleared}
+          phase2Unlocked={effectivePhase2Unlocked}
           sanctuaryRooms={effectiveSanctuaryRooms}
           sanctuaryDecorations={sanctuaryDecorations}
+          activeBlessings={sanctuaryExtras.activeBlessings}
+          claimedTrainingBounties={
+            sanctuaryExtras.bountyResetDay === getLocalDayStamp()
+              ? sanctuaryExtras.claimedTrainingBounties
+              : []
+          }
           onUpgradeRoom={handleUpgradeRoom}
           onUnlockDemonVitality={handleUnlockDemonVitality}
           onBuyDecoration={handleBuyDecoration}
+          onBuyArmor={handleBuyArmor}
+          onEquipArmor={handleEquipArmor}
           onEquipSword={handleEquipSword}
+          onActivateBlessing={handleActivateBlessing}
+          onClaimTrainingBounty={handleClaimTrainingBounty}
+          onLaunchWorld={(worldIdx) => {
+            setShowSanctuaryModal(false);
+            handleSelectWorld(worldIdx);
+          }}
           onOpenAchievements={() => {
             setShowSanctuaryModal(false);
             setShowAchievementsModal(true);
@@ -7245,7 +8106,7 @@ function ShadowOfAetherApp() {
           authUser={authUser}
           isOwner={isOwner}
           myNickname={nickname}
-          myRankId={currentRankId}
+          myRankId={hasOwnerRank ? 'owner' : currentRankId}
           myRace={selectedRace}
           ownedSwords={effectiveOwnedSwords}
           equippedSwordId={equippedSwordId}
@@ -7270,7 +8131,7 @@ function ShadowOfAetherApp() {
             ownedSwords={effectiveOwnedSwords}
             equippedSwordId={equippedSwordId}
             myRace={selectedRace}
-            myRankId={currentRankId}
+            myRankId={hasOwnerRank ? 'owner' : currentRankId}
             onAccepted={(duelId) => {
               setIncomingArenaInvites((prev) =>
                 prev.filter((inv) => inv.duelId !== duelId)

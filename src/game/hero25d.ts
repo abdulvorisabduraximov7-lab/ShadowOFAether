@@ -2,6 +2,7 @@ import type { HeroAnimState } from './sprites';
 import type { SwordFinisherPose } from './swordChoreography';
 import type { SwordAttackStyle } from './types';
 import type { PlayerRaceId } from './races';
+import { sharedHeroPoseBlender } from './joltPhysics';
 
 export interface Hero25DParams {
   footX: number;
@@ -34,7 +35,11 @@ export interface Hero25DParams {
   hybridOverdriveActive?: boolean;
   shadowDomainActive?: boolean;
   rageRatio?: number;
+  poseKey?: string;
 }
+
+const lastPoseFacing = new Map<string, 1 | -1>();
+const lastPoseTime = new Map<string, number>();
 
 export interface Hero25DGripResult {
   handX: number;
@@ -604,6 +609,36 @@ export function renderHeroKael25DBody(
     frontArmPitch = -0.45;
     swordAngle = facing * -0.75;
   }
+
+  const poseKey = params.poseKey ?? 'hero';
+  const prevFacing = lastPoseFacing.get(poseKey);
+  const prevTime = lastPoseTime.get(poseKey) ?? worldTime;
+  const poseDt = Math.max(0, Math.min(0.05, worldTime - prevTime || 1 / 60));
+  const facingFlipped = prevFacing !== undefined && prevFacing !== facing;
+  lastPoseFacing.set(poseKey, facing);
+  lastPoseTime.set(poseKey, worldTime);
+
+  // Jolt SkeletalAnimation SLERP/LERP pose blending for fluid transitions between states
+  const blended = sharedHeroPoseBlender.blend(
+    poseKey,
+    {
+      forwardLean,
+      bobY,
+      backArmAng,
+      frontArmPitch,
+      swordAngle,
+      extendReach,
+    },
+    poseDt,
+    attacking ? 42 : animState === 'dash' ? 36 : 22,
+    facingFlipped || animState === 'sword_slash'
+  );
+  forwardLean = blended.forwardLean;
+  bobY = blended.bobY;
+  backArmAng = blended.backArmAng;
+  frontArmPitch = blended.frontArmPitch;
+  swordAngle = blended.swordAngle;
+  extendReach = blended.extendReach;
 
   const extX = -facing * 1.85;
   const extY = -1.3;

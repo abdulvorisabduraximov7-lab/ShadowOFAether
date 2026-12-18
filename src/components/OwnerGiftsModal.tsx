@@ -10,6 +10,7 @@ interface OwnerGiftsModalProps {
   t?: TranslationBundle;
   pendingGifts: OwnerGiftRecord[];
   busyGiftId: string | null;
+  errorText?: string | null;
   onAcceptGift: (gift: OwnerGiftRecord) => Promise<void>;
   onDeclineGift: (gift: OwnerGiftRecord) => Promise<void>;
   onClose: () => void;
@@ -62,6 +63,7 @@ export function OwnerGiftsModal({
   t,
   pendingGifts,
   busyGiftId,
+  errorText,
   onAcceptGift,
   onDeclineGift,
   onClose,
@@ -102,6 +104,15 @@ export function OwnerGiftsModal({
             <span>{t?.close ?? 'Close'}</span>
           </button>
         </div>
+
+        {errorText && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/70 bg-rose-950/85 px-3.5 py-2.5 text-xs font-semibold text-rose-100"
+          >
+            {errorText}
+          </div>
+        )}
 
         {/* Gift Queue */}
         {pendingGifts.length === 0 ? (

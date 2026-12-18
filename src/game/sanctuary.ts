@@ -607,6 +607,153 @@ export const BOSS_TROPHIES: BossTrophyDef[] = [
   { bossKind: 'hell_emperor', name: 'Azrathor, Hell Emperor', realmLabel: 'Secret Hell', phase: 2, accentColor: '#ef4444', tierLabel: 'Supreme Emperor', loreUz: 'Qizil Taxtning mutlaq Jahannam Imperatori.', loreEn: 'Supreme Hell Emperor of the Crimson Throne.' },
 ];
 
+export type SanctuaryBlessingId = 'wellspring' | 'hearth' | 'library' | 'forge';
+
+export interface SanctuaryBlessingDef {
+  id: SanctuaryBlessingId;
+  durationMs: number;
+  accentColor: string;
+  nameUz: string;
+  nameEn: string;
+  nameRu: string;
+  nameTr: string;
+  effectUz: string;
+  effectEn: string;
+  effectRu: string;
+  effectTr: string;
+}
+
+export const SANCTUARY_BLESSING_DURATION_MS = 10 * 60 * 1000; // 10 minutes in real levels
+
+export const SANCTUARY_BLESSINGS: SanctuaryBlessingDef[] = [
+  {
+    id: 'wellspring',
+    durationMs: SANCTUARY_BLESSING_DURATION_MS,
+    accentColor: '#22d3ee',
+    nameUz: 'Aether Favvorasi Duosi',
+    nameEn: 'Wellspring Flow',
+    nameRu: 'Поток Источника',
+    nameTr: 'Çeşme Akışı',
+    effectUz: '+2.5 MP/s tiklanish · -15% Dash kutish',
+    effectEn: '+2.5 MP/s Regen · -15% Dash Cooldown',
+    effectRu: '+2.5 MP/с реген · -15% откат рывка',
+    effectTr: '+2.5 MP/sn Yenileme · -%15 Atılma Bekleme',
+  },
+  {
+    id: 'hearth',
+    durationMs: SANCTUARY_BLESSING_DURATION_MS,
+    accentColor: '#fb923c',
+    nameUz: 'Kamin Hayot Issiqligi',
+    nameEn: 'Hearth Vitality',
+    nameRu: 'Тепло Очага',
+    nameTr: 'Şömine Canlılığı',
+    effectUz: '+1.8 HP/s tiklanish · Har o‘ldirishda +4 HP',
+    effectEn: '+1.8 HP/s Regen · +4 HP on Kill',
+    effectRu: '+1.8 HP/с реген · +4 HP за убийство',
+    effectTr: '+1.8 HP/sn Yenileme · Öldürmede +4 HP',
+  },
+  {
+    id: 'library',
+    durationMs: SANCTUARY_BLESSING_DURATION_MS,
+    accentColor: '#e879f9',
+    nameUz: 'Kutubxona Zakovati',
+    nameEn: "Scholar's Insight",
+    nameRu: 'Мудрость Библиотеки',
+    nameTr: 'Kütüphane Bilgeliği',
+    effectUz: '+10% Krit · Bosslarga +15% Zarar',
+    effectEn: '+10% Crit Chance · +15% Boss Damage',
+    effectRu: '+10% Крит · +15% Урон по боссам',
+    effectTr: '+%10 Kritik · Bosslara +%15 Hasar',
+  },
+  {
+    id: 'forge',
+    durationMs: SANCTUARY_BLESSING_DURATION_MS,
+    accentColor: '#fbbf24',
+    nameUz: 'Temirxona Olov Ruhi',
+    nameEn: 'Forge Overdrive',
+    nameRu: 'Жар Кузницы',
+    nameTr: 'Ocak Alevi',
+    effectUz: '+15% Barcha Zarar · +25% Olmos bonus',
+    effectEn: '+15% All Damage · +25% Diamond Drop Chance',
+    effectRu: '+15% Урон · +25% Шанс алмазов',
+    effectTr: '+%15 Hasar · +%25 Elmas Şansı',
+  },
+];
+
+export type ActiveSanctuaryBlessings = Partial<Record<SanctuaryBlessingId, number>>;
+
+export function getMaxActiveBlessings(rooms: SanctuaryRoomLevels): number {
+  const hallLv = Math.max(1, rooms.hall ?? 1);
+  if (hallLv >= 4) return 4;
+  if (hallLv >= 3) return 3;
+  if (hallLv >= 2) return 2;
+  return 1;
+}
+
+export interface TrainingCrystalBountyDef {
+  id: string;
+  metric: 'combo' | 'peakHit' | 'totalDamage';
+  target: number;
+  rewardDiamonds: number;
+  nameUz: string;
+  nameEn: string;
+  nameRu: string;
+  nameTr: string;
+}
+
+export const TRAINING_CRYSTAL_BOUNTIES: TrainingCrystalBountyDef[] = [
+  {
+    id: 'crystal_combo_10',
+    metric: 'combo',
+    target: 10,
+    rewardDiamonds: 25,
+    nameUz: '10x Kombo Zanjiri',
+    nameEn: '10x Crystal Combo',
+    nameRu: 'Комбо 10x по кристаллу',
+    nameTr: '10x Kristal Kombo',
+  },
+  {
+    id: 'crystal_hit_150',
+    metric: 'peakHit',
+    target: 150,
+    rewardDiamonds: 40,
+    nameUz: '150+ Kuchli Zarba',
+    nameEn: '150+ Heavy Strike',
+    nameRu: 'Удар 150+ урона',
+    nameTr: '150+ Güçlü Vuruş',
+  },
+  {
+    id: 'crystal_combo_25',
+    metric: 'combo',
+    target: 25,
+    rewardDiamonds: 65,
+    nameUz: '25x Ustoz Kombosi',
+    nameEn: '25x Master Combo',
+    nameRu: 'Мастер-комбо 25x',
+    nameTr: '25x Usta Kombo',
+  },
+  {
+    id: 'crystal_dmg_2500',
+    metric: 'totalDamage',
+    target: 2500,
+    rewardDiamonds: 80,
+    nameUz: '2,500 Jami Mashq Zarari',
+    nameEn: '2,500 Total Crystal Damage',
+    nameRu: '2 500 суммарного урона',
+    nameTr: '2.500 Toplam Eğitim Hasarı',
+  },
+  {
+    id: 'crystal_hit_500',
+    metric: 'peakHit',
+    target: 500,
+    rewardDiamonds: 110,
+    nameUz: '500+ Halokatli Zarba',
+    nameEn: '500+ Shattering Blow',
+    nameRu: 'Сокрушительный удар 500+',
+    nameTr: '500+ Yıkıcı Darbe',
+  },
+];
+
 export interface SanctuaryBonuses {
   bonusHp: number;
   bonusMp: number;
@@ -615,6 +762,14 @@ export interface SanctuaryBonuses {
   bonusCritPct: number;
   defensePct: number;
   totalRoomLevel: number;
+  equippedArmorId: string;
+  hpRegenPerSec: number;
+  mpRegenPerSec: number;
+  dashCooldownMult: number;
+  bossDamagePct: number;
+  lifeOnKill: number;
+  diamondBonusChancePct: number;
+  activeBlessings: SanctuaryBlessingId[];
 }
 
 export function sanitizeSanctuaryRooms(raw: unknown): SanctuaryRoomLevels {
@@ -648,14 +803,19 @@ export function computeSanctuaryBonuses(
   rooms: SanctuaryRoomLevels,
   ownedDecorationsCount: number,
   defeatedBossesCount: number,
-  demonVitalityUnlocked = false
+  demonVitalityUnlocked = false,
+  equippedArmorId = 'aether_cloak',
+  activeBlessingsMap: ActiveSanctuaryBlessings = {},
+  nowMs = Date.now()
 ): SanctuaryBonuses {
   // Normal HP & MP stay strictly 100 unless Demon Rank + 2,000 Diamonds Vitality Ritual is unlocked
   const bonusHp = demonVitalityUnlocked ? DEMON_VITALITY_BONUS : 0;
   const bonusMp = demonVitalityUnlocked ? DEMON_VITALITY_BONUS : 0;
+  const armor = getArmorById(equippedArmorId);
+
   let bonusDamagePct = 0;
   let bonusCritPct = Math.min(6, defeatedBossesCount * 0.25);
-  let defensePct = 0;
+  let defensePct = armor.defensePct;
   let totalRoomLevel = 0;
 
   for (const r of SANCTUARY_ROOMS) {
@@ -666,17 +826,58 @@ export function computeSanctuaryBonuses(
     defensePct += lv * r.perLevelDefensePct;
   }
 
-  // Ornaments lend subtle combat power (+0.8% damage per decoration)
-  bonusDamagePct += Math.round(ownedDecorationsCount * 0.8);
+  // Ornaments lend subtle combat power (+1.0% damage per decoration)
+  bonusDamagePct += Math.round(ownedDecorationsCount * 1.0);
+
+  // Armor passive utility (HP/MP caps remain locked at 100/+100; armor channels regeneration & haste instead)
+  let hpRegenPerSec = Number((armor.bonusHp * 0.008).toFixed(2));
+  let mpRegenPerSec = Number((0.4 + armor.bonusMp * 0.025 + (rooms.observatory ?? 0) * 0.35).toFixed(2));
+  let dashCooldownMult = Math.max(0.75, 1 - (rooms.hall ?? 1) * 0.025);
+  let bossDamagePct = Math.min(35, defeatedBossesCount * 1.2 + (rooms.trophy_vault ?? 0) * 3);
+  let lifeOnKill = rooms.armory > 0 ? Math.floor(rooms.armory / 2) : 0;
+  let diamondBonusChancePct = Math.min(45, (rooms.observatory ?? 0) * 4 + ownedDecorationsCount * 2);
+
+  const activeBlessings: SanctuaryBlessingId[] = [];
+  for (const bDef of SANCTUARY_BLESSINGS) {
+    const exp = activeBlessingsMap[bDef.id];
+    if (typeof exp === 'number' && exp > nowMs) {
+      activeBlessings.push(bDef.id);
+    }
+  }
+
+  if (activeBlessings.includes('wellspring')) {
+    mpRegenPerSec += 2.5;
+    dashCooldownMult = Math.max(0.65, dashCooldownMult - 0.15);
+  }
+  if (activeBlessings.includes('hearth')) {
+    hpRegenPerSec += 1.8;
+    lifeOnKill += 4;
+  }
+  if (activeBlessings.includes('library')) {
+    bonusCritPct += 10;
+    bossDamagePct += 15;
+  }
+  if (activeBlessings.includes('forge')) {
+    bonusDamagePct += 15;
+    diamondBonusChancePct += 25;
+  }
 
   return {
     bonusHp,
     bonusMp,
-    bonusDamageFlat: 0,
-    bonusDamagePct: Math.min(85, Math.round(bonusDamagePct)),
-    bonusCritPct: Math.min(35, Number(bonusCritPct.toFixed(1))),
-    defensePct: Math.min(45, Math.round(defensePct)),
+    bonusDamageFlat: armor.bonusDamage,
+    bonusDamagePct: Math.min(115, Math.round(bonusDamagePct)),
+    bonusCritPct: Math.min(45, Number(bonusCritPct.toFixed(1))),
+    defensePct: Math.min(65, Math.round(defensePct)),
     totalRoomLevel,
+    equippedArmorId: armor.id,
+    hpRegenPerSec: Number(hpRegenPerSec.toFixed(2)),
+    mpRegenPerSec: Number(mpRegenPerSec.toFixed(2)),
+    dashCooldownMult: Number(dashCooldownMult.toFixed(2)),
+    bossDamagePct: Math.round(bossDamagePct),
+    lifeOnKill,
+    diamondBonusChancePct: Math.min(75, Math.round(diamondBonusChancePct)),
+    activeBlessings,
   };
 }
 

@@ -106,12 +106,15 @@ function computeDemonPartTransform(
   let sy = 1;
 
   if (role === 'wing_front' || role === 'wing_back') {
-    if (skill === 'plague_alchemy' && role === 'wing_back') {
-      const flutter = Math.sin(t * 8.2 + id) * 0.16;
-      const drag = Math.max(-0.28, Math.min(0.28, -(vx * facing) / 220));
-      rot = flutter + drag + (isAtk ? -0.22 * atkPulse : isTelegraph ? 0.14 : 0);
-      sx = 0.96 + Math.sin(t * 9.0 + id) * 0.05;
-      dy = Math.sin(t * 8.2 + id) * 0.9;
+    if (
+      (skill === 'plague_alchemy' || skill === 'monarch_necromancy' || skill === 'ashen_ember_blade') &&
+      role === 'wing_back'
+    ) {
+      const flutter = Math.sin(t * (skill === 'monarch_necromancy' ? 6.4 : 7.8) + id) * 0.18;
+      const drag = Math.max(-0.32, Math.min(0.32, -(vx * facing) / 200));
+      rot = flutter + drag + (isAtk || isDashing ? -0.28 * atkPulse : isTelegraph ? 0.16 : 0);
+      sx = 0.95 + Math.sin(t * 8.5 + id) * 0.06;
+      dy = Math.sin(t * 7.6 + id) * 1.0;
       return { rot, dx, dy, sx, sy };
     }
     const freq = isAtk || isDiving || isDashing ? 20.5 : 13.0;
@@ -423,6 +426,122 @@ function computeDemonPartTransform(
       rot = Math.sin(t * 6.8 + id) * 0.25;
       sx = 1 + Math.sin(t * 8 + id) * 0.1;
     }
+  } else if (skill === 'monarch_necromancy') {
+    if (role === 'weapon') {
+      if (isAtk || isPreShoot) {
+        rot = -0.34 + strikeEase * 0.78;
+        dx = 2.4 * strikeEase;
+        dy = -2.8 * (1 - strikeEase) + 1.2 * strikeEase;
+      } else if (isTelegraph) {
+        rot = -0.38 - Math.sin(t * 16) * 0.08;
+        dy = -2.6;
+      } else {
+        rot = Math.sin(t * 3.8 + id) * 0.12 + walkSw * 0.16;
+        dy = Math.cos(t * 3.8 + id) * 0.8;
+      }
+    } else if (role === 'arm_back') {
+      if (isAtk || isPreShoot) {
+        rot = 0.65 - strikeEase * 1.45;
+        dx = 2.6 * strikeEase;
+        dy = -1.6 * atkPulse;
+      } else if (isTelegraph) {
+        rot = 0.68;
+        dy = -1.2;
+      } else {
+        rot = walkSw * 0.28 + Math.sin(t * 4.4 + id) * 0.14;
+      }
+    }
+  } else if (skill === 'crystal_scythe') {
+    if (role === 'weapon') {
+      if (isAtk || isDashing) {
+        rot = -1.25 - windFrac * 0.15 + strikeEase * 2.45;
+        dx = 3.6 * strikeEase;
+        dy = -2.2 * (1 - strikeEase) + 1.4 * strikeEase;
+      } else if (isTelegraph || isPreShoot) {
+        rot = -1.28 - Math.sin(t * 18) * 0.1;
+        dx = -1.5;
+        dy = -2.2;
+      } else {
+        rot = Math.sin(t * 4.4 + id) * 0.18 + walkSw * 0.24;
+      }
+    } else if (role === 'arm_back') {
+      if (isAtk || isDashing) {
+        rot = 0.86 - strikeEase * 1.65;
+        dx = 2.2 * strikeEase;
+      } else {
+        rot = -walkSw * 0.34 + breath * 0.1;
+      }
+    }
+  } else if (skill === 'leviathan_surge' && role === 'arm_front') {
+    if (isAtk || isDashing) {
+      rot = 0.62 - strikeEase * 1.52;
+      dx = 3.8 * strikeEase;
+      dy = -1.8 * atkPulse;
+    } else if (isTelegraph || isPreShoot) {
+      rot = 0.68;
+      dx = -1.4;
+      dy = -1.2;
+    } else {
+      rot = Math.sin(t * 5.2 + id) * 0.26;
+      dy = Math.cos(t * 5.2 + id) * 1.1;
+    }
+  } else if (skill === 'ashen_ember_blade') {
+    if (role === 'weapon') {
+      if (isAtk || isDashing) {
+        rot = -1.72 - windFrac * 0.14 + strikeEase * 2.48;
+        dx = 4.0 * strikeEase;
+        dy = -3.0 * (1 - strikeEase) + 1.6 * strikeEase;
+      } else if (isTelegraph) {
+        rot = -1.76 - Math.sin(t * 16) * 0.1;
+        dx = -1.4;
+        dy = -2.8;
+      } else if (isBlock) {
+        rot = -0.82 + Math.sin(t * 6.5 + id) * 0.08;
+        dx = 1.6;
+        dy = -1.4;
+      } else {
+        rot = Math.sin(t * 4.0 + id) * 0.15 + walkSw * 0.22;
+      }
+    } else if (role === 'arm_back') {
+      if (isAtk || isDashing) {
+        rot = 0.72 - strikeEase * 1.45;
+        dx = 2.0 * strikeEase;
+      } else {
+        rot = -walkSw * 0.3 + breath * 0.08;
+      }
+    }
+  } else if (skill === 'doom_herald_edict') {
+    const off = role === 'arm_front' ? -0.45 : 0.42;
+    if (isAtk || isPreShoot) {
+      rot = off + (role === 'arm_front' ? strikeEase * 0.95 : -strikeEase * 0.95);
+      dx = 3.0 * strikeEase;
+      dy = -2.2 * atkPulse;
+    } else if (isTelegraph) {
+      rot = off - Math.sin(t * 18) * 0.12;
+      dy = -2.4;
+    } else {
+      const ph = role === 'arm_front' ? Math.sin(t * 5.2 + id) : Math.cos(t * 5.2 + id);
+      rot = ph * 0.24;
+      dy = ph * 1.3;
+    }
+  } else if (skill === 'eclipse_cataclysm') {
+    if (role === 'arm_front' || role === 'arm_back') {
+      const isF = role === 'arm_front';
+      if (isAtk || isDashing) {
+        rot = (isF ? 0.78 : 0.92) - strikeEase * 2.12;
+        dx = 3.8 * strikeEase;
+        dy = -2.0 * atkPulse;
+      } else if (isTelegraph) {
+        rot = isF ? 0.84 : 0.96;
+        dx = -1.4;
+        dy = -1.8;
+      } else if (isBlock) {
+        rot = isF ? -0.58 : 0.54;
+        dx = 1.4;
+      } else {
+        rot = (isF ? -walkSw : walkSw) * 0.44 + breath * 0.1;
+      }
+    }
   } else if (isUpwardOrFwdWeapon) {
     // Extended forward weapon / blade / spell-arm: -rot winds UP overhead, +rot cleaves DOWN forward!
     if (isAtk || isDashing || isDiving) {
@@ -699,6 +818,15 @@ function getEnemyDepthColors(kind: EnemyKind): {
         rim: kind === 'crimson_pouncer' ? '#fde047' : '#fb7185',
         glow: '#f43f5e',
         isFloater: kind === 'harpy_crossbow',
+        isHeavy: false,
+        isSlime: false,
+      };
+    case 'nightmare_weaver':
+      return {
+        depth: '#140426',
+        rim: '#e879f9',
+        glow: '#9333ea',
+        isFloater: true,
         isHeavy: false,
         isSlime: false,
       };
@@ -1526,6 +1654,130 @@ function renderAssetDemon25D(
       drawGlintStar(sxp, syp, isAtk ? 3.0 : 2.2, '#0ea5e9', '#a5f3fc');
     }
     ctx.restore();
+  } else if (spec.skillType === 'monarch_necromancy') {
+    ctx.save();
+    ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
+    const staffTf = partTransforms.find((p) => p.part.role === 'weapon');
+    const stAng = staffTf ? staffTf.tf.rot : 0;
+    const orbX = facing * (drawW * 0.34 + Math.sin(stAng) * 8) + (staffTf ? staffTf.tf.dx * facing : 0);
+    const orbY = -drawH * 0.78 + (staffTf ? staffTf.tf.dy : 0);
+    ctx.globalAlpha = isAtk || isTelegraph || isPreShoot ? 0.96 : 0.78;
+    drawGlintStar(orbX, orbY, (isAtk ? 5.2 : 3.4) + Math.sin(worldTime * 14) * 0.9, '#a855f7', '#fbbf24');
+    // Floating necromantic soul runes orbiting the staff orb
+    for (let r = 0; r < 3; r++) {
+      const ra = worldTime * 3.8 + (r * Math.PI * 2) / 3 + e.id;
+      const rx = orbX + Math.cos(ra) * (isAtk ? 8.5 : 5.5);
+      const ry = orbY + Math.sin(ra) * 4.2;
+      drawGlintStar(rx, ry, isAtk ? 2.4 : 1.7, '#c084fc', '#fde047');
+    }
+    ctx.restore();
+  } else if (spec.skillType === 'crystal_scythe') {
+    ctx.save();
+    ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
+    // Orbiting translucent cyan crystal diamonds around body
+    for (let cd = 0; cd < 4; cd++) {
+      const ca = worldTime * 4.2 + (cd * Math.PI) / 2 + e.id;
+      const cxp = Math.cos(ca) * 11.5;
+      const cyp = -drawH * 0.44 + Math.sin(ca) * 5.0;
+      ctx.globalAlpha = isAtk ? 0.92 : 0.7;
+      drawGlintStar(cxp, cyp, isAtk ? 3.2 : 2.2, '#22d3ee', '#e879f9');
+    }
+    if (isAtk || isDashing || isTelegraph) {
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = isAtk ? 3.6 : 2.0;
+      ctx.globalAlpha = isAtk ? 0.9 : 0.65;
+      ctx.beginPath();
+      ctx.moveTo(facing * 2, -drawH * 0.88);
+      ctx.quadraticCurveTo(facing * (drawW * 0.64), -drawH * 0.54, facing * (drawW * 0.48), -drawH * 0.14);
+      ctx.stroke();
+      drawGlintStar(facing * (drawW * 0.48), -drawH * 0.68, 3.4, '#e879f9', '#67e8f9');
+    }
+    ctx.restore();
+  } else if (spec.skillType === 'leviathan_surge') {
+    ctx.save();
+    ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
+    // Swirling abyssal cyan surge whips & hydro orbs
+    for (let lt = 0; lt < 4; lt++) {
+      const p = (worldTime * 2.2 + lt * 0.25 + e.id * 0.2) % 1;
+      const wave = Math.sin(worldTime * 8.5 + lt * 1.6 + e.id) * 4.5;
+      const bx = facing * (drawW * 0.2 + lt * 2.2);
+      const by = -drawH * (0.34 + (lt % 2) * 0.18) + wave * 0.4;
+      ctx.globalAlpha = (1 - p) * (isAtk ? 0.94 : 0.74);
+      drawGlintStar(bx + facing * p * 10, by - p * 8, isAtk ? 3.4 : 2.3, '#06b6d4', '#a5f3fc');
+    }
+    if (isAtk || isPreShoot) {
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 2.2;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(facing * 6, -drawH * 0.52);
+      ctx.quadraticCurveTo(facing * 20, -drawH * 0.64, facing * 28, -drawH * 0.36);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (spec.skillType === 'ashen_ember_blade') {
+    ctx.save();
+    ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
+    // Rising cinders & blazing magma sword sparks
+    for (let em = 0; em < 4; em++) {
+      const p = (worldTime * 2.1 + em * 0.25 + e.id * 0.15) % 1;
+      const ex = facing * (drawW * 0.28) + Math.sin(worldTime * 5.2 + em * 1.8) * 6;
+      const ey = -drawH * (0.16 + p * 0.65);
+      ctx.globalAlpha = (1 - p) * (isAtk ? 0.94 : 0.72);
+      drawGlintStar(ex, ey, isAtk ? 3.2 : 2.2, '#f97316', '#fde047');
+    }
+    if (isAtk || isDashing || isTelegraph) {
+      const p = isAtk ? Math.sin(atkProg * Math.PI) : 0.75;
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = isAtk ? 4.2 : 2.2;
+      ctx.globalAlpha = p * 0.92;
+      ctx.beginPath();
+      ctx.moveTo(facing * 4, -drawH * 0.86);
+      ctx.quadraticCurveTo(facing * (drawW * 0.62), -drawH * 0.48, facing * (drawW * 0.56), -drawH * 0.1);
+      ctx.stroke();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      drawGlintStar(facing * (drawW * 0.54), -drawH * 0.14, 3.8, '#fb923c', '#fde047');
+    }
+    ctx.restore();
+  } else if (spec.skillType === 'doom_herald_edict') {
+    ctx.save();
+    ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
+    // Dual crimson hex sigils on raised casting hands + golden herald diamond halo
+    for (const side of [-1, 1]) {
+      const hx = facing * (side > 0 ? drawW * 0.34 : -drawW * 0.12);
+      const hy = -drawH * (side > 0 ? 0.68 : 0.58) + Math.sin(worldTime * 11 + side) * 2.0;
+      ctx.globalAlpha = isAtk || isPreShoot ? 0.96 : 0.76;
+      drawGlintStar(hx, hy, isAtk || isPreShoot ? 4.4 : 2.8, '#e11d48', '#fbbf24');
+    }
+    // Swirling crimson herald energy ribbon at hem
+    for (let r = 0; r < 2; r++) {
+      const sw = worldTime * 5.5 + r * Math.PI + e.id;
+      ctx.strokeStyle = r === 0 ? '#e11d48' : '#fbbf24';
+      ctx.lineWidth = isAtk ? 2.2 : 1.4;
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath();
+      ctx.moveTo(-drawW * 0.38, -drawH * 0.14);
+      ctx.quadraticCurveTo(Math.sin(sw) * 14, -drawH * 0.24 - r * 4, drawW * 0.38, -drawH * 0.12);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (spec.skillType === 'eclipse_cataclysm') {
+    ctx.save();
+    ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
+    // Pulsing crimson eclipse chest core + shadow spike flares
+    const pulse = 1 + Math.sin(worldTime * 10 + e.id) * 0.22 + (isAtk || isTelegraph ? 0.42 : 0);
+    const cxCore = facing * (drawW * 0.08);
+    const cyCore = -drawH * 0.6;
+    ctx.globalAlpha = isAtk || isTelegraph ? 0.96 : 0.8;
+    drawGlintStar(cxCore, cyCore, 4.4 * pulse, '#ef4444', '#fb7185');
+    for (const side of [-1, 1]) {
+      const fx = facing * (side > 0 ? drawW * 0.36 : -drawW * 0.34);
+      const fy = -drawH * (isAtk ? 0.46 : 0.34) + Math.sin(worldTime * 14 + side) * 2.0;
+      drawGlintStar(fx, fy, isAtk ? 4.0 : 2.6, '#ef4444', '#fde047');
+    }
+    ctx.restore();
   }
 
   // Predatory Glowing Demon Eye Glint Streak aligned to articulated head position
@@ -1670,8 +1922,16 @@ function renderAssetDemon25D(
     drawTaperCrescent(baseR, 4.6, spec.glow);
     drawTaperCrescent(baseR - 1.2, 2.1, isHellPhase ? spec.secondaryGlow : '#ffffff');
 
-    if (spec.skillType === 'dual_blades' || spec.skillType === 'sand_blades' || spec.skillType === 'crimson_cleaver') {
-      ctx.strokeStyle = spec.skillType === 'sand_blades' ? '#fde047' : spec.rim;
+    if (
+      spec.skillType === 'dual_blades' ||
+      spec.skillType === 'sand_blades' ||
+      spec.skillType === 'crimson_cleaver' ||
+      spec.skillType === 'crystal_scythe' ||
+      spec.skillType === 'ashen_ember_blade' ||
+      spec.skillType === 'eclipse_cataclysm'
+    ) {
+      ctx.strokeStyle =
+        spec.skillType === 'sand_blades' || spec.skillType === 'ashen_ember_blade' ? '#fde047' : spec.rim;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(-facing * 6, -13);
@@ -1707,12 +1967,251 @@ function renderAssetDemon25D(
   }
 }
 
+function renderNightmareWeaver25D(
+  ctx: CanvasRenderingContext2D,
+  e: Enemy,
+  worldTime: number,
+  isHellPhase: boolean
+): void {
+  const cx = e.x + e.w / 2;
+  const footY = e.y + e.h;
+  const facing = e.facing;
+
+  if (e.animState === 'death') {
+    const deathProg = Math.min(1, 1 - Math.max(0, e.deathTimer ?? 0) / 0.38);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - deathProg * 0.9);
+    const burstR = 8 + deathProg * 20;
+    ctx.strokeStyle = '#9333ea';
+    ctx.lineWidth = 2.0 * (1 - deathProg * 0.5);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 + deathProg * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(cx, footY - 16);
+      ctx.lineTo(cx + Math.cos(a) * burstR, footY - 16 + Math.sin(a) * burstR * 0.72);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + e.id;
+      const dist = 4 + deathProg * 20;
+      render3DCrystalParticle(
+        ctx,
+        cx + Math.cos(a) * dist,
+        footY - 16 + Math.sin(a) * dist * 0.65 - deathProg * 8,
+        2.8 * (1 - deathProg * 0.45),
+        worldTime * 2.5,
+        i,
+        i % 2 === 0 ? '#e879f9' : '#9333ea',
+        isHellPhase
+      );
+    }
+    ctx.restore();
+    return;
+  }
+
+  const isStaggered = (e.staggerTimer ?? 0) > 0;
+  const isHurt = e.hurtTimer > 0;
+  const isAtk = (e.attackTimer > 0 || e.animState === 'attack') && !isStaggered;
+  const isPreShoot = !isStaggered && e.shootCooldown > 0 && e.shootCooldown < 0.42;
+  const isTelegraph = !isStaggered && (e.specialState === 'telegraph' || isPreShoot);
+  const atkProg = isAtk ? Math.max(0, Math.min(1, 1 - e.attackTimer / 0.46)) : 0;
+  const hoverY = isStaggered ? 1.5 : Math.sin(worldTime * 6.2 + e.id) * 3.4 - 9.0;
+  const jitterX = isStaggered ? Math.sin(worldTime * 50 + e.id) * 1.5 : 0;
+  const bodyY = footY - 18 + hoverY;
+
+  // Ground shadow
+  ctx.save();
+  ctx.fillStyle = isHellPhase ? 'rgba(5, 1, 7, 0.58)' : 'rgba(4, 6, 18, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(cx + jitterX * 0.5, footY + 0.5, 13.5, 3.0, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Rotating diamond ground sigil
+  ctx.save();
+  ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
+  ctx.strokeStyle = '#9333ea';
+  ctx.globalAlpha = 0.52;
+  ctx.lineWidth = 1.25;
+  const rRot = worldTime * 2.1 + e.id;
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const a = rRot + (i * Math.PI) / 2;
+    const px = cx + Math.cos(a) * 13.5;
+    const py = footY - 0.5 + Math.sin(a) * 4.8;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(cx + jitterX, bodyY);
+  const tilt = isStaggered ? -facing * 0.2 : isAtk ? facing * 0.18 * Math.sin(atkProg * Math.PI) : Math.sin(worldTime * 3.8 + e.id) * 0.06;
+  ctx.rotate(tilt);
+
+  // Back 3 articulated spider legs + purple silk threads weaving between joints
+  const legDefs = [
+    { side: -1, ox: -5, oy: -4, kx: -14, ky: -12, tx: -18, ty: 8, phase: 0.0 },
+    { side: -1, ox: -6, oy: 0, kx: -17, ky: -4, tx: -20, ty: 15, phase: 1.4 },
+    { side: -1, ox: -4, oy: 4, kx: -12, ky: 6, tx: -14, ty: 20, phase: 2.7 },
+    { side: 1, ox: 5, oy: -4, kx: 15, ky: -11, tx: 19, ty: 7, phase: 0.7 },
+    { side: 1, ox: 6, oy: 0, kx: 18, ky: -3, tx: 22, ty: 14, phase: 2.1 },
+    { side: 1, ox: 4, oy: 4, kx: 13, ky: 6, tx: 15, ty: 20, phase: 3.4 },
+  ];
+
+  // Trailing silk threads under body
+  ctx.save();
+  ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
+  for (let s = 0; s < 3; s++) {
+    const sw = Math.sin(worldTime * 7.2 + s * 1.9 + e.id) * 4.5;
+    ctx.strokeStyle = s === 1 ? '#f0abfc' : '#a855f7';
+    ctx.globalAlpha = isAtk || isTelegraph ? 0.88 : 0.62;
+    ctx.lineWidth = s === 1 ? 1.4 : 1.05;
+    ctx.beginPath();
+    ctx.moveTo((s - 1) * 4, 4);
+    ctx.quadraticCurveTo((s - 1) * 7 + sw, 13, (s - 1) * 9 - sw * 0.6, 22);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Draw articulated spider limbs (layer 0 = far, layer 1 = near)
+  for (const leg of legDefs) {
+    const swing = Math.sin(worldTime * (isAtk ? 15 : 8.2) + leg.phase + e.id) * (isAtk ? 5.2 : 2.8);
+    const strikeReach = isAtk && leg.side === facing ? Math.sin(atkProg * Math.PI) * 7.5 : 0;
+    const kx = leg.kx + swing * 0.45 + strikeReach * facing * 0.5;
+    const ky = leg.ky - Math.abs(swing) * 0.6 - strikeReach * 0.45;
+    const tx = leg.tx + swing * 0.75 + strikeReach * facing;
+    const ty = leg.ty + Math.cos(worldTime * 7.5 + leg.phase) * 2.2 - strikeReach * 0.2;
+
+    // 2.5D depth outline
+    ctx.strokeStyle = '#07020f';
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(leg.ox, leg.oy);
+    ctx.lineTo(kx, ky);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+
+    // Dark obsidian-violet chitin segment
+    ctx.strokeStyle = isHurt && Math.floor(worldTime * 30) % 2 === 0 ? '#fb923c' : '#3b0764';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Inner bright purple highlight & claw tip
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.moveTo(leg.ox, leg.oy - 0.5);
+    ctx.lineTo(kx, ky - 0.6);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+
+    ctx.fillStyle = '#f0abfc';
+    ctx.beginPath();
+    ctx.moveTo(tx, ty - 2.0);
+    ctx.lineTo(tx + 2.0, ty);
+    ctx.lineTo(tx, ty + 2.0);
+    ctx.lineTo(tx - 2.0, ty);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Pulsing shadow abdomen behind carapace
+  ctx.fillStyle = '#0c0318';
+  ctx.strokeStyle = '#7e22ce';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-facing * 3, -9);
+  ctx.lineTo(-facing * 11, -3);
+  ctx.lineTo(-facing * 9, 7);
+  ctx.lineTo(-facing * 1, 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Main floating shadow-spider carapace
+  ctx.fillStyle = isHurt && Math.floor(worldTime * 30) % 2 === 0 ? '#fb923c' : '#1e0836';
+  ctx.strokeStyle = '#e879f9';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(0, -10);
+  ctx.lineTo(facing * 8, -5);
+  ctx.lineTo(facing * 9, 3);
+  ctx.lineTo(0, 8);
+  ctx.lineTo(-facing * 7, 3);
+  ctx.lineTo(-facing * 6, -5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Central Nightmare Amethyst Core
+  const coreR = (isAtk || isTelegraph ? 4.2 : 3.0) + Math.sin(worldTime * 11 + e.id) * 0.7;
+  ctx.fillStyle = '#a855f7';
+  ctx.beginPath();
+  ctx.moveTo(0, -coreR);
+  ctx.lineTo(coreR, 0);
+  ctx.lineTo(0, coreR);
+  ctx.lineTo(-coreR, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#f5d0fe';
+  ctx.fillRect(-1.1, -1.1, 2.2, 2.2);
+
+  // Crown horns + 4 Glowing Crimson-Violet Spider Eyes
+  ctx.fillStyle = '#4c1d95';
+  ctx.beginPath();
+  ctx.moveTo(-3, -8);
+  ctx.lineTo(-7, -16);
+  ctx.lineTo(-1, -10);
+  ctx.moveTo(3, -8);
+  ctx.lineTo(7, -16);
+  ctx.lineTo(1, -10);
+  ctx.fill();
+
+  const eyeOffsets: Array<[number, number, string]> = [
+    [facing * 3.5, -4.5, '#f43f5e'],
+    [facing * 6.2, -3.5, '#f0abfc'],
+    [facing * 4.5, -1.5, '#fb7185'],
+    [facing * 7.0, -1.0, '#f43f5e'],
+  ];
+  for (const [ex, ey, col] of eyeOffsets) {
+    ctx.fillStyle = col;
+    ctx.fillRect(ex - 1, ey - 1, 2, 2);
+  }
+
+  // Telegraph or Attack Magic Thread Volley Flare
+  if (isTelegraph || isAtk) {
+    ctx.save();
+    ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
+    ctx.strokeStyle = isTelegraph ? '#fde047' : '#e879f9';
+    ctx.lineWidth = isAtk ? 2.2 : 1.5;
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(facing * 8, -2);
+    ctx.quadraticCurveTo(facing * 18, -10 + Math.sin(worldTime * 22) * 4, facing * 26, -2);
+    ctx.moveTo(facing * 8, 2);
+    ctx.quadraticCurveTo(facing * 18, 10 - Math.sin(worldTime * 22) * 4, facing * 26, 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 export function renderEnemy25D(
   ctx: CanvasRenderingContext2D,
   e: Enemy,
   worldTime: number,
   isHellPhase = false
 ): void {
+  if (e.kind === 'nightmare_weaver') {
+    renderNightmareWeaver25D(ctx, e, worldTime, isHellPhase);
+    return;
+  }
   if (isAssetDemonKind(e.kind)) {
     const assetSpec = getAssetDemonSpec(e.kind);
     const asset = getLoadedDemonAsset(e.kind);

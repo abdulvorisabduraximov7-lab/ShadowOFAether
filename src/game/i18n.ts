@@ -225,6 +225,7 @@ export interface TranslationBundle {
   spellCataclysmSummary: string;
   gachaPhase2Locked: string;
   gachaBannerLocked: string;
+  gachaAllOwnedInTier: string;
   notEnoughDiamonds: string;
   fallenWhisper: string;
   profileTitle: string;
@@ -429,6 +430,7 @@ type ExtendedUiKeys =
   | 'keyDash'
   | 'gachaPhase2Locked'
   | 'gachaBannerLocked'
+  | 'gachaAllOwnedInTier'
   | 'notEnoughDiamonds'
   | 'fallenWhisper'
   | 'profileTitle'
@@ -3458,6 +3460,7 @@ const EXTENDED_UI_EN: ExtendedUiTranslation = {
   keyDash: 'Swift Aether Dash (Dodge)',
   gachaPhase2Locked: 'Unlock Phase 2 (The Hell) first to open this Gacha!',
   gachaBannerLocked: '{name} is currently locked ({time})',
+  gachaAllOwnedInTier: 'All swords in this tier have already dropped! Duplicates are disabled.',
   notEnoughDiamonds: "You don't have enough diamonds!",
   fallenWhisper: 'The Aether shard endures, Kael.',
   profileTitle: 'PROFILE',
@@ -3650,6 +3653,7 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     keyDash: 'Tezkor Uchish / Dash (Chapga / O‘ngga)',
     gachaPhase2Locked: 'Phase 2 (The Hell) ochilmaguncha bu gacha yopiq!',
     gachaBannerLocked: '{name} hozircha qulflangan ({time})',
+    gachaAllOwnedInTier: 'Bu darajadagi barcha qilichlar allaqachon tushgan! Qayta tushmaydi.',
     notEnoughDiamonds: "Diamondlaringiz yetarli emas!",
     fallenWhisper: 'Aether parchasi hali tirik, Kael.',
     profileTitle: 'PROFIL',
@@ -3839,6 +3843,7 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     keyDash: 'Быстрый Рывок (Уклонение)',
     gachaPhase2Locked: 'Сначала откройте 2-ю фазу (The Hell), чтобы открыть этот баннер!',
     gachaBannerLocked: '{name} сейчас заблокирован ({time})',
+    gachaAllOwnedInTier: 'Все клинки этого ранга уже получены! Повторные выпадения отключены.',
     notEnoughDiamonds: 'Недостаточно алмазов!',
     fallenWhisper: 'Осколок Эфира всё ещё жив, Каэль.',
     profileTitle: 'ПРОФИЛЬ',
@@ -4028,6 +4033,7 @@ const EXTENDED_UI_OVERRIDES: Partial<Record<LanguageCode, ExtendedUiTranslation>
     keyDash: 'Hızlı Aether Atılımı (Kaçış)',
     gachaPhase2Locked: 'Bu gachayı açmak için önce Phase 2 (The Hell) kilidini açın!',
     gachaBannerLocked: '{name} şu anda kilitli ({time})',
+    gachaAllOwnedInTier: 'Bu kademedeki tüm kılıçlar zaten düştü! Tekrar düşmez.',
     notEnoughDiamonds: 'Yeterli elmasınız yok!',
     fallenWhisper: 'Aether parçası hâlâ ayakta, Kael.',
     profileTitle: 'PROFİL',

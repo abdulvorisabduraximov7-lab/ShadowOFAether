@@ -11,12 +11,15 @@ import {
   Minimize2,
   PanelRightClose,
   PanelRightOpen,
+  Play,
+  Shield,
   Sparkles,
   Sword,
   Swords,
   Trophy,
   Wind,
   X,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -27,16 +30,24 @@ import {
   renderHeroKael25DFrontGauntlet,
 } from '../game/hero25d';
 import type { LanguageCode, TranslationBundle } from '../game/i18n';
+import { LEVELS } from '../game/levels';
 import type { PlayerRaceId } from '../game/races';
 import type { PlayerRankId } from '../game/ranks';
 import {
+  ARMORS,
   BOSS_TROPHIES,
   DEMON_VITALITY_COST,
+  SANCTUARY_BLESSINGS,
   SANCTUARY_DECORATIONS,
   SANCTUARY_ROOMS,
   SWORD_COLLECTIONS_9,
+  TRAINING_CRYSTAL_BOUNTIES,
   computeSanctuaryBonuses,
+  getArmorById,
+  getMaxActiveBlessings,
   getRoomUpgradeCost,
+  type ActiveSanctuaryBlessings,
+  type SanctuaryBlessingId,
   type SanctuaryRoomId,
   type SanctuaryRoomLevels,
   type SwordCollectionId,
@@ -58,13 +69,24 @@ interface SanctuaryModalProps {
   demonVitalityUnlocked: boolean;
   ownedSwords: string[];
   equippedSwordId: string;
+  ownedArmors: string[];
+  equippedArmorId: string;
   defeatedBosses: string[];
+  clearedLevels: number[];
+  phase2Unlocked: boolean;
   sanctuaryRooms: SanctuaryRoomLevels;
   sanctuaryDecorations: string[];
+  activeBlessings: ActiveSanctuaryBlessings;
+  claimedTrainingBounties: string[];
   onUpgradeRoom: (roomId: SanctuaryRoomId) => void;
   onUnlockDemonVitality: () => void;
   onBuyDecoration: (decorationId: string) => void;
+  onBuyArmor: (armorId: string) => void;
+  onEquipArmor: (armorId: string) => void;
   onEquipSword: (swordId: string) => void;
+  onActivateBlessing: (blessingId: SanctuaryBlessingId) => void;
+  onClaimTrainingBounty: (bountyId: string) => number;
+  onLaunchWorld: (worldIndex: number) => void;
   onOpenAchievements: () => void;
   onClose: () => void;
 }
@@ -189,6 +211,29 @@ interface IndoorEmber {
   warm: boolean;
 }
 
+interface ShockwaveRing {
+  vx: number;
+  vy: number;
+  color: string;
+  maxRadius: number;
+  life: number;
+  maxLife: number;
+}
+
+interface SlashEcho {
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  radius: number;
+  startAng: number;
+  endAng: number;
+  color: string;
+  accentColor: string;
+  life: number;
+  maxLife: number;
+  isBurst: boolean;
+}
+
 type NearInteractiveTarget =
   | { kind: 'wing'; wingId: SanctuaryRoomId }
   | { kind: 'dummy' }
@@ -196,6 +241,8 @@ type NearInteractiveTarget =
   | { kind: 'hearth' }
   | { kind: 'library' }
   | { kind: 'collection'; collectionId: SwordCollectionId };
+
+type DrawerTab = 'hub' | 'armory' | 'wings' | 'portal';
 
 export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
   lang,
@@ -207,38 +254,57 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
   demonVitalityUnlocked,
   ownedSwords,
   equippedSwordId,
+  ownedArmors,
+  equippedArmorId,
   defeatedBosses,
+  clearedLevels,
+  phase2Unlocked,
   sanctuaryRooms,
   sanctuaryDecorations,
+  activeBlessings,
+  claimedTrainingBounties,
   onUpgradeRoom,
   onUnlockDemonVitality,
   onBuyDecoration,
+  onBuyArmor,
+  onEquipArmor,
   onEquipSword,
+  onActivateBlessing,
+  onClaimTrainingBounty,
+  onLaunchWorld,
   onOpenAchievements,
   onClose,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [selectedWing, setSelectedWing] = useState<SanctuaryRoomId>('hall');
   const [selectedCollectionId, setSelectedCollectionId] = useState<SwordCollectionId | null>(null);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('hub');
+  const [panelOpen, setPanelOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 900 : true
+  );
   const [swordSearch, setSwordSearch] = useState('');
   const [zoom, setZoom] = useState(0.8);
   const [loreNote, setLoreNote] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
   );
   const [hudStats, setHudStats] = useState<{
     combo: number;
+    maxCombo: number;
     totalHits: number;
     peakHit: number;
+    totalDamage: number;
     blessingActive: boolean;
     warmthActive: boolean;
     insightActive: boolean;
     nearLabel: string;
   }>({
     combo: 0,
+    maxCombo: 0,
     totalHits: 0,
     peakHit: 0,
+    totalDamage: 0,
     blessingActive: false,
     warmthActive: false,
     insightActive: false,
@@ -255,6 +321,11 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
     [isUz, isRu, isTr]
   );
 
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const effectiveRooms = useMemo<SanctuaryRoomLevels>(() => {
     if (!isOwner) return sanctuaryRooms;
     return {
@@ -267,16 +338,35 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
     };
   }, [isOwner, sanctuaryRooms]);
 
+  const maxBlessingSlots = useMemo(
+    () => (isOwner ? 4 : getMaxActiveBlessings(effectiveRooms)),
+    [isOwner, effectiveRooms]
+  );
+
   const bonuses = useMemo(
     () =>
       computeSanctuaryBonuses(
         effectiveRooms,
         isOwner ? SANCTUARY_DECORATIONS.length : sanctuaryDecorations.length,
         isOwner ? BOSS_TROPHIES.length : defeatedBosses.length,
-        isOwner || demonVitalityUnlocked
+        isOwner || demonVitalityUnlocked,
+        equippedArmorId,
+        activeBlessings,
+        nowTick
       ),
-    [effectiveRooms, isOwner, sanctuaryDecorations.length, defeatedBosses.length, demonVitalityUnlocked]
+    [
+      effectiveRooms,
+      isOwner,
+      sanctuaryDecorations.length,
+      defeatedBosses.length,
+      demonVitalityUnlocked,
+      equippedArmorId,
+      activeBlessings,
+      nowTick,
+    ]
   );
+
+  const equippedArmor = useMemo(() => getArmorById(equippedArmorId), [equippedArmorId]);
 
   // All 9 separate Sword Collection inventories (Common .. Immortal, Divine, Demon)
   const collectionBuckets = useMemo(() => {
@@ -374,15 +464,22 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
     dummyHitTimer: 0,
     dummyHitShake: 0,
     dummyCombo: 0,
+    maxCombo: 0,
     dummyComboReset: 0,
     totalHits: 0,
     peakHit: 0,
+    totalDamage: 0,
     blessingTimer: 0,
     blessingWave: 0,
     hearthWarmthTimer: 0,
     insightTimer: 0,
     forgeHammerWave: 0,
     portalPulseWave: 0,
+    luminaX: -0.06,
+    luminaY: 0.19,
+    luminaReactTimer: 0,
+    luminaTrailTimer: 0,
+    idleRestTime: 0,
     keys: new Set<string>(),
     nearTarget: { kind: 'wing', wingId: 'hall' } as NearInteractiveTarget,
     highlightedCollectionId: null as SwordCollectionId | null,
@@ -390,6 +487,8 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
     afterimages: [] as AfterimageGhost[],
     floatingDmgs: [] as FloatingDmg[],
     floatingGlyphs: [] as FloatingGlyph[],
+    shockwaves: [] as ShockwaveRing[],
+    slashEchoes: [] as SlashEcho[],
     clickRipple: null as { vx: number; vy: number; life: number } | null,
     indoorEmbers: Array.from({ length: 56 }, (_, i) => ({
       vx: (((Math.sin(i * 19.31) * 43758.5453) % 1 + 1) % 1 - 0.5) * 1.56,
@@ -410,6 +509,8 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
     defeatedBosses,
     ownedSwords,
     equippedSwordId,
+    equippedArmor,
+    currentRankId,
     isOwner,
     selectedRace,
     selectedWing,
@@ -424,6 +525,8 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
     defeatedBosses,
     ownedSwords,
     equippedSwordId,
+    equippedArmor,
+    currentRankId,
     isOwner,
     selectedRace,
     selectedWing,
@@ -452,6 +555,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
   const activateLibraryInsight = useCallback(() => {
     const sim = simRef.current;
     sim.insightTimer = 12.0;
+    onActivateBlessing('library');
     audio.playSfx('sanctuaryBlessing');
     spawnRoomBurst(LIBRARY_POS.vx, LIBRARY_POS.vy - 0.04, '#c084fc', 28);
     const glyphs = ['✦', '◈', '✧', '❂', '❖'];
@@ -466,34 +570,67 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         maxLife: 1.5,
       });
     }
-    const eqSword = getSwordById(latestDataRef.current.equippedSwordId) ?? SWORDS[0];
     setLoreNote(
       pickLoc(
-        `Kutubxona Zakovati Faol (+30% Krit, 12s): "${eqSword.name}" (${eqSword.damageBonus} DMG) · ${latestDataRef.current.ownedSwords.length}/${SWORDS.length} qilich`,
-        `Scholar's Insight Active (+30% Crit, 12s): "${eqSword.name}" (+${eqSword.damageBonus} DMG) · ${latestDataRef.current.ownedSwords.length}/${SWORDS.length} blades`,
-        `Мудрость Библиотеки (+30% Крит, 12с): "${eqSword.name}" (+${eqSword.damageBonus} DMG) · ${latestDataRef.current.ownedSwords.length}/${SWORDS.length} мечей`,
-        `Kütüphane Bilgeliği (+%30 Kritik, 12sn): "${eqSword.name}" (+${eqSword.damageBonus} DMG)`
+        `Kutubxona Duosi Faol (10 daq): Barcha dunyolarda +10% Krit & Bosslarga +15% Zarar!`,
+        `Scholar's Blessing Active (10m): +10% Crit & +15% Boss Damage in all worlds!`,
+        `Благословение Библиотеки (10 мин): +10% Крит и +15% Урон по боссам!`,
+        `Kütüphane Kutsaması (10 dk): +%10 Kritik ve Bosslara +%15 Hasar!`
       )
     );
     setHudStats((prev) => ({ ...prev, insightActive: true }));
-  }, [pickLoc, spawnRoomBurst]);
+  }, [onActivateBlessing, pickLoc, spawnRoomBurst]);
 
   const activateWellspring = useCallback(() => {
     const sim = simRef.current;
     sim.blessingTimer = 12.0;
     sim.blessingWave = 1.0;
+    onActivateBlessing('wellspring');
     audio.playSfx('sanctuaryBlessing');
     spawnRoomBurst(WELLSPRING_POS.vx, WELLSPRING_POS.vy - 0.03, '#22d3ee', 32);
+    setLoreNote(
+      pickLoc(
+        `Favvora Duosi Faol (10 daq): Janglarda +2.5 MP/s tiklanish & -15% Dash kutish!`,
+        `Wellspring Blessing Active (10m): +2.5 MP/s Regen & -15% Dash Cooldown in battle!`,
+        `Поток Источника (10 мин): +2.5 MP/с реген и -15% откат рывка в бою!`,
+        `Çeşme Kutsaması (10 dk): +2.5 MP/sn Yenileme ve -%15 Atılma Bekleme!`
+      )
+    );
     setHudStats((prev) => ({ ...prev, blessingActive: true }));
-  }, [spawnRoomBurst]);
+  }, [onActivateBlessing, pickLoc, spawnRoomBurst]);
 
   const activateHearth = useCallback(() => {
     const sim = simRef.current;
     sim.hearthWarmthTimer = 12.0;
+    onActivateBlessing('hearth');
     audio.playSfx('shrine');
     spawnRoomBurst(HEARTH_POS.vx, HEARTH_POS.vy + 0.02, '#fb923c', 30);
+    setLoreNote(
+      pickLoc(
+        `Kamin Duosi Faol (10 daq): Janglarda +1.8 HP/s tiklanish & har o‘ldirishda +4 HP!`,
+        `Hearth Blessing Active (10m): +1.8 HP/s Regen & +4 HP on every kill in battle!`,
+        `Тепло Очага (10 мин): +1.8 HP/с реген и +4 HP за убийство в бою!`,
+        `Şömine Kutsaması (10 dk): +1.8 HP/sn Yenileme ve öldürmede +4 HP!`
+      )
+    );
     setHudStats((prev) => ({ ...prev, warmthActive: true }));
-  }, [spawnRoomBurst]);
+  }, [onActivateBlessing, pickLoc, spawnRoomBurst]);
+
+  const activateForgeOverdrive = useCallback(() => {
+    const sim = simRef.current;
+    sim.forgeHammerWave = 1.0;
+    onActivateBlessing('forge');
+    audio.playSfx('sanctuaryBlessing');
+    spawnRoomBurst(-0.66, 0.34, '#fbbf24', 28);
+    setLoreNote(
+      pickLoc(
+        `Temirxona Duosi Faol (10 daq): +15% Barcha Zarar & +25% bonus Olmos tushishi!`,
+        `Forge Blessing Active (10m): +15% All Damage & +25% Bonus Diamond Drop Chance!`,
+        `Жар Кузницы (10 мин): +15% Урон и +25% шанс бонусных алмазов!`,
+        `Ocak Kutsaması (10 dk): +%15 Hasar ve +%25 Ek Elmas Şansı!`
+      )
+    );
+  }, [onActivateBlessing, pickLoc, spawnRoomBurst]);
 
   const triggerSwordAttack = useCallback(
     (castBurst = false) => {
@@ -508,6 +645,19 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         sim.castTimer = 0.56;
         audio.playSfx('aetherBurst');
         spawnRoomBurst(sim.px, sim.py, eqSword.glowColor, 24);
+        sim.slashEchoes.push({
+          vx: sim.px,
+          vy: sim.py,
+          facing: sim.facing,
+          radius: 44,
+          startAng: 0,
+          endAng: Math.PI * 2,
+          color: eqSword.glowColor,
+          accentColor: eqSword.accentColor,
+          life: 0.44,
+          maxLife: 0.44,
+          isBurst: true,
+        });
       } else {
         const nextStep = ((sim.comboStep + 1) % 4) as 0 | 1 | 2 | 3;
         sim.comboStep = nextStep;
@@ -515,6 +665,22 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         sim.attacking = true;
         sim.slashProg = 0;
         audio.playSwordSwing(eqSword.rarity, eqSword.element, nextStep, eqSword.abilityKind);
+        const baseDir = sim.facing === 1 ? -0.35 : Math.PI - 0.35;
+        const arcSpan = nextStep === 3 ? 2.15 : 1.55;
+        const tilt = (nextStep % 2 === 0 ? -1 : 1) * 0.25;
+        sim.slashEchoes.push({
+          vx: sim.px,
+          vy: sim.py,
+          facing: sim.facing,
+          radius: nextStep === 3 ? 35 : 29,
+          startAng: baseDir + tilt - arcSpan * 0.5,
+          endAng: baseDir + tilt + arcSpan * 0.5,
+          color: eqSword.glowColor,
+          accentColor: eqSword.accentColor,
+          life: 0.36,
+          maxLife: 0.36,
+          isBurst: false,
+        });
       }
 
       const distToDummy = Math.hypot(
@@ -523,7 +689,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
       );
       if (distToDummy < (castBurst ? 0.34 : 0.26)) {
         const b = latestDataRef.current.bonuses;
-        const baseDmg = 34 + eqSword.damageBonus;
+        const baseDmg = 34 + eqSword.damageBonus + b.bonusDamageFlat;
         const critChance = (5 + b.bonusCritPct + (sim.insightTimer > 0 ? 30 : 0)) / 100;
         const isCrit = Math.random() < critChance;
         const mult =
@@ -534,10 +700,13 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
 
         sim.dummyHitTimer = 0.26;
         sim.dummyHitShake = 1;
+        sim.luminaReactTimer = 0.65;
         sim.dummyCombo += 1;
+        sim.maxCombo = Math.max(sim.maxCombo, sim.dummyCombo);
         sim.dummyComboReset = 3.2;
         sim.totalHits += 1;
         sim.peakHit = Math.max(sim.peakHit, dmg);
+        sim.totalDamage += dmg;
 
         audio.playSfx(isCrit ? 'crit' : 'sanctuaryDummyHit');
         spawnRoomBurst(
@@ -546,6 +715,14 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           isCrit ? '#fde047' : eqSword.glowColor,
           isCrit ? 22 : 14
         );
+        sim.shockwaves.push({
+          vx: TRAINING_CRYSTAL_POS.vx,
+          vy: TRAINING_CRYSTAL_POS.vy,
+          color: isCrit ? '#fde047' : eqSword.glowColor,
+          maxRadius: isCrit ? 68 : 44,
+          life: 0.45,
+          maxLife: 0.45,
+        });
         sim.floatingDmgs.push({
           id: sim.nextDmgId++,
           vx: TRAINING_CRYSTAL_POS.vx + (Math.random() - 0.5) * 0.05,
@@ -559,8 +736,10 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         setHudStats((prev) => ({
           ...prev,
           combo: sim.dummyCombo,
+          maxCombo: sim.maxCombo,
           totalHits: sim.totalHits,
           peakHit: sim.peakHit,
+          totalDamage: sim.totalDamage,
         }));
       }
     },
@@ -616,21 +795,27 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
       audio.playSfx('ui');
       setSelectedCollectionId(nt.collectionId);
       setSelectedWing('armory');
+      setDrawerTab('armory');
       setPanelOpen(true);
       return;
     }
     if (nt.wingId === 'trophy_vault') {
       sim.portalPulseWave = 1.0;
       spawnRoomBurst(0, -0.57, '#e879f9', 30);
+      setDrawerTab('portal');
     } else if (nt.wingId === 'forge') {
-      sim.forgeHammerWave = 1.0;
-      spawnRoomBurst(-0.66, 0.34, '#fb923c', 24);
+      activateForgeOverdrive();
+      setDrawerTab('wings');
+    } else if (nt.wingId === 'armory') {
+      setDrawerTab('armory');
+    } else {
+      setDrawerTab('wings');
     }
     audio.playSfx('ui');
     setSelectedCollectionId(null);
     setSelectedWing(nt.wingId);
     setPanelOpen(true);
-  }, [activateHearth, activateLibraryInsight, activateWellspring, spawnRoomBurst, triggerSwordAttack]);
+  }, [activateForgeOverdrive, activateHearth, activateLibraryInsight, activateWellspring, spawnRoomBurst, triggerSwordAttack]);
 
   // Keyboard controls inside Cozy Walled Sanctuary
   useEffect(() => {
@@ -643,6 +828,11 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         e.stopPropagation();
         audio.playSfx('uiClose');
         onClose();
+        return;
+      }
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        setPanelOpen((p) => !p);
         return;
       }
       if (
@@ -687,6 +877,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
     const node = getWingNode(wingId);
     setSelectedCollectionId(null);
     setSelectedWing(wingId);
+    setDrawerTab(wingId === 'armory' ? 'armory' : wingId === 'trophy_vault' ? 'portal' : 'wings');
     setPanelOpen(true);
     audio.playSfx('ui');
     if (wingId === 'trophy_vault') {
@@ -704,6 +895,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
     if (!col) return;
     setSelectedCollectionId(colId);
     setSelectedWing('armory');
+    setDrawerTab('armory');
     setPanelOpen(true);
     audio.playSfx('ui');
     const standOffset = col.vx === 0 ? 0 : col.vx < 0 ? 0.085 : -0.085;
@@ -799,6 +991,98 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
       ctx.lineTo(6, -29);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
+    };
+
+    const drawFireBrazier = (
+      x: number,
+      y: number,
+      tSec: number,
+      scale = 1,
+      phase = 0
+    ) => {
+      const flicker = 0.88 + Math.sin(tSec * 8.4 + phase) * 0.14;
+      const sway = Math.sin(tSec * 6.2 + phase * 1.3) * 2.2;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+
+      // Shadow beneath forged iron tripod
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 11, 4.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Fiery radial aura around flames
+      const fg = ctx.createRadialGradient(0, -20, 2, 0, -20, 30 * flicker);
+      fg.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
+      fg.addColorStop(0.32, 'rgba(249, 115, 22, 0.54)');
+      fg.addColorStop(0.7, 'rgba(220, 38, 38, 0.18)');
+      fg.addColorStop(1, 'transparent');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(0, -20, 30 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tripod iron legs & central shaft
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-7, 1);
+      ctx.lineTo(-3, -12);
+      ctx.moveTo(7, 1);
+      ctx.lineTo(3, -12);
+      ctx.moveTo(0, 2);
+      ctx.lineTo(0, -13);
+      ctx.stroke();
+
+      // Forged iron bowl with brass band
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(-10, -17);
+      ctx.lineTo(10, -17);
+      ctx.lineTo(6.5, -10);
+      ctx.lineTo(-6.5, -10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing ember coals bed
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.ellipse(0, -17, 8, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Outer crimson-orange flame tongue
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.moveTo(-7, -17);
+      ctx.quadraticCurveTo(-8, -26, sway, -34 * flicker);
+      ctx.quadraticCurveTo(8, -26, 7, -17);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner bright yellow-gold flame core
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(-3.8, -17);
+      ctx.quadraticCurveTo(-4, -23, sway * 0.65, -27.5 * flicker);
+      ctx.quadraticCurveTo(4, -23, 3.8, -17);
+      ctx.closePath();
+      ctx.fill();
+
+      // Rising fiery sparks
+      for (let s = 0; s < 3; s++) {
+        const p = ((tSec * 0.9 + phase * 0.3 + s * 0.33) % 1);
+        const sx = Math.sin(tSec * 5 + s * 2.1 + phase) * 4.5;
+        const sy = -22 - p * 18;
+        ctx.fillStyle = `rgba(253, 224, 71, ${(1 - p) * 0.85})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.3 * (1 - p * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     };
 
@@ -1210,6 +1494,8 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         sanctuaryDecorations: decos,
         defeatedBosses: bosses,
         equippedSwordId: eqId,
+        equippedArmor: eqArmor,
+        currentRankId: rankIdNow,
         isOwner: ownerAcc,
         selectedWing: selWing,
         selectedCollectionId: selColId,
@@ -1225,6 +1511,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
       if (sim.blessingWave > 0) sim.blessingWave = Math.max(0, sim.blessingWave - dt * 1.05);
       if (sim.portalPulseWave > 0) sim.portalPulseWave = Math.max(0, sim.portalPulseWave - dt * 0.9);
       if (sim.forgeHammerWave > 0) sim.forgeHammerWave = Math.max(0, sim.forgeHammerWave - dt * 1.1);
+      if (sim.luminaReactTimer > 0) sim.luminaReactTimer = Math.max(0, sim.luminaReactTimer - dt);
       if (sim.blessingTimer > 0) sim.blessingTimer = Math.max(0, sim.blessingTimer - dt);
       if (sim.hearthWarmthTimer > 0) sim.hearthWarmthTimer = Math.max(0, sim.hearthWarmthTimer - dt);
       if (sim.insightTimer > 0) sim.insightTimer = Math.max(0, sim.insightTimer - dt);
@@ -1330,6 +1617,30 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         }
       }
 
+      // Lumina Aether Spirit Companion spring-follow + meditation tracking
+      const targetLuminaX = sim.px - sim.facing * 0.065 + Math.cos(tSec * 1.6) * 0.02;
+      const targetLuminaY = sim.py - 0.055 + Math.sin(tSec * 2.3) * 0.014;
+      sim.luminaX += (targetLuminaX - sim.luminaX) * Math.min(1, dt * 4.2);
+      sim.luminaY += (targetLuminaY - sim.luminaY) * Math.min(1, dt * 4.2);
+      sim.luminaTrailTimer += dt;
+      if (sim.luminaTrailTimer >= 0.16 && sim.bursts.length < 130) {
+        sim.luminaTrailTimer = 0;
+        sim.bursts.push({
+          vx: sim.luminaX + (Math.random() - 0.5) * 0.01,
+          vy: sim.luminaY - 0.02,
+          life: 0.55,
+          maxLife: 0.55,
+          color: sim.luminaReactTimer > 0 ? '#fde047' : '#67e8f9',
+          size: 1.5,
+          riseSpeed: 10,
+        });
+      }
+      if (!isMoving && !sim.attacking && sim.castTimer <= 0) {
+        sim.idleRestTime += dt;
+      } else {
+        sim.idleRestTime = 0;
+      }
+
       // Smooth Camera Follow softly weighted toward Citadel center when zoomed out so ALL walls frame cleanly
       const centerWeight = sim.zoom <= 0.9 ? 0.52 : 0.16;
       const targetCamX = sim.px * (1 - centerWeight);
@@ -1418,8 +1729,10 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         setHudStats((prev) => {
           if (
             prev.combo === sim.dummyCombo &&
+            prev.maxCombo === sim.maxCombo &&
             prev.totalHits === sim.totalHits &&
             prev.peakHit === sim.peakHit &&
+            prev.totalDamage === sim.totalDamage &&
             prev.blessingActive === blessingNow &&
             prev.warmthActive === warmthNow &&
             prev.insightActive === insightNow &&
@@ -1429,8 +1742,10 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           }
           return {
             combo: sim.dummyCombo,
+            maxCombo: sim.maxCombo,
             totalHits: sim.totalHits,
             peakHit: sim.peakHit,
+            totalDamage: sim.totalDamage,
             blessingActive: blessingNow,
             warmthActive: warmthNow,
             insightActive: insightNow,
@@ -1605,6 +1920,24 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           ctx.arc(0, 0, rx * 0.42, 0, Math.PI * 2);
           ctx.stroke();
           ctx.setLineDash([]);
+          // Counter-rotating constellation spokes & diamond nodes
+          ctx.rotate(-tSec * 0.72);
+          ctx.strokeStyle = 'rgba(167, 139, 250, 0.45)';
+          ctx.lineWidth = 1.2;
+          for (let sp = 0; sp < 4; sp++) {
+            const ang = (sp * Math.PI) / 4;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ang) * -rx * 0.52, Math.sin(ang) * -rx * 0.52);
+            ctx.lineTo(Math.cos(ang) * rx * 0.52, Math.sin(ang) * rx * 0.52);
+            ctx.stroke();
+          }
+          for (let n = 0; n < 8; n++) {
+            const ang = (n * Math.PI) / 4;
+            ctx.fillStyle = n % 2 === 0 ? '#fde047' : '#67e8f9';
+            ctx.beginPath();
+            ctx.arc(Math.cos(ang) * rx * 0.56, Math.sin(ang) * rx * 0.56, 2.8 * sim.zoom, 0, Math.PI * 2);
+            ctx.fill();
+          }
           ctx.restore();
 
           if (sim.blessingWave > 0) {
@@ -1619,6 +1952,26 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         ctx.restore();
       }
 
+      // Volumetric Astral Light Beams pouring across the Sanctuary courtyard
+      ctx.save();
+      const rayOrigin = toScreen(0, -0.62);
+      for (const offset of [-0.28, 0.04, 0.34]) {
+        const rayEnd = toScreen(offset, 0.45);
+        const rayG = ctx.createLinearGradient(rayOrigin.x, rayOrigin.y, rayEnd.x, rayEnd.y);
+        rayG.addColorStop(0, 'rgba(192, 132, 252, 0.14)');
+        rayG.addColorStop(0.55, 'rgba(56, 189, 248, 0.06)');
+        rayG.addColorStop(1, 'transparent');
+        ctx.fillStyle = rayG;
+        ctx.beginPath();
+        ctx.moveTo(rayOrigin.x - 18 * sim.zoom, rayOrigin.y);
+        ctx.lineTo(rayOrigin.x + 18 * sim.zoom, rayOrigin.y);
+        ctx.lineTo(rayEnd.x + 74 * sim.zoom, rayEnd.y);
+        ctx.lineTo(rayEnd.x - 42 * sim.zoom, rayEnd.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
       // Potted Cozy Botanical Ferns
       const fernSpots = [
         { vx: -0.14, vy: -0.46, c: '#38bdf8' },
@@ -1631,6 +1984,29 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
       for (const fs of fernSpots) {
         const fp = toScreen(fs.vx, fs.vy);
         drawPottedFern(fp.x, fp.y, sim.zoom * 0.95, fs.c, tSec);
+      }
+
+      // Warm Fiery Orange Floor Light Pools beneath Fortress Wall Braziers
+      const brazierSpots = [
+        { vx: -0.34, vy: -0.66 },
+        { vx: 0.34, vy: -0.66 },
+        { vx: -0.84, vy: -0.10 },
+        { vx: 0.84, vy: -0.10 },
+        { vx: -0.84, vy: 0.22 },
+        { vx: 0.84, vy: 0.22 },
+      ];
+      for (let bi = 0; bi < brazierSpots.length; bi++) {
+        const bs = brazierSpots[bi];
+        const bp = toScreen(bs.vx, bs.vy);
+        const pulse = 0.88 + Math.sin(tSec * 7.2 + bi * 1.4) * 0.12;
+        const pool = ctx.createRadialGradient(bp.x, bp.y, 2, bp.x, bp.y, 44 * sim.zoom * pulse);
+        pool.addColorStop(0, 'rgba(251, 146, 60, 0.28)');
+        pool.addColorStop(0.55, 'rgba(234, 88, 12, 0.11)');
+        pool.addColorStop(1, 'transparent');
+        ctx.fillStyle = pool;
+        ctx.beginPath();
+        ctx.ellipse(bp.x, bp.y, 44 * sim.zoom * pulse, 24 * sim.zoom * pulse, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       ctx.restore(); // end inner floor clip — pitch-black #010103 stays intact outside!
@@ -1975,6 +2351,20 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           ctx.arc(lp.x, lp.y, 68 * z, 0, Math.PI * 2);
           ctx.fill();
 
+          // Rotating arcane rune sigil on study rug
+          ctx.save();
+          ctx.translate(lp.x, lp.y + 4 * z);
+          ctx.scale(1, 0.55);
+          ctx.rotate(-tSec * 0.55);
+          ctx.strokeStyle = sim.insightTimer > 0 ? 'rgba(232, 121, 249, 0.62)' : 'rgba(192, 132, 252, 0.32)';
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 34 * z, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+
           // Grand Twin Carved Oak Bookcases with Crown Arch
           ctx.fillStyle = '#451a03';
           ctx.strokeStyle = '#d97706';
@@ -2028,6 +2418,15 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           ctx.strokeRect(-9.5 * z, -4 * z, 19 * z, 8 * z);
           ctx.restore();
 
+          // Orbiting luminous pages around the Grimoire
+          for (let pg = 0; pg < 3; pg++) {
+            const ang = tSec * 1.45 + (pg * Math.PI * 2) / 3;
+            const px = lp.x + Math.cos(ang) * 19 * z;
+            const py = lp.y - 22 * z + Math.sin(ang) * 6 * z + Math.sin(tSec * 3 + pg) * 2 * z;
+            ctx.fillStyle = 'rgba(254, 249, 195, 0.85)';
+            ctx.fillRect(px - 2.5 * z, py - 3 * z, 5 * z, 6 * z);
+          }
+
           // Warm Desk Lamp + Brass Astrolabe on right side
           ctx.fillStyle = '#15803d';
           ctx.beginPath();
@@ -2051,7 +2450,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         },
       });
 
-      // D) Mana Wellspring Fountain (`WELLSPRING_POS`)
+      // D) Mana Wellspring Fountain (`WELLSPRING_POS`) with Dual Ripples & Swirling Mana Wisps
       drawables.push({
         vy: WELLSPRING_POS.vy,
         draw: () => {
@@ -2075,19 +2474,45 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           ctx.ellipse(wp.x, wp.y - 1 * z, 20 * z, 10 * z, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          const rip = (tSec * 0.7) % 1;
-          ctx.strokeStyle = `rgba(186, 230, 253, ${1 - rip})`;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.ellipse(wp.x, wp.y - 1 * z, (4 + rip * 15) * z, (2 + rip * 7.5) * z, 0, 0, Math.PI * 2);
-          ctx.stroke();
+          for (const offset of [0, 0.5]) {
+            const rip = (tSec * 0.65 + offset) % 1;
+            ctx.strokeStyle = `rgba(186, 230, 253, ${(1 - rip) * 0.85})`;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.ellipse(wp.x, wp.y - 1 * z, (4 + rip * 16) * z, (2 + rip * 8) * z, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
 
           drawCrystalCluster(wp.x, wp.y - 6 * z, 25 * z, '#22d3ee', tSec + 0.5, true);
+
+          // Swirling cyan mana wisps rising from fountain
+          for (let mw = 0; mw < 4; mw++) {
+            const p = (tSec * 0.6 + mw * 0.25) % 1;
+            const ang = tSec * 3.1 + (mw * Math.PI) / 2;
+            const mx = wp.x + Math.cos(ang) * (14 - p * 8) * z;
+            const my = wp.y - 4 * z - p * 34 * z;
+            ctx.fillStyle = `rgba(165, 243, 252, ${1 - p})`;
+            ctx.beginPath();
+            ctx.arc(mx, my, 2.2 * z, 0, Math.PI * 2);
+            ctx.fill();
+          }
           ctx.restore();
         },
       });
 
-      // E) Training Resonance Crystal (`TRAINING_CRYSTAL_POS`)
+      // D3) Blazing Iron Wall Braziers flanking the Fortress Courtyard
+      for (let bi = 0; bi < brazierSpots.length; bi++) {
+        const bs = brazierSpots[bi];
+        drawables.push({
+          vy: bs.vy,
+          draw: () => {
+            const bp = toScreen(bs.vx, bs.vy);
+            drawFireBrazier(bp.x, bp.y, tSec, sim.zoom * 0.96, bi * 1.37);
+          },
+        });
+      }
+
+      // E) Training Resonance Crystal (`TRAINING_CRYSTAL_POS`) + Hit Electric Arcs
       drawables.push({
         vy: TRAINING_CRYSTAL_POS.vy,
         draw: () => {
@@ -2110,6 +2535,20 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
             tSec,
             true
           );
+
+          if (sim.dummyHitTimer > 0) {
+            // Crackling lightning energy arcs around crystal on strike
+            ctx.strokeStyle = '#fef08a';
+            ctx.lineWidth = 1.6;
+            for (let arc = 0; arc < 3; arc++) {
+              const a1 = tSec * 14 + arc * 2.1;
+              ctx.beginPath();
+              ctx.moveTo(dp.x + Math.cos(a1) * 14 * z, dp.y - 12 * z + Math.sin(a1) * 8 * z);
+              ctx.lineTo(dp.x + Math.cos(a1 + 0.4) * 24 * z, dp.y - 22 * z);
+              ctx.lineTo(dp.x + Math.cos(a1 + 0.9) * 18 * z, dp.y - 32 * z);
+              ctx.stroke();
+            }
+          }
           ctx.restore();
         },
       });
@@ -2212,10 +2651,26 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           ctx.fillRect(pos.x + 8 * z, pos.y - 8 * z, 20 * z, 6.5 * z);
           ctx.fillRect(pos.x + 13 * z, pos.y - 2 * z, 10 * z, 6 * z);
           if (unlocked) {
-            for (let sp = 0; sp < 4; sp++) {
-              const sy = pos.y - ((tSec * 28 + sp * 11) % 34) * z;
+            // Spectral floating Forge Hammer striking the anvil cyclically
+            const strikeCycle = (tSec * (sim.forgeHammerWave > 0 ? 4.2 : 1.6)) % 1;
+            const hammerLift = strikeCycle < 0.7 ? Math.sin((strikeCycle / 0.7) * Math.PI) * 14 * z : 0;
+            const hammerAngle = strikeCycle < 0.7 ? -0.45 * (hammerLift / (14 * z)) : 0.12;
+            ctx.save();
+            ctx.translate(pos.x + 18 * z, pos.y - 12 * z - hammerLift);
+            ctx.rotate(hammerAngle);
+            ctx.fillStyle = '#b45309';
+            ctx.fillRect(-1.5 * z, -12 * z, 3 * z, 14 * z);
+            ctx.fillStyle = '#fde047';
+            ctx.strokeStyle = '#fb923c';
+            ctx.lineWidth = 1;
+            ctx.fillRect(-7 * z, -16 * z, 14 * z, 7 * z);
+            ctx.strokeRect(-7 * z, -16 * z, 14 * z, 7 * z);
+            ctx.restore();
+
+            for (let sp = 0; sp < 6; sp++) {
+              const sy = pos.y - ((tSec * 28 + sp * 9) % 34) * z;
               ctx.fillStyle = sp % 2 === 0 ? '#fde047' : '#fb923c';
-              ctx.fillRect(pos.x + (14 + Math.sin(tSec * 5 + sp) * 5) * z, sy, 2.4, 2.4);
+              ctx.fillRect(pos.x + (14 + Math.sin(tSec * 5 + sp * 1.3) * 7) * z, sy, 2.4, 2.4);
             }
           }
           ctx.restore();
@@ -2392,6 +2847,112 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           ctx.ellipse(kPos.x, kPos.y + 3, 14 * sim.zoom, 6.5 * sim.zoom, 0, 0, Math.PI * 2);
           ctx.fill();
 
+          // Equipped Armor Segmented Rotating Aura Ring & Orbiting Sparks
+          if (eqArmor) {
+            const isStarter = eqArmor.id === 'aether_cloak';
+            const ringRadiusX = (isStarter ? 15.5 : 19) * sim.zoom;
+            const ringRadiusY = (isStarter ? 6.5 : 8) * sim.zoom;
+            const ag = ctx.createRadialGradient(
+              kPos.x,
+              kPos.y - 14 * sim.zoom,
+              2,
+              kPos.x,
+              kPos.y - 14 * sim.zoom,
+              (isStarter ? 24 : 34) * sim.zoom
+            );
+            ag.addColorStop(0, `${eqArmor.glowColor}${isStarter ? '22' : '44'}`);
+            ag.addColorStop(0.65, `${eqArmor.primaryColor}18`);
+            ag.addColorStop(1, 'transparent');
+            ctx.fillStyle = ag;
+            ctx.beginPath();
+            ctx.arc(kPos.x, kPos.y - 14 * sim.zoom, (isStarter ? 24 : 34) * sim.zoom, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Outer rotating segmented rune ring
+            ctx.save();
+            ctx.translate(kPos.x, kPos.y + 1);
+            ctx.scale(1, ringRadiusY / ringRadiusX);
+            ctx.rotate(tSec * 0.95);
+            ctx.strokeStyle = `${eqArmor.primaryColor}cc`;
+            ctx.lineWidth = isStarter ? 1.3 : 2.1;
+            ctx.setLineDash([7 * sim.zoom, 4 * sim.zoom]);
+            ctx.beginPath();
+            ctx.arc(0, 0, ringRadiusX, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Inner counter-rotating accent ring
+            ctx.rotate(-tSec * 1.9);
+            ctx.strokeStyle = `${eqArmor.secondaryColor}aa`;
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([3 * sim.zoom, 5 * sim.zoom]);
+            ctx.beginPath();
+            ctx.arc(0, 0, ringRadiusX * 0.78, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+
+            const moteCount = isStarter ? 2 : 4;
+            for (let sp = 0; sp < moteCount; sp++) {
+              const ang = tSec * 2.4 + (sp * Math.PI * 2) / moteCount;
+              ctx.fillStyle = sp % 2 === 0 ? eqArmor.glowColor : eqArmor.secondaryColor;
+              ctx.beginPath();
+              ctx.arc(
+                kPos.x + Math.cos(ang) * (isStarter ? 14 : 18) * sim.zoom,
+                kPos.y - 13 * sim.zoom + Math.sin(ang) * 6.5 * sim.zoom,
+                (isStarter ? 1.4 : 2.0) * sim.zoom,
+                0,
+                Math.PI * 2
+              );
+              ctx.fill();
+            }
+          }
+
+          // Rank Ascension Visual Reflection (Wings / Halo behind Kael)
+          if (rankIdNow === 'owner' || rankIdNow === 'divine' || rankIdNow === 'demon' || rankIdNow === 'legendary') {
+            ctx.save();
+            const isDarkRank = rankIdNow === 'demon';
+            const wingColor =
+              rankIdNow === 'owner'
+                ? 'rgba(251, 191, 36, 0.45)'
+                : isDarkRank
+                ? 'rgba(244, 63, 94, 0.45)'
+                : 'rgba(125, 211, 252, 0.42)';
+            const flap = Math.sin(tSec * 3.4) * 2.5 * sim.zoom;
+            ctx.fillStyle = wingColor;
+            for (const side of [-1, 1]) {
+              ctx.beginPath();
+              ctx.moveTo(kPos.x + side * 4 * sim.zoom, kPos.y - 22 * sim.zoom);
+              ctx.quadraticCurveTo(
+                kPos.x + side * 23 * sim.zoom,
+                kPos.y - 34 * sim.zoom + flap,
+                kPos.x + side * 19 * sim.zoom,
+                kPos.y - 13 * sim.zoom + flap * 0.5
+              );
+              ctx.closePath();
+              ctx.fill();
+            }
+            if (rankIdNow === 'owner' || rankIdNow === 'divine') {
+              ctx.strokeStyle = rankIdNow === 'owner' ? '#fde047' : '#bae6fd';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.ellipse(kPos.x, kPos.y - 40 * sim.zoom, 9 * sim.zoom, 3 * sim.zoom, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // Idle Meditation Rune Halo when resting peacefully in Sanctuary
+          if (sim.idleRestTime > 2.2) {
+            ctx.strokeStyle = 'rgba(253, 224, 71, 0.52)';
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.ellipse(kPos.x, kPos.y + 2, 22 * sim.zoom, 9.5 * sim.zoom, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+
           if (sim.blessingTimer > 0) {
             ctx.strokeStyle = 'rgba(34, 211, 238, 0.8)';
             ctx.lineWidth = 2;
@@ -2419,6 +2980,32 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           ctx.translate(kPos.x, kPos.y);
           ctx.scale(heroScale, heroScale);
 
+          // Equipped Armor Flowing Battle Cape behind Kael
+          if (eqArmor) {
+            const flutter = Math.sin(tSec * (isMoving ? 10.5 : 3.2)) * (isMoving ? 2.1 : 0.8);
+            const capeSweep = -sim.facing * (isMoving ? 4.8 : 2.6);
+            ctx.save();
+            const capeGrad = ctx.createLinearGradient(0, -13, capeSweep, -1);
+            capeGrad.addColorStop(0, eqArmor.primaryColor);
+            capeGrad.addColorStop(1, eqArmor.secondaryColor);
+            ctx.fillStyle = capeGrad;
+            ctx.strokeStyle = eqArmor.glowColor;
+            ctx.lineWidth = 0.65;
+            ctx.beginPath();
+            ctx.moveTo(-sim.facing * 0.8, -13.2);
+            ctx.quadraticCurveTo(
+              capeSweep * 0.65,
+              -8.5 + flutter * 0.4,
+              capeSweep - sim.facing * 3.4,
+              -1.6 + flutter
+            );
+            ctx.lineTo(capeSweep * 0.25, -2.5 + flutter * 0.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+
           const grip = renderHeroKael25DBody(ctx, {
             footX: 0,
             footY: 0,
@@ -2441,6 +3028,53 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
             isDemonWeapon: eqSword.rarity === 'demon',
             race: latestDataRef.current.selectedRace,
           });
+
+          // Equipped Armor Chest Core Crest & Sculpted Pauldrons on Hero Kael
+          if (eqArmor) {
+            const leanShift = grip.forwardLean * 4;
+            const bY = grip.bobY;
+            ctx.save();
+            // Chest armor trim + glowing core gem
+            ctx.fillStyle = eqArmor.primaryColor;
+            ctx.strokeStyle = eqArmor.secondaryColor;
+            ctx.lineWidth = 0.65;
+            ctx.beginPath();
+            ctx.moveTo(leanShift - 2.6, -12.4 + bY);
+            ctx.lineTo(leanShift + 2.6, -12.4 + bY);
+            ctx.lineTo(leanShift + 1.8, -8.2 + bY);
+            ctx.lineTo(leanShift - 1.8, -8.2 + bY);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = eqArmor.glowColor;
+            ctx.beginPath();
+            ctx.moveTo(leanShift, -11.3 + bY);
+            ctx.lineTo(leanShift + 1.15, -10.1 + bY);
+            ctx.lineTo(leanShift, -8.9 + bY);
+            ctx.lineTo(leanShift - 1.15, -10.1 + bY);
+            ctx.closePath();
+            ctx.fill();
+
+            // Left & right sculpted armored shoulder pauldrons
+            for (const side of [-1, 1]) {
+              const px = leanShift + side * 3.1;
+              const py = -12.3 + bY;
+              ctx.fillStyle = eqArmor.primaryColor;
+              ctx.strokeStyle = eqArmor.secondaryColor;
+              ctx.lineWidth = 0.7;
+              ctx.beginPath();
+              ctx.ellipse(px, py, 2.25, 1.55, side * -0.25, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+
+              ctx.fillStyle = eqArmor.glowColor;
+              ctx.beginPath();
+              ctx.arc(px + side * 0.4, py - 0.35, 0.65, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
 
           if (sim.attacking) {
             renderSwordSwingTrailHD(
@@ -2477,6 +3111,67 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
             tSec,
             latestDataRef.current.selectedRace
           );
+          ctx.restore();
+        },
+      });
+
+      // I) Floating Lumina Aether Spirit Companion orbiting Hero Kael
+      drawables.push({
+        vy: sim.luminaY + 0.01,
+        draw: () => {
+          const lp = toScreen(sim.luminaX, sim.luminaY);
+          const z = sim.zoom;
+          const hoverY = lp.y - 22 * z + Math.sin(tSec * 4.4) * 3.5 * z;
+          const wingFlap = Math.sin(tSec * 11.5) * 4 * z;
+          const isReacting = sim.luminaReactTimer > 0;
+          ctx.save();
+
+          // Soft shadow below Lumina
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+          ctx.beginPath();
+          ctx.ellipse(lp.x, lp.y + 1, 6 * z, 2.8 * z, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Spirit aura glow
+          const lg = ctx.createRadialGradient(lp.x, hoverY, 1, lp.x, hoverY, 18 * z);
+          lg.addColorStop(0, isReacting ? 'rgba(253, 224, 71, 0.92)' : 'rgba(103, 232, 249, 0.85)');
+          lg.addColorStop(0.5, isReacting ? 'rgba(251, 146, 60, 0.35)' : 'rgba(167, 139, 250, 0.32)');
+          lg.addColorStop(1, 'transparent');
+          ctx.fillStyle = lg;
+          ctx.beginPath();
+          ctx.arc(lp.x, hoverY, 18 * z, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Dual translucent fairy wings
+          ctx.fillStyle = isReacting ? 'rgba(254, 240, 138, 0.72)' : 'rgba(186, 230, 253, 0.65)';
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(lp.x + side * 2 * z, hoverY);
+            ctx.quadraticCurveTo(
+              lp.x + side * 12 * z,
+              hoverY - 8 * z + wingFlap,
+              lp.x + side * 9 * z,
+              hoverY + 3 * z + wingFlap * 0.4
+            );
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          // Luminous spirit orb & tiny halo
+          ctx.fillStyle = isReacting ? '#fef08a' : '#e0f2fe';
+          ctx.strokeStyle = isReacting ? '#f59e0b' : '#22d3ee';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(lp.x, hoverY, 5.2 * z, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.ellipse(lp.x, hoverY - 7.5 * z, 4 * z, 1.4 * z, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
           ctx.restore();
         },
       });
@@ -2558,6 +3253,72 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           ctx.stroke();
           ctx.restore();
         }
+      }
+
+      for (let i = sim.shockwaves.length - 1; i >= 0; i--) {
+        const sw = sim.shockwaves[i];
+        sw.life -= dt;
+        if (sw.life <= 0) {
+          sim.shockwaves.splice(i, 1);
+          continue;
+        }
+        const sp = toScreen(sw.vx, sw.vy);
+        const prog = 1 - sw.life / sw.maxLife;
+        const rad = (8 + prog * sw.maxRadius) * sim.zoom;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife);
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y, rad, rad * 0.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Persistent Fading Sword Strike Trail Echoes (`slashEchoes`)
+      for (let i = sim.slashEchoes.length - 1; i >= 0; i--) {
+        const se = sim.slashEchoes[i];
+        se.life -= dt;
+        if (se.life <= 0) {
+          sim.slashEchoes.splice(i, 1);
+          continue;
+        }
+        const sp = toScreen(se.vx, se.vy);
+        const alpha = Math.max(0, se.life / se.maxLife);
+        const prog = 1 - alpha;
+        const rad = (se.radius + prog * (se.isBurst ? 26 : 10)) * sim.zoom;
+        ctx.save();
+        ctx.translate(sp.x, sp.y - 16 * sim.zoom);
+        if (se.isBurst) {
+          ctx.globalAlpha = alpha * 0.85;
+          ctx.strokeStyle = se.color;
+          ctx.lineWidth = (5.5 - prog * 3.5) * sim.zoom;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rad, rad * 0.55, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = se.accentColor;
+          ctx.lineWidth = 1.6 * sim.zoom;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rad * 0.82, rad * 0.45, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.scale(1, 0.68);
+          ctx.globalAlpha = alpha * 0.78;
+          ctx.strokeStyle = se.color;
+          ctx.lineCap = 'round';
+          ctx.lineWidth = (8.5 * alpha + 1.5) * sim.zoom;
+          ctx.beginPath();
+          ctx.arc(0, 0, rad, se.startAng, se.endAng);
+          ctx.stroke();
+
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.0 * alpha * sim.zoom;
+          ctx.beginPath();
+          ctx.arc(0, 0, rad * 1.03, se.startAng + 0.12, se.endAng - 0.12);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
 
       for (let i = sim.bursts.length - 1; i >= 0; i--) {
@@ -2818,6 +3579,35 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
 
   const canUseDemonVitality = isOwner || currentRankId === 'demon' || currentRankId === 'owner';
 
+  const formatCountdown = (msRemaining: number) => {
+    const totalSec = Math.max(0, Math.ceil(msRemaining / 1000));
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${m}:${s.toString().padStart(2, '0')}`;
+  };
+
+  const phase1MainCleared = useMemo(
+    () =>
+      LEVELS.filter((l) => !l.isSecret && (l.phase ?? 1) === 1).every((l) =>
+        clearedLevels.includes(l.id)
+      ),
+    [clearedLevels]
+  );
+  const phase2MainCleared = useMemo(
+    () =>
+      LEVELS.filter((l) => !l.isSecret && (l.phase ?? 1) === 2).every((l) =>
+        clearedLevels.includes(l.id)
+      ),
+    [clearedLevels]
+  );
+
+  const handleActivateStationBlessing = (id: SanctuaryBlessingId) => {
+    if (id === 'wellspring') activateWellspring();
+    else if (id === 'hearth') activateHearth();
+    else if (id === 'library') activateLibraryInsight();
+    else if (id === 'forge') activateForgeOverdrive();
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[#010103] overflow-hidden select-none"
@@ -2834,51 +3624,52 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
 
       {/* Top Glass Header Strip */}
       <div className="pointer-events-none absolute top-3 inset-x-3 sm:inset-x-5 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2 rounded-xl border border-amber-400/35 bg-slate-950/85 backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.65)]">
+        <div className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2 rounded-xl border border-amber-400/35 bg-slate-950/90 backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.65)]">
           <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-display text-sm sm:text-base font-extrabold tracking-wider uppercase text-white">
+              <span className="font-display text-sm sm:text-base font-extrabold tracking-wider uppercase text-white whitespace-nowrap">
                 {t.sanctuaryTitle}
               </span>
-              <span className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-300/45 text-[10px] font-extrabold text-cyan-200 tabular-nums">
+              <span className="text-[11px] font-extrabold text-cyan-300 tabular-nums whitespace-nowrap">
                 LV {bonuses.totalRoomLevel}/30
               </span>
-              {hudStats.blessingActive && (
-                <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-300/50 text-[10px] font-extrabold text-emerald-200">
-                  AETHER BLESSING
-                </span>
-              )}
-              {hudStats.warmthActive && (
-                <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-300/55 text-[10px] font-extrabold text-amber-200">
-                  HEARTH WARMTH
-                </span>
-              )}
-              {hudStats.insightActive && (
-                <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-300/55 text-[10px] font-extrabold text-fuchsia-200">
-                  +30% CRIT INSIGHT
-                </span>
-              )}
+              {bonuses.activeBlessings.map((bId) => {
+                const bDef = SANCTUARY_BLESSINGS.find((b) => b.id === bId);
+                const exp = activeBlessings[bId] ?? 0;
+                if (!bDef || exp <= nowTick) return null;
+                return (
+                  <span
+                    key={bId}
+                    className="text-[10.5px] font-bold tabular-nums whitespace-nowrap"
+                    style={{ color: bDef.accentColor }}
+                  >
+                    · {pickLoc(bDef.nameUz, bDef.nameEn, bDef.nameRu, bDef.nameTr)} ({formatCountdown(exp - nowTick)})
+                  </span>
+                );
+              })}
             </div>
             <p className="text-[10px] text-slate-300 hidden md:block">
               {pickLoc(
-                'WASD yuring · Shift uchish · J/K hujum · E stend/kamin/kutubxona/portal · 9 ta Qilich Kolleksiyasi',
-                'WASD Move · Shift Dash · J/K Strike · E Interact (Library/Hearth/Portal) · 9 Sword Collections · Wheel Zoom',
-                'WASD · Shift рывок · J/K удар · E (Библиотека/Очаг/Портал) · 9 Коллекций Мечей',
-                'WASD · Shift Atıl · J/K Vur · E (Kütüphane/Şömine/Portal) · 9 Kılıç Koleksiyonu'
+                'WASD yuring · Shift uchish · J/K hujum · E stend/kamin/kutubxona/portal · Tab panel',
+                'WASD Move · Shift Dash · J/K Strike · E Interact · Tab Drawer · Wheel Zoom',
+                'WASD · Shift рывок · J/K удар · E (Очаг/Библиотека/Портал) · Tab панель',
+                'WASD · Shift Atıl · J/K Vur · E Etkileşim · Tab Panel'
               )}
             </p>
           </div>
         </div>
 
-        {/* Top-Right Stats, Zoom, Fullscreen, Panel & Exit */}
+        {/* Top-Right Stats, Diamonds, Zoom, Fullscreen, Panel & Exit */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-emerald-400/35 bg-slate-950/85 backdrop-blur-md text-[11px] font-bold tabular-nums">
+          <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-emerald-400/35 bg-slate-950/90 backdrop-blur-md text-[11px] font-bold tabular-nums whitespace-nowrap">
             <span className="text-amber-300">+{bonuses.bonusDamagePct}% DMG</span>
             <span className="text-slate-600">·</span>
             <span className="text-purple-300">+{bonuses.bonusCritPct}% CRIT</span>
             <span className="text-slate-600">·</span>
             <span className="text-cyan-300">{bonuses.defensePct}% DEF</span>
+            <span className="text-slate-600">·</span>
+            <span className="text-emerald-300">+{bonuses.hpRegenPerSec} HP/s</span>
             {(isOwner || demonVitalityUnlocked) && (
               <>
                 <span className="text-slate-600">·</span>
@@ -2887,14 +3678,14 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
             )}
           </div>
 
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/85 border border-cyan-400/40 backdrop-blur-md">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/90 border border-cyan-400/40 backdrop-blur-md whitespace-nowrap shrink-0">
             <SpinningDiamondIcon size={15} />
             <span className="text-xs font-extrabold tabular-nums text-white">
               {isOwner ? '∞' : diamonds.toLocaleString()}
             </span>
           </div>
 
-          <div className="hidden sm:inline-flex items-center rounded-xl border border-white/15 bg-slate-950/85 backdrop-blur-md overflow-hidden">
+          <div className="hidden sm:inline-flex items-center rounded-xl border border-white/15 bg-slate-950/90 backdrop-blur-md overflow-hidden shrink-0">
             <button
               type="button"
               onClick={() => setZoom((z) => Number(Math.max(0.62, z - 0.14).toFixed(2)))}
@@ -2919,7 +3710,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="aaa-btn-forged p-2 rounded-xl border border-white/15 bg-slate-950/85 text-slate-200 hover:border-cyan-300 cursor-pointer"
+            className="aaa-btn-forged p-2 rounded-xl border border-white/15 bg-slate-950/90 text-slate-200 hover:border-cyan-300 cursor-pointer shrink-0"
             aria-label="Toggle Fullscreen"
           >
             {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
@@ -2931,11 +3722,11 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
               audio.playSfx('ui');
               setPanelOpen((p) => !p);
             }}
-            className="aaa-btn-forged inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-purple-400/50 bg-purple-950/75 text-xs font-bold text-purple-100 hover:border-purple-300 cursor-pointer"
+            className="aaa-btn-forged inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-purple-400/50 bg-purple-950/80 text-xs font-bold text-purple-100 hover:border-purple-300 cursor-pointer whitespace-nowrap shrink-0"
           >
             {panelOpen ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">
-              {pickLoc('Baza & 9 Kolleksiya', 'Manage & 9 Swords', '9 Коллекций', 'Yönet & 9 Koleksiyon')}
+              {pickLoc('Baza & Kuchlar', 'Citadel Hub', 'Центр Базы', 'Kale Merkezi')}
             </span>
           </button>
 
@@ -2945,7 +3736,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
               audio.playSfx('ui');
               onOpenAchievements();
             }}
-            className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/50 bg-amber-950/75 text-xs font-bold text-amber-200 hover:border-amber-300 cursor-pointer"
+            className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/50 bg-amber-950/80 text-xs font-bold text-amber-200 hover:border-amber-300 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Trophy className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{t.achievementsLabel}</span>
@@ -2957,7 +3748,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
               audio.playSfx('uiClose');
               onClose();
             }}
-            className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/20 bg-slate-900/90 text-xs font-bold text-slate-100 hover:border-cyan-300 cursor-pointer"
+            className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/20 bg-slate-900/90 text-xs font-bold text-slate-100 hover:border-cyan-300 cursor-pointer whitespace-nowrap shrink-0"
           >
             <X className="w-4 h-4" />
             <span>{t.close}</span>
@@ -2965,7 +3756,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         </div>
       </div>
 
-      {/* Scholar's Library Lore Toast Banner */}
+      {/* Scholar's Library / Station Blessing Toast Banner */}
       {loreNote && (
         <div className="pointer-events-none absolute top-18 inset-x-4 flex justify-center">
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-fuchsia-400/60 bg-slate-950/92 backdrop-blur-md text-xs font-bold text-fuchsia-100 shadow-[0_8px_28px_rgba(192,132,252,0.35)]">
@@ -2978,7 +3769,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
       {/* Bottom-Left Compact Action Dock + Crystal Combat Stats */}
       <div className="pointer-events-none absolute left-3 sm:left-5 bottom-16 flex flex-col gap-2">
         {hudStats.totalHits > 0 && (
-          <div className="pointer-events-auto rounded-xl border border-rose-400/45 bg-slate-950/88 backdrop-blur-md px-3 py-2 text-[11px] space-y-0.5 shadow-lg">
+          <div className="pointer-events-auto rounded-xl border border-rose-400/45 bg-slate-950/90 backdrop-blur-md px-3 py-2 text-[11px] space-y-0.5 shadow-lg">
             <div className="flex items-center gap-1.5 font-extrabold text-amber-300 uppercase tracking-wider text-[10px]">
               <Swords className="w-3.5 h-3.5 text-rose-400" />
               <span>{pickLoc('Mashq Kristali', 'Training Crystal', 'Кристалл Тренировки', 'Eğitim Kristali')}</span>
@@ -2990,6 +3781,9 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
               <span>
                 Peak: <strong className="text-amber-300">{hudStats.peakHit.toLocaleString()}</strong>
               </span>
+              <span>
+                Total: <strong className="text-emerald-300">{hudStats.totalDamage.toLocaleString()}</strong>
+              </span>
             </div>
           </div>
         )}
@@ -2998,7 +3792,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           <button
             type="button"
             onClick={() => triggerSwordAttack(false)}
-            className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-400/60 bg-rose-950/85 hover:bg-rose-900/85 text-[11px] font-extrabold text-rose-100 cursor-pointer shadow-lg"
+            className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-400/60 bg-rose-950/85 hover:bg-rose-900/85 text-[11px] font-extrabold text-rose-100 cursor-pointer shadow-lg whitespace-nowrap shrink-0"
           >
             <Swords className="w-3.5 h-3.5 text-rose-300" />
             <span>{pickLoc('Urish (J)', 'Strike (J)', 'Удар (J)', 'Vur (J)')}</span>
@@ -3006,7 +3800,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           <button
             type="button"
             onClick={triggerAstralDash}
-            className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-cyan-400/60 bg-cyan-950/85 hover:bg-cyan-900/85 text-[11px] font-extrabold text-cyan-100 cursor-pointer shadow-lg"
+            className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-cyan-400/60 bg-cyan-950/85 hover:bg-cyan-900/85 text-[11px] font-extrabold text-cyan-100 cursor-pointer shadow-lg whitespace-nowrap shrink-0"
           >
             <Wind className="w-3.5 h-3.5 text-cyan-300" />
             <span>{pickLoc('Uchish (Shift)', 'Dash (Shift)', 'Рывок (Shift)', 'Atıl (Shift)')}</span>
@@ -3014,7 +3808,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
           <button
             type="button"
             onClick={triggerInteract}
-            className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/60 bg-amber-950/85 hover:bg-amber-900/85 text-[11px] font-extrabold text-amber-100 cursor-pointer shadow-lg"
+            className="aaa-btn-forged inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/60 bg-amber-950/85 hover:bg-amber-900/85 text-[11px] font-extrabold text-amber-100 cursor-pointer shadow-lg whitespace-nowrap shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-300" />
             <span>{pickLoc('Ochish (E)', 'Interact (E)', 'Открыть (E)', 'Aç (E)')}</span>
@@ -3024,16 +3818,16 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
 
       {/* Bottom Quick-Jump Wing Bar */}
       <div className="pointer-events-none absolute bottom-3 inset-x-3 flex justify-center">
-        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-2xl border border-white/15 bg-slate-950/88 backdrop-blur-md max-w-full">
+        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-2xl border border-white/15 bg-slate-950/90 backdrop-blur-md max-w-full">
           {SANCTUARY_ROOMS.map((room) => {
             const lv = effectiveRooms[room.id] ?? 0;
-            const active = selectedWing === room.id && !selectedCollectionId && panelOpen;
+            const active = selectedWing === room.id && !selectedCollectionId && panelOpen && drawerTab === 'wings';
             return (
               <button
                 key={room.id}
                 type="button"
                 onClick={() => walkToWing(room.id)}
-                className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   active
                     ? 'border-cyan-300 bg-cyan-500/25 text-white shadow-[0_0_12px_rgba(34,211,238,0.3)]'
                     : lv > 0
@@ -3052,334 +3846,807 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
         </div>
       </div>
 
-      {/* Collapsible Side Drawer (All 9 Sword Collections + Wing Upgrade + Demon Vitality + Trophies + Ornaments) */}
+      {/* Collapsible 4-Tab Sanctuary Citadel Drawer */}
       {panelOpen && (
-        <div className="absolute right-3 sm:right-5 top-16 bottom-16 w-[calc(100vw-1.5rem)] sm:w-[375px] max-w-[400px] rounded-2xl border border-amber-400/35 bg-slate-950/92 backdrop-blur-xl shadow-[0_24px_60px_rgba(0,0,0,0.9)] p-4 flex flex-col gap-3.5 overflow-y-auto aether-scroll animate-modal-reveal">
-          {/* Top 9 Sword Collections 3x3 Switcher Grid */}
-          <div className="space-y-1.5 border-b border-white/10 pb-3">
-            <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
-              <span>{pickLoc('9 Ta Qilich Kolleksiyasi', '9 Sword Collections', '9 Коллекций Мечей', '9 Kılıç Koleksiyonu')}</span>
-              {selectedCollectionId && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedCollectionId(null)}
-                  className="text-cyan-300 hover:underline cursor-pointer"
-                >
-                  {pickLoc('Xonaga qaytish', 'Back to Wing', 'К крылу', 'Odaya Dön')}
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {collectionBuckets.map(({ col, allSwords, unlockedSwords }) => {
-                const isSel = selectedCollectionId === col.id;
+        <div className="absolute right-3 sm:right-5 top-16 bottom-16 w-[calc(100vw-1.5rem)] sm:w-[405px] max-w-[420px] rounded-2xl border border-amber-400/35 bg-slate-950/95 backdrop-blur-xl shadow-[0_24px_60px_rgba(0,0,0,0.9)] p-4 flex flex-col gap-3 overflow-hidden animate-modal-reveal">
+          {/* Drawer Header + 4-Tab Switcher */}
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10 shrink-0">
+            <div className="grid grid-cols-4 gap-1 flex-1 p-1 rounded-xl bg-slate-900/90 border border-white/10">
+              {(
+                [
+                  { id: 'hub', label: pickLoc('Baza', 'Hub', 'Центр', 'Merkez') },
+                  { id: 'armory', label: pickLoc('Qurol', 'Armory', 'Арсенал', 'Zırh') },
+                  { id: 'wings', label: pickLoc('Xona', 'Wings', 'Залы', 'Odalar') },
+                  { id: 'portal', label: pickLoc('Portal', 'Portal', 'Портал', 'Portal') },
+                ] as const
+              ).map((tab) => {
+                const isAct = drawerTab === tab.id;
                 return (
                   <button
-                    key={col.id}
+                    key={tab.id}
                     type="button"
-                    onClick={() => walkToCollection(col.id)}
-                    className={`px-1.5 py-1.5 rounded-lg border text-center cursor-pointer transition-all ${
-                      isSel
-                        ? 'bg-slate-800 border-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
-                        : 'bg-slate-900/80 border-white/10 hover:border-white/30'
+                    onClick={() => {
+                      audio.playSfx('ui');
+                      setDrawerTab(tab.id);
+                    }}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                      isAct
+                        ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/50'
+                        : 'text-slate-400 hover:text-slate-100 border border-transparent'
                     }`}
                   >
-                    <div className="text-[10px] font-extrabold truncate" style={{ color: col.primaryColor }}>
-                      {col.roman} · {RARITY_META[col.rarities[0]].label}
-                    </div>
-                    <div className="text-[9.5px] text-slate-300 tabular-nums">
-                      {unlockedSwords.length}/{allSwords.length}
-                    </div>
+                    {tab.label}
                   </button>
                 );
               })}
             </div>
+            <button
+              type="button"
+              onClick={() => setPanelOpen(false)}
+              className="p-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300 hover:text-white cursor-pointer shrink-0"
+              aria-label={t.close}
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          {activeCollectionBucket ? (
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span
-                    className="text-[10px] font-extrabold uppercase tracking-widest"
-                    style={{ color: activeCollectionBucket.col.primaryColor }}
-                  >
-                    COLLECTION {activeCollectionBucket.col.roman} ·{' '}
-                    {activeCollectionBucket.unlockedSwords.length}/{activeCollectionBucket.allSwords.length}
-                  </span>
-                  <h3 className="font-display text-base font-extrabold text-white">
-                    {pickLoc(
-                      activeCollectionBucket.col.nameUz,
-                      activeCollectionBucket.col.nameEn,
-                      activeCollectionBucket.col.nameRu,
-                      activeCollectionBucket.col.nameTr
-                    )}
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPanelOpen(false)}
-                  className="p-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300 hover:text-white cursor-pointer"
-                  aria-label={t.close}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                {activeCollectionBucket.allSwords.map((sw) => {
-                  const unlocked = isOwner || ownedSwords.includes(sw.id);
-                  const eq = sw.id === equippedSwordId;
-                  return (
-                    <button
-                      key={sw.id}
-                      type="button"
-                      disabled={!unlocked}
-                      onClick={() => {
-                        if (unlocked) {
-                          audio.playSfx('swordEquip');
-                          onEquipSword(sw.id);
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl border flex flex-col items-center gap-1.5 text-center transition-all ${
-                        eq
-                          ? 'border-amber-300 bg-amber-500/20 cursor-pointer'
-                          : unlocked
-                          ? 'border-white/15 bg-slate-900/85 hover:border-cyan-300/70 cursor-pointer'
-                          : 'border-white/6 bg-slate-950/65 opacity-45 cursor-not-allowed'
-                      }`}
-                    >
-                      <SwordArt sword={sw} size={34} animate={eq} />
-                      <div className="w-full min-w-0">
-                        <div
-                          className="text-[11px] font-bold truncate"
-                          style={{ color: unlocked ? RARITY_META[sw.rarity].color : '#94a3b8' }}
-                        >
-                          {sw.name}
-                        </div>
-                        <div className="text-[9.5px] text-slate-400">
-                          {eq ? t.equippedLabel : unlocked ? `+${sw.damageBonus} DMG` : t.locked}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-3">
-                <div>
-                  <span
-                    className="text-[10px] font-extrabold uppercase tracking-widest"
-                    style={{ color: activeRoomDef.accentColor }}
-                  >
-                    {activeLv > 0 ? `LEVEL ${activeLv}/${activeRoomDef.maxLevel}` : t.locked}
-                  </span>
-                  <h3 className="font-display text-base font-extrabold text-white">
-                    {pickLoc(
-                      activeRoomDef.nameUz,
-                      activeRoomDef.nameEn,
-                      activeRoomDef.nameRu,
-                      activeRoomDef.nameTr
-                    )}
-                  </h3>
-                  <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                    {pickLoc(
-                      activeRoomDef.descUz,
-                      activeRoomDef.descEn,
-                      activeRoomDef.descRu,
-                      activeRoomDef.descTr
-                    )}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPanelOpen(false)}
-                  className="p-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300 hover:text-white cursor-pointer"
-                  aria-label={t.close}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-slate-900/75 p-3 space-y-2">
-                <div className="text-[11px] font-bold" style={{ color: activeRoomDef.accentColor }}>
-                  {pickLoc(
-                    activeRoomDef.bonusLabelUz,
-                    activeRoomDef.bonusLabelEn,
-                    activeRoomDef.bonusLabelRu,
-                    activeRoomDef.bonusLabelTr
-                  )}
-                </div>
-                <button
-                  type="button"
-                  disabled={activeIsMax || !canAffordRoom}
-                  onClick={() => {
-                    onUpgradeRoom(activeRoomDef.id);
-                    const node = getWingNode(activeRoomDef.id);
-                    spawnRoomBurst(node.vx, node.vy, activeRoomDef.accentColor);
-                  }}
-                  className={`aaa-btn-forged w-full py-2.5 px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
-                    activeIsMax
-                      ? 'border-emerald-400/50 bg-emerald-950/50 text-emerald-200'
-                      : canAffordRoom
-                      ? 'border-cyan-300/80 bg-gradient-to-r from-cyan-600/85 to-indigo-600/85 text-white hover:brightness-110'
-                      : 'border-white/10 bg-slate-950/80 text-slate-500 opacity-75'
-                  }`}
-                >
-                  {activeIsMax ? (
-                    <>
-                      <Check className="w-4 h-4" />
-                      <span>{t.maxLevelLabel}</span>
-                    </>
-                  ) : (
-                    <>
-                      <ArrowUpCircle className="w-4 h-4" />
-                      <span>{activeLv === 0 ? t.buildRoomBtn : t.upgradeRoomBtn}</span>
-                      <span className="inline-flex items-center gap-1 tabular-nums text-cyan-200">
-                        <SpinningDiamondIcon size={13} />
-                        {activeCost.toLocaleString()}
-                      </span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {selectedWing === 'abyss_altar' && (
-                <div className="rounded-xl border border-rose-500/55 bg-gradient-to-br from-rose-950/75 via-[#1c0714]/90 to-slate-950/90 p-3.5 space-y-2.5">
+          <div className="flex-1 overflow-y-auto aether-scroll pr-1 space-y-4">
+            {/* TAB 1: CITADEL HUB (10m Battle Blessings, Crystal Bounties, Combat Loadout) */}
+            {drawerTab === 'hub' && (
+              <>
+                {/* 1. Real Combat Sanctuary Blessings (10-min carry-over buffs) */}
+                <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-rose-300">
-                      <Heart className="w-3.5 h-3.5 text-rose-400" />
-                      {pickLoc(
-                        'Demon Ruhi: +100 HP & MP',
-                        'Demon Vitality: +100 HP & MP',
-                        'Сила Демона: +100 HP и MP',
-                        'Demon Gücü: +100 HP & MP'
-                      )}
+                    <span className="text-xs font-extrabold text-amber-200 inline-flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-amber-300" />
+                      <span>
+                        {pickLoc('Jangovar Duolar (10 daqiqa)', 'Battle Blessings (10m)', 'Боевые Благословения', 'Savaş Kutsamaları')}
+                      </span>
                     </span>
-                    <Flame className="w-4 h-4 text-rose-400" />
+                    <span className="text-[11px] font-bold text-slate-300 tabular-nums whitespace-nowrap">
+                      {bonuses.activeBlessings.length}/{maxBlessingSlots}{' '}
+                      {pickLoc('slot', 'slots', 'слот.', 'yuva')}
+                    </span>
                   </div>
-                  <p className="text-[11px] text-rose-100/85 leading-relaxed">
+                  <p className="text-[11px] text-slate-400">
                     {pickLoc(
-                      'O‘yinda joningiz va manangizni normal (100) dan oshirish faqat Demon rankida ochiladi: 2,000 olmos evaziga +100 HP va +100 MP oling!',
-                      'Increasing Max HP and Max MP above 100 is exclusive to Demon Rank: pay 2,000 diamonds to permanently gain +100 HP & +100 MP!',
-                      'Повысить HP и MP выше 100 могут только игроки ранга Demon за 2 000 алмазов (+100 HP и +100 MP)!',
-                      'HP ve MP’yi 100’ün üzerine çıkarmak yalnızca Demon rütbesine özeldir: 2.000 elmasla kalıcı +100 HP & MP!'
+                      'Bu duolar haqiqiy dunyolar va boss janglarida ishlaydi. Markaziy Zalni kuchaytirib 4 tagacha oching.',
+                      'These blessings carry directly into real worlds and boss fights. Upgrade Central Hall for up to 4 slots.',
+                      'Действуют во всех мирах и боях с боссами. Улучшайте Зал Эфира до 4 слотов.',
+                      'Gerçek dünyalarda ve boss savaşlarında geçerlidir. 4 yuva için Salonu geliştirin.'
                     )}
                   </p>
-
-                  {isOwner || demonVitalityUnlocked ? (
-                    <div className="w-full py-2 rounded-lg border border-emerald-400/55 bg-emerald-950/55 text-emerald-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5">
-                      <Check className="w-4 h-4" />
-                      <span>
-                        {pickLoc(
-                          'Faollashtirilgan (200 HP / 200 MP)',
-                          'Awakened (+100 HP / +100 MP)',
-                          'Активировано (200 HP / 200 MP)',
-                          'Etkinleştirildi (+100 HP / MP)'
-                        )}
-                      </span>
-                    </div>
-                  ) : !canUseDemonVitality ? (
-                    <div className="w-full py-2 px-3 rounded-lg border border-rose-500/35 bg-black/50 text-rose-300 text-[11px] font-bold inline-flex items-center justify-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {pickLoc(
-                          'Avval Demon Rankiga chiqing',
-                          'Requires Demon Rank',
-                          'Требуется ранг Demon',
-                          'Demon Rütbesi Gerekli'
-                        )}
-                      </span>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={diamonds < DEMON_VITALITY_COST}
-                      onClick={() => {
-                        onUnlockDemonVitality();
-                        spawnRoomBurst(
-                          getWingNode('abyss_altar').vx,
-                          getWingNode('abyss_altar').vy,
-                          '#f43f5e'
-                        );
-                      }}
-                      className="aaa-btn-forged w-full py-2.5 rounded-xl border border-rose-400/80 bg-gradient-to-r from-rose-600/85 to-purple-700/85 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Sparkles className="w-4 h-4" />
-                      <span>
-                        {pickLoc(
-                          '2,000 ◆ bilan +100 HP/MP Olish',
-                          'Awaken +100 HP & MP',
-                          'Пробудить +100 HP/MP',
-                          '+100 HP & MP Aç'
-                        )}
-                      </span>
-                      <span className="inline-flex items-center gap-1 tabular-nums text-amber-200">
-                        <SpinningDiamondIcon size={12} />
-                        {DEMON_VITALITY_COST.toLocaleString()}
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {selectedWing === 'armory' && (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-cyan-300 inline-flex items-center gap-1.5">
-                      <Sword className="w-3.5 h-3.5" />
-                      {t.swordsDisplayTitle} ({ownedSwords.length}/{SWORDS.length})
-                    </span>
-                  </div>
-                  <input
-                    type="text"
-                    value={swordSearch}
-                    onChange={(e) => setSwordSearch(e.target.value)}
-                    placeholder={t.searchPlayerPlaceholder.replace('...', '')}
-                    className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
-                  />
-                  <div className="grid grid-cols-3 gap-2 max-h-56 overflow-y-auto aether-scroll pr-1">
-                    {filteredOwnedSwords.slice(0, 36).map((sw) => {
-                      const eq = sw.id === equippedSwordId;
+                  <div className="space-y-2">
+                    {SANCTUARY_BLESSINGS.map((bDef) => {
+                      const exp = activeBlessings[bDef.id] ?? 0;
+                      const isActive = exp > nowTick;
                       return (
-                        <button
-                          key={sw.id}
-                          type="button"
-                          onClick={() => onEquipSword(sw.id)}
-                          className={`p-2 rounded-xl border flex flex-col items-center gap-1 text-center cursor-pointer transition-all ${
-                            eq
-                              ? 'border-amber-300 bg-amber-500/20'
-                              : 'border-white/10 bg-slate-900/80 hover:border-cyan-300/60'
+                        <div
+                          key={bDef.id}
+                          className={`rounded-xl border p-2.5 flex items-center justify-between gap-2.5 ${
+                            isActive
+                              ? 'border-cyan-400/55 bg-slate-900/95'
+                              : 'border-white/10 bg-slate-900/70'
                           }`}
                         >
-                          <SwordArt sword={sw} size={30} animate={eq} />
-                          <span
-                            className="text-[10px] font-bold truncate max-w-full"
-                            style={{ color: RARITY_META[sw.rarity].color }}
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate" style={{ color: bDef.accentColor }}>
+                              {pickLoc(bDef.nameUz, bDef.nameEn, bDef.nameRu, bDef.nameTr)}
+                            </div>
+                            <div className="text-[10.5px] text-slate-300 truncate">
+                              {pickLoc(bDef.effectUz, bDef.effectEn, bDef.effectRu, bDef.effectTr)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleActivateStationBlessing(bDef.id)}
+                            className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                              isActive
+                                ? 'border-emerald-400/60 bg-emerald-950/60 text-emerald-200 hover:bg-emerald-900/60'
+                                : 'border-amber-300/60 bg-amber-500/20 text-amber-100 hover:bg-amber-500/35'
+                            }`}
                           >
-                            {sw.name}
-                          </span>
+                            {isActive
+                              ? formatCountdown(exp - nowTick)
+                              : pickLoc('Faollashtir', 'Activate', 'Вкл.', 'Etkinleştir')}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. Training Crystal Daily Bounties */}
+                <div className="space-y-2 border-t border-white/10 pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-rose-200 inline-flex items-center gap-1.5">
+                      <Swords className="w-3.5 h-3.5 text-rose-400" />
+                      <span>
+                        {pickLoc('Mashq Kristali Vazifalari', 'Training Crystal Bounties', 'Задания Кристалла', 'Eğitim Görevleri')}
+                      </span>
+                    </span>
+                    <span className="text-[10.5px] text-slate-400 tabular-nums">
+                      {claimedTrainingBounties.length}/{TRAINING_CRYSTAL_BOUNTIES.length}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {TRAINING_CRYSTAL_BOUNTIES.map((b) => {
+                      const claimed = claimedTrainingBounties.includes(b.id);
+                      const currentVal =
+                        b.metric === 'combo'
+                          ? hudStats.maxCombo
+                          : b.metric === 'peakHit'
+                          ? hudStats.peakHit
+                          : hudStats.totalDamage;
+                      const ready = !claimed && currentVal >= b.target;
+                      const pct = Math.min(100, Math.round((currentVal / b.target) * 100));
+                      return (
+                        <div
+                          key={b.id}
+                          className="rounded-xl border border-white/10 bg-slate-900/75 p-2.5 flex items-center justify-between gap-2.5"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-white truncate">
+                                {pickLoc(b.nameUz, b.nameEn, b.nameRu, b.nameTr)}
+                              </span>
+                              <span className="text-slate-300 tabular-nums shrink-0">
+                                {Math.min(currentVal, b.target).toLocaleString()}/{b.target.toLocaleString()}
+                              </span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-slate-950 overflow-hidden">
+                              <div
+                                className={`h-full ${claimed ? 'bg-emerald-400' : 'bg-rose-400'}`}
+                                style={{ width: `${claimed ? 100 : pct}%` }}
+                              />
+                            </div>
+                          </div>
+                          {claimed ? (
+                            <span className="text-[10.5px] font-bold text-emerald-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                              <Check className="w-3.5 h-3.5" />
+                              {pickLoc('Olindi', 'Claimed', 'Взято', 'Alındı')}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!ready}
+                              onClick={() => {
+                                audio.playSfx('diamond');
+                                onClaimTrainingBounty(b.id);
+                                spawnRoomBurst(TRAINING_CRYSTAL_POS.vx, TRAINING_CRYSTAL_POS.vy, '#fbbf24', 24);
+                              }}
+                              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold whitespace-nowrap shrink-0 tabular-nums ${
+                                ready
+                                  ? 'border-emerald-400/80 bg-emerald-600/35 text-emerald-100 hover:bg-emerald-600/55 cursor-pointer'
+                                  : 'border-white/10 bg-slate-950/70 text-slate-400 cursor-not-allowed'
+                              }`}
+                            >
+                              +{b.rewardDiamonds} ◆
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 4. Active Loadout Summary */}
+                <div className="space-y-2 border-t border-white/10 pt-3">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-cyan-200">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Shield className="w-3.5 h-3.5 text-cyan-300" />
+                      <span>
+                        {pickLoc('Jangda Amaldagi Kuchlar', 'Active Combat Bonuses', 'Боевые Бонусы Базы', 'Aktif Savaş Bonusları')}
+                      </span>
+                    </span>
+                    <span className="text-[10.5px] font-semibold truncate max-w-[150px]" style={{ color: equippedArmor.primaryColor }}>
+                      {pickLoc(equippedArmor.nameUz, equippedArmor.nameEn, equippedArmor.nameRu, equippedArmor.nameTr)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] tabular-nums">
+                    <div className="rounded-lg border border-white/10 bg-slate-900/75 px-2.5 py-1.5 flex justify-between">
+                      <span className="text-slate-400">Flat DMG</span>
+                      <strong className="text-amber-300">+{bonuses.bonusDamageFlat}</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-slate-900/75 px-2.5 py-1.5 flex justify-between">
+                      <span className="text-slate-400">Damage %</span>
+                      <strong className="text-amber-300">+{bonuses.bonusDamagePct}%</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-slate-900/75 px-2.5 py-1.5 flex justify-between">
+                      <span className="text-slate-400">Defense</span>
+                      <strong className="text-cyan-300">{bonuses.defensePct}%</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-slate-900/75 px-2.5 py-1.5 flex justify-between">
+                      <span className="text-slate-400">Crit Bonus</span>
+                      <strong className="text-purple-300">+{bonuses.bonusCritPct}%</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-slate-900/75 px-2.5 py-1.5 flex justify-between">
+                      <span className="text-slate-400">HP Regen</span>
+                      <strong className="text-emerald-300">+{bonuses.hpRegenPerSec}/s</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-slate-900/75 px-2.5 py-1.5 flex justify-between">
+                      <span className="text-slate-400">MP Regen</span>
+                      <strong className="text-sky-300">+{bonuses.mpRegenPerSec}/s</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-slate-900/75 px-2.5 py-1.5 flex justify-between">
+                      <span className="text-slate-400">Boss DMG</span>
+                      <strong className="text-rose-300">+{bonuses.bossDamagePct}%</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-slate-900/75 px-2.5 py-1.5 flex justify-between">
+                      <span className="text-slate-400">◆ Bonus Drop</span>
+                      <strong className="text-cyan-200">+{bonuses.diamondBonusChancePct}%</strong>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* TAB 2: ARMORY (Armor Forge + 9 Sword Collections + Owned Swords) */}
+            {drawerTab === 'armory' && (
+              <>
+                {/* Armor Forge */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-cyan-200 inline-flex items-center gap-1.5">
+                      <Shield className="w-3.5 h-3.5 text-cyan-300" />
+                      <span>
+                        {pickLoc('Zirh Temirxonasi (Himoya & Regen)', 'Armor Forge (Defense & Regen)', 'Кузница Брони', 'Zırh Ocağı')}
+                      </span>
+                    </span>
+                    <span className="text-[10.5px] text-slate-400 tabular-nums">
+                      {(isOwner ? ARMORS.length : ownedArmors.length)}/{ARMORS.length}
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {ARMORS.map((arm) => {
+                      const owned = isOwner || arm.cost === 0 || ownedArmors.includes(arm.id);
+                      const equipped = equippedArmorId === arm.id;
+                      const canAfford = isOwner || diamonds >= arm.cost;
+                      const hpReg = Number((arm.bonusHp * 0.008).toFixed(2));
+                      const mpReg = Number((arm.bonusMp * 0.025).toFixed(2));
+                      return (
+                        <div
+                          key={arm.id}
+                          className={`rounded-xl border p-2.5 flex items-center justify-between gap-2.5 ${
+                            equipped
+                              ? 'border-amber-300/70 bg-slate-900/95'
+                              : 'border-white/10 bg-slate-900/75'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold truncate" style={{ color: arm.primaryColor }}>
+                              {pickLoc(arm.nameUz, arm.nameEn, arm.nameRu, arm.nameTr)}
+                            </div>
+                            <div className="text-[10.5px] text-slate-300 tabular-nums">
+                              {arm.defensePct}% DEF · +{arm.bonusDamage} DMG · +{hpReg} HP/s · +{mpReg} MP/s
+                            </div>
+                          </div>
+                          {equipped ? (
+                            <span className="px-2.5 py-1 rounded-lg border border-amber-300/60 bg-amber-500/20 text-[11px] font-bold text-amber-200 whitespace-nowrap shrink-0">
+                              {t.equippedLabel}
+                            </span>
+                          ) : owned ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audio.playSfx('swordEquip');
+                                onEquipArmor(arm.id);
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-cyan-400/60 bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-100 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              {pickLoc('Kiyish', 'Equip', 'Надеть', 'Kuşan')}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canAfford}
+                              onClick={() => {
+                                audio.playSfx('diamond');
+                                onBuyArmor(arm.id);
+                                spawnRoomBurst(-0.62, -0.04, arm.primaryColor, 20);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg border border-amber-300/60 bg-amber-500/20 hover:bg-amber-500/35 disabled:opacity-45 text-amber-100 text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed tabular-nums"
+                            >
+                              {arm.cost.toLocaleString()} ◆
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 9 Sword Collections 3x3 Switcher */}
+                <div className="space-y-2 border-t border-white/10 pt-3">
+                  <div className="flex items-center justify-between text-[11px] font-extrabold text-amber-300">
+                    <span>{pickLoc('9 Ta Qilich Kolleksiyasi', '9 Sword Collections', '9 Коллекций Мечей', '9 Kılıç Koleksiyonu')}</span>
+                    {selectedCollectionId && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCollectionId(null)}
+                        className="text-cyan-300 hover:underline cursor-pointer text-[11px]"
+                      >
+                        {pickLoc('Hammasini yopish', 'Clear Filter', 'Сбросить', 'Temizle')}
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {collectionBuckets.map(({ col, allSwords, unlockedSwords }) => {
+                      const isSel = selectedCollectionId === col.id;
+                      return (
+                        <button
+                          key={col.id}
+                          type="button"
+                          onClick={() => walkToCollection(col.id)}
+                          className={`px-1.5 py-1.5 rounded-lg border text-center cursor-pointer transition-all ${
+                            isSel
+                              ? 'bg-slate-800 border-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.25)]'
+                              : 'bg-slate-900/80 border-white/10 hover:border-white/30'
+                          }`}
+                        >
+                          <div className="text-[10px] font-extrabold truncate" style={{ color: col.primaryColor }}>
+                            {col.roman} · {RARITY_META[col.rarities[0]].label}
+                          </div>
+                          <div className="text-[9.5px] text-slate-300 tabular-nums">
+                            {unlockedSwords.length}/{allSwords.length}
+                          </div>
                         </button>
                       );
                     })}
-                    {filteredOwnedSwords.length === 0 && (
-                      <p className="col-span-3 text-xs text-slate-400 py-3 text-center">
-                        {t.noSwordsYet}
-                      </p>
-                    )}
                   </div>
                 </div>
-              )}
 
-              {selectedWing === 'trophy_vault' && (
-                <div className="space-y-2">
-                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1.5">
-                    <Trophy className="w-3.5 h-3.5" />
-                    {t.trophiesLabel} ({isOwner ? BOSS_TROPHIES.length : defeatedBosses.length}/
-                    {BOSS_TROPHIES.length})
+                {activeCollectionBucket ? (
+                  <div className="space-y-2.5">
+                    <div>
+                      <span
+                        className="text-[10px] font-extrabold uppercase tracking-wider"
+                        style={{ color: activeCollectionBucket.col.primaryColor }}
+                      >
+                        {activeCollectionBucket.col.roman} · {activeCollectionBucket.unlockedSwords.length}/
+                        {activeCollectionBucket.allSwords.length}
+                      </span>
+                      <h4 className="font-display text-sm font-extrabold text-white">
+                        {pickLoc(
+                          activeCollectionBucket.col.nameUz,
+                          activeCollectionBucket.col.nameEn,
+                          activeCollectionBucket.col.nameRu,
+                          activeCollectionBucket.col.nameTr
+                        )}
+                      </h4>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {activeCollectionBucket.allSwords.map((sw) => {
+                        const unlocked = isOwner || ownedSwords.includes(sw.id);
+                        const eq = sw.id === equippedSwordId;
+                        return (
+                          <button
+                            key={sw.id}
+                            type="button"
+                            disabled={!unlocked}
+                            onClick={() => {
+                              if (unlocked) {
+                                audio.playSfx('swordEquip');
+                                onEquipSword(sw.id);
+                              }
+                            }}
+                            className={`p-2.5 rounded-xl border flex flex-col items-center gap-1.5 text-center transition-all ${
+                              eq
+                                ? 'border-amber-300 bg-amber-500/20 cursor-pointer'
+                                : unlocked
+                                ? 'border-white/15 bg-slate-900/85 hover:border-cyan-300/70 cursor-pointer'
+                                : 'border-white/6 bg-slate-950/65 opacity-45 cursor-not-allowed'
+                            }`}
+                          >
+                            <SwordArt sword={sw} size={32} animate={eq} />
+                            <div className="w-full min-w-0">
+                              <div
+                                className="text-[11px] font-bold truncate"
+                                style={{ color: unlocked ? RARITY_META[sw.rarity].color : '#94a3b8' }}
+                              >
+                                {sw.name}
+                              </div>
+                              <div className="text-[9.5px] text-slate-400 tabular-nums">
+                                {eq ? t.equippedLabel : unlocked ? `+${sw.damageBonus} DMG` : t.locked}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="space-y-1.5 max-h-60 overflow-y-auto aether-scroll pr-1">
+                ) : (
+                  <div className="space-y-2 border-t border-white/10 pt-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-cyan-300 inline-flex items-center gap-1.5">
+                        <Sword className="w-3.5 h-3.5" />
+                        <span>
+                          {t.swordsDisplayTitle} ({ownedSwords.length}/{SWORDS.length})
+                        </span>
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={swordSearch}
+                      onChange={(e) => setSwordSearch(e.target.value)}
+                      placeholder={t.searchPlayerPlaceholder.replace('...', '')}
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                    />
+                    <div className="grid grid-cols-3 gap-2">
+                      {filteredOwnedSwords.slice(0, 36).map((sw) => {
+                        const eq = sw.id === equippedSwordId;
+                        return (
+                          <button
+                            key={sw.id}
+                            type="button"
+                            onClick={() => {
+                              audio.playSfx('swordEquip');
+                              onEquipSword(sw.id);
+                            }}
+                            className={`p-2 rounded-xl border flex flex-col items-center gap-1 text-center cursor-pointer transition-all ${
+                              eq
+                                ? 'border-amber-300 bg-amber-500/20'
+                                : 'border-white/10 bg-slate-900/80 hover:border-cyan-300/60'
+                            }`}
+                          >
+                            <SwordArt sword={sw} size={28} animate={eq} />
+                            <span
+                              className="text-[10px] font-bold truncate max-w-full"
+                              style={{ color: RARITY_META[sw.rarity].color }}
+                            >
+                              {sw.name}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {filteredOwnedSwords.length === 0 && (
+                        <p className="col-span-3 text-xs text-slate-400 py-3 text-center">
+                          {t.noSwordsYet}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* TAB 3: WINGS, UPGRADES, DEMON VITALITY & DECORATIONS */}
+            {drawerTab === 'wings' && (
+              <>
+                {/* Wing Selector */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {SANCTUARY_ROOMS.map((room) => {
+                    const lv = effectiveRooms[room.id] ?? 0;
+                    const isSel = selectedWing === room.id;
+                    return (
+                      <button
+                        key={room.id}
+                        type="button"
+                        onClick={() => walkToWing(room.id)}
+                        className={`px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                          isSel
+                            ? 'border-cyan-300 bg-cyan-500/20 text-white'
+                            : 'border-white/10 bg-slate-900/75 text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold truncate">
+                          {pickLoc(room.nameUz, room.nameEn, room.nameRu, room.nameTr)}
+                        </div>
+                        <div className="text-[10px] text-slate-400 tabular-nums">
+                          {lv > 0 ? `Level ${lv}/${room.maxLevel}` : `${getRoomUpgradeCost(room, 0)} ◆`}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Selected Wing Upgrade Card */}
+                <div className="rounded-xl border border-white/12 bg-slate-900/80 p-3.5 space-y-2.5">
+                  <div>
+                    <span
+                      className="text-[10.5px] font-extrabold uppercase tracking-wider"
+                      style={{ color: activeRoomDef.accentColor }}
+                    >
+                      {activeLv > 0 ? `LEVEL ${activeLv}/${activeRoomDef.maxLevel}` : t.locked}
+                    </span>
+                    <h3 className="font-display text-base font-extrabold text-white">
+                      {pickLoc(
+                        activeRoomDef.nameUz,
+                        activeRoomDef.nameEn,
+                        activeRoomDef.nameRu,
+                        activeRoomDef.nameTr
+                      )}
+                    </h3>
+                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                      {pickLoc(
+                        activeRoomDef.descUz,
+                        activeRoomDef.descEn,
+                        activeRoomDef.descRu,
+                        activeRoomDef.descTr
+                      )}
+                    </p>
+                  </div>
+                  <div className="text-[11px] font-bold" style={{ color: activeRoomDef.accentColor }}>
+                    {pickLoc(
+                      activeRoomDef.bonusLabelUz,
+                      activeRoomDef.bonusLabelEn,
+                      activeRoomDef.bonusLabelRu,
+                      activeRoomDef.bonusLabelTr
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={activeIsMax || !canAffordRoom}
+                    onClick={() => {
+                      onUpgradeRoom(activeRoomDef.id);
+                      const node = getWingNode(activeRoomDef.id);
+                      spawnRoomBurst(node.vx, node.vy, activeRoomDef.accentColor);
+                    }}
+                    className={`aaa-btn-forged w-full py-2.5 px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap ${
+                      activeIsMax
+                        ? 'border-emerald-400/50 bg-emerald-950/50 text-emerald-200'
+                        : canAffordRoom
+                        ? 'border-cyan-300/80 bg-gradient-to-r from-cyan-600/85 to-indigo-600/85 text-white hover:brightness-110'
+                        : 'border-white/10 bg-slate-950/80 text-slate-500 opacity-75'
+                    }`}
+                  >
+                    {activeIsMax ? (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>{t.maxLevelLabel}</span>
+                      </>
+                    ) : (
+                      <>
+                        <ArrowUpCircle className="w-4 h-4" />
+                        <span>{activeLv === 0 ? t.buildRoomBtn : t.upgradeRoomBtn}</span>
+                        <span className="inline-flex items-center gap-1 tabular-nums text-cyan-200">
+                          <SpinningDiamondIcon size={13} />
+                          {activeCost.toLocaleString()}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Demon Vitality Ritual (Abyss Altar) */}
+                {selectedWing === 'abyss_altar' && (
+                  <div className="rounded-xl border border-rose-500/55 bg-gradient-to-br from-rose-950/75 via-[#1c0714]/90 to-slate-950/90 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-rose-300">
+                        <Heart className="w-3.5 h-3.5 text-rose-400" />
+                        {pickLoc(
+                          'Demon Ruhi: +100 HP & MP',
+                          'Demon Vitality: +100 HP & MP',
+                          'Сила Демона: +100 HP и MP',
+                          'Demon Gücü: +100 HP & MP'
+                        )}
+                      </span>
+                      <Flame className="w-4 h-4 text-rose-400" />
+                    </div>
+                    <p className="text-[11px] text-rose-100/85 leading-relaxed">
+                      {pickLoc(
+                        'O‘yinda joningiz va manangizni normal (100) dan oshirish faqat Demon rankida ochiladi: 2,000 olmos evaziga +100 HP va +100 MP oling!',
+                        'Increasing Max HP and Max MP above 100 is exclusive to Demon Rank: pay 2,000 diamonds to permanently gain +100 HP & +100 MP!',
+                        'Повысить HP и MP выше 100 могут только игроки ранга Demon за 2 000 алмазов (+100 HP и +100 MP)!',
+                        'HP ve MP’yi 100’ün üzerine çıkarmak yalnızca Demon rütbesine özeldir: 2.000 elmasla kalıcı +100 HP & MP!'
+                      )}
+                    </p>
+
+                    {isOwner || demonVitalityUnlocked ? (
+                      <div className="w-full py-2 rounded-lg border border-emerald-400/55 bg-emerald-950/55 text-emerald-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5">
+                        <Check className="w-4 h-4" />
+                        <span>
+                          {pickLoc(
+                            'Faollashtirilgan (200 HP / 200 MP)',
+                            'Awakened (+100 HP / +100 MP)',
+                            'Активировано (200 HP / 200 MP)',
+                            'Etkinleştirildi (+100 HP / MP)'
+                          )}
+                        </span>
+                      </div>
+                    ) : !canUseDemonVitality ? (
+                      <div className="w-full py-2 px-3 rounded-lg border border-rose-500/35 bg-black/50 text-rose-300 text-[11px] font-bold inline-flex items-center justify-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {pickLoc(
+                            'Avval Demon Rankiga chiqing',
+                            'Requires Demon Rank',
+                            'Требуется ранг Demon',
+                            'Demon Rütbesi Gerekli'
+                          )}
+                        </span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={diamonds < DEMON_VITALITY_COST}
+                        onClick={() => {
+                          onUnlockDemonVitality();
+                          spawnRoomBurst(
+                            getWingNode('abyss_altar').vx,
+                            getWingNode('abyss_altar').vy,
+                            '#f43f5e'
+                          );
+                        }}
+                        className="aaa-btn-forged w-full py-2.5 rounded-xl border border-rose-400/80 bg-gradient-to-r from-rose-600/85 to-purple-700/85 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>
+                          {pickLoc(
+                            '2,000 ◆ bilan +100 HP/MP Olish',
+                            'Awaken +100 HP & MP',
+                            'Пробудить +100 HP/MP',
+                            '+100 HP & MP Aç'
+                          )}
+                        </span>
+                        <span className="inline-flex items-center gap-1 tabular-nums text-amber-200">
+                          <SpinningDiamondIcon size={12} />
+                          {DEMON_VITALITY_COST.toLocaleString()}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Wing Decorations */}
+                {wingDecorations.length > 0 && (
+                  <div className="space-y-2 border-t border-white/10 pt-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-purple-300 inline-flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{t.sanctuaryTabDecorations}</span>
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        +1% DMG · +2% ◆ · +7◆/hr
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {wingDecorations.map((dec) => {
+                        const owned = isOwner || sanctuaryDecorations.includes(dec.id);
+                        const lockedByAch = Boolean(dec.achievementRequired) && !owned;
+                        const canBuy = isOwner || diamonds >= dec.cost;
+                        return (
+                          <div
+                            key={dec.id}
+                            className="rounded-xl border border-white/12 bg-slate-900/75 p-2.5 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-white">
+                                {pickLoc(dec.nameUz, dec.nameEn, dec.nameRu, dec.nameTr)}
+                              </span>
+                              <span
+                                className="text-[10px] font-extrabold tabular-nums"
+                                style={{ color: dec.rarityColor }}
+                              >
+                                +{dec.prestigeScore} pts
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-300 leading-snug">
+                              {pickLoc(dec.descUz, dec.descEn, dec.descRu, dec.descTr)}
+                            </p>
+                            {owned ? (
+                              <div className="text-[11px] font-bold text-emerald-300 inline-flex items-center gap-1">
+                                <Check className="w-3.5 h-3.5" /> {t.decorationPlacedLabel}
+                              </div>
+                            ) : lockedByAch ? (
+                              <button
+                                type="button"
+                                onClick={onOpenAchievements}
+                                className="w-full py-1.5 rounded-lg border border-red-400/50 bg-red-950/40 text-red-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                              >
+                                <Lock className="w-3 h-3" /> {t.unlockViaImpossibleAch}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!canBuy}
+                                onClick={() => {
+                                  onBuyDecoration(dec.id);
+                                  const node = getWingNode(selectedWing);
+                                  spawnRoomBurst(node.vx, node.vy, dec.rarityColor);
+                                }}
+                                className="aaa-btn-forged w-full py-1.5 rounded-lg border border-amber-300/60 bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 text-amber-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <SpinningDiamondIcon size={12} />
+                                <span className="tabular-nums">{dec.cost.toLocaleString()}</span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* TAB 4: PORTAL (Quick World Launcher & Boss Trophies) */}
+            {drawerTab === 'portal' && (
+              <>
+                {/* Quick World Launcher */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-fuchsia-300 inline-flex items-center gap-1.5">
+                      <Play className="w-3.5 h-3.5" />
+                      <span>
+                        {pickLoc('Portal: Dunyoga Kirish', 'Citadel Portal: Launch World', 'Портал Миров', 'Portal: Dünyaya Gir')}
+                      </span>
+                    </span>
+                    <span className="text-[10.5px] text-slate-400 tabular-nums">
+                      {(isOwner ? LEVELS.length : clearedLevels.length)}/{LEVELS.length}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 max-h-64 overflow-y-auto aether-scroll pr-1">
+                    {LEVELS.map((lvl, idx) => {
+                      const isSecret = Boolean(lvl.isSecret);
+                      const isHellWorld = (lvl.phase ?? 1) === 2;
+                      const lockedSecret =
+                        isSecret &&
+                        (isHellWorld
+                          ? !(isOwner || (phase2Unlocked && phase2MainCleared))
+                          : !(isOwner || phase1MainCleared));
+                      const lockedHell =
+                        isHellWorld &&
+                        !isSecret &&
+                        (!phase2Unlocked || (!isOwner && lvl.id > 11 && !clearedLevels.includes(lvl.id - 1)));
+                      const isLocked = lockedSecret || lockedHell;
+                      const cleared = isOwner || clearedLevels.includes(lvl.id);
+
+                      return (
+                        <div
+                          key={lvl.key}
+                          className={`rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 ${
+                            isLocked
+                              ? 'border-white/5 bg-slate-950/60 opacity-50'
+                              : isHellWorld
+                              ? 'border-rose-500/35 bg-rose-950/25'
+                              : 'border-white/12 bg-slate-900/80'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold text-white truncate">
+                              {lvl.name}
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {lvl.boss?.name ?? lvl.subtitle} {cleared ? '· Cleared' : ''}
+                            </div>
+                          </div>
+                          {isLocked ? (
+                            <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audio.playSfx('ui');
+                                onLaunchWorld(idx);
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-cyan-400/60 bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-100 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <Play className="w-3 h-3" />
+                              <span>{pickLoc('Kirish', 'Enter', 'Войти', 'Gir')}</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Boss Trophies */}
+                <div className="space-y-2 border-t border-white/10 pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-amber-300 inline-flex items-center gap-1.5">
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>
+                        {t.trophiesLabel} ({isOwner ? BOSS_TROPHIES.length : defeatedBosses.length}/
+                        {BOSS_TROPHIES.length})
+                      </span>
+                    </span>
+                    <span className="text-[10.5px] font-bold text-rose-300 tabular-nums">
+                      +{bonuses.bossDamagePct}% Boss DMG
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
                     {BOSS_TROPHIES.map((trp) => {
                       const unlocked = isOwner || defeatedBosses.includes(trp.bossKind);
                       return (
@@ -3397,7 +4664,7 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
                               className="text-[10px]"
                               style={{ color: unlocked ? trp.accentColor : '#64748b' }}
                             >
-                              {trp.realmLabel}
+                              {trp.realmLabel} · {pickLoc(trp.loreUz, trp.loreEn, trp.loreEn, trp.loreEn)}
                             </div>
                           </div>
                           {unlocked ? (
@@ -3410,75 +4677,12 @@ export const SanctuaryModal: React.FC<SanctuaryModalProps> = ({
                     })}
                   </div>
                 </div>
-              )}
-
-              {wingDecorations.length > 0 && (
-                <div className="space-y-2 border-t border-white/10 pt-3">
-                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-purple-300 inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    {t.sanctuaryTabDecorations}
-                  </div>
-                  <div className="space-y-2">
-                    {wingDecorations.map((dec) => {
-                      const owned = isOwner || sanctuaryDecorations.includes(dec.id);
-                      const lockedByAch = Boolean(dec.achievementRequired) && !owned;
-                      const canBuy = isOwner || diamonds >= dec.cost;
-                      return (
-                        <div
-                          key={dec.id}
-                          className="rounded-xl border border-white/12 bg-slate-900/75 p-2.5 space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-white">
-                              {pickLoc(dec.nameUz, dec.nameEn, dec.nameRu, dec.nameTr)}
-                            </span>
-                            <span
-                              className="text-[10px] font-extrabold tabular-nums"
-                              style={{ color: dec.rarityColor }}
-                            >
-                              +{dec.prestigeScore} pts
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-300 leading-snug">
-                            {pickLoc(dec.descUz, dec.descEn, dec.descRu, dec.descTr)}
-                          </p>
-                          {owned ? (
-                            <div className="text-[11px] font-bold text-emerald-300 inline-flex items-center gap-1">
-                              <Check className="w-3.5 h-3.5" /> {t.decorationPlacedLabel}
-                            </div>
-                          ) : lockedByAch ? (
-                            <button
-                              type="button"
-                              onClick={onOpenAchievements}
-                              className="w-full py-1.5 rounded-lg border border-red-400/50 bg-red-950/40 text-red-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                            >
-                              <Lock className="w-3 h-3" /> {t.unlockViaImpossibleAch}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={!canBuy}
-                              onClick={() => {
-                                onBuyDecoration(dec.id);
-                                const node = getWingNode(selectedWing);
-                                spawnRoomBurst(node.vx, node.vy, dec.rarityColor);
-                              }}
-                              className="aaa-btn-forged w-full py-1.5 rounded-lg border border-amber-300/60 bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 text-amber-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                            >
-                              <SpinningDiamondIcon size={12} />
-                              <span className="tabular-nums">{dec.cost.toLocaleString()}</span>
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>
   );
 };
+

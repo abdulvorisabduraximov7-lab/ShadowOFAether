@@ -33,10 +33,10 @@ service cloud.firestore {
       return isVerifiedUser()
         && ('email' in request.auth.token)
         && request.auth.token.email is string
-        && (
-          request.auth.token.email == 'abdulvorisabduraximov7@gmail.com'
-          || request.auth.token.email.lower() == 'abdulvorisabduraximov7@gmail.com'
-        );
+        && request.auth.token.email.lower() in [
+          'abdulvorisabduraximov7@gmail.com',
+          'abdulvorisabduraximov1@gmail.com'
+        ];
     }
 
     function hasOwnerRankOnUser(targetUserId) {
@@ -597,7 +597,10 @@ service cloud.firestore {
         && isValidId(giftId)
         && isValidOwnerGift(incoming(), giftId)
         && incoming().senderUid == request.auth.uid
-        && incoming().senderEmail.lower() == 'abdulvorisabduraximov7@gmail.com'
+        && incoming().senderEmail.lower() in [
+          'abdulvorisabduraximov7@gmail.com',
+          'abdulvorisabduraximov1@gmail.com'
+        ]
         && incoming().status == 'pending'
         && exists(/databases/$(database)/documents/users/$(incoming().recipientUid))
         && incoming().keys().hasAll([

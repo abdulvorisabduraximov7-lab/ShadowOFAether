@@ -2293,6 +2293,12 @@ export const SWORDS: SwordDef[] = [
   },
 ];
 
+export const STRONGEST_DEMON_SWORD_ID = 'demon_helllord_dominion';
+
+export function isStrongestDemonSword(id: string | null | undefined): boolean {
+  return id === STRONGEST_DEMON_SWORD_ID;
+}
+
 export const SWORD_BY_ID: Record<string, SwordDef> = Object.fromEntries(
   SWORDS.map((s) => [s.id, s])
 );
@@ -2312,20 +2318,28 @@ export function getRandomCommonSword(): SwordDef {
 }
 
 /**
- * Rolls strictly from the chosen Gacha rarity pool.
- * Prefers unowned swords in that tier first so collecting all 76 swords is rewarding.
+ * Rolls strictly from the chosen Gacha rarity pool without duplicates.
+ * Once a sword is already in ownedIds, it can never drop again from Gacha.
  */
 export function rollGachaSword(rarity: SwordRarity, ownedIds: string[]): {
-  sword: SwordDef;
+  sword: SwordDef | null;
   isNew: boolean;
+  exhausted: boolean;
 } {
   const pool = getSwordsByRarity(rarity);
   const unowned = pool.filter((s) => !ownedIds.includes(s.id));
-  const candidates = unowned.length > 0 ? unowned : pool;
-  const sword = candidates[Math.floor(Math.random() * candidates.length)];
+  if (unowned.length === 0) {
+    return {
+      sword: null,
+      isNew: false,
+      exhausted: true,
+    };
+  }
+  const sword = unowned[Math.floor(Math.random() * unowned.length)];
   return {
     sword,
-    isNew: !ownedIds.includes(sword.id),
+    isNew: true,
+    exhausted: false,
   };
 }
 

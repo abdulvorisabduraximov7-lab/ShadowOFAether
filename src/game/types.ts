@@ -144,7 +144,14 @@ export type EnemyKind =
   | 'flame_whip_knight'
   | 'obsidian_gargoyle'
   | 'magma_flame_brute'
-  | 'twin_flame_warlock';
+  | 'twin_flame_warlock'
+  | 'grave_monarch'
+  | 'crystal_reaper'
+  | 'dread_leviathan'
+  | 'ashen_knight'
+  | 'nightmare_weaver'
+  | 'doom_herald'
+  | 'eclipse_beast';
 
 export type BossKind =
   | 'bramble_fiend'
@@ -171,6 +178,7 @@ export type BossKind =
   | 'seraphiel_fallen'
   | 'malgrath_abyssblade'
   | 'drakthar_hydra'
+  | 'abyssal_vanguard'
   | 'hell_emperor';
 
 export type CollectibleKind =
@@ -657,6 +665,16 @@ export interface LevelConfig {
   introDialogue: DialogueLine[];
   outroDialogue: DialogueLine[];
   boss?: {
+    kind: BossKind;
+    name: string;
+    title: string;
+    tx: number;
+    ty: number;
+    hp: number;
+    shieldHp?: number;
+    arenaMinTx: number;
+  };
+  miniBoss?: {
     kind: BossKind;
     name: string;
     title: string;

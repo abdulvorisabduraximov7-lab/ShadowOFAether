@@ -45,7 +45,7 @@ import {
   type RaceStatBonuses,
 } from './races';
 import type { SanctuaryBonuses } from './sanctuary';
-import { getSwordById, type SwordDef } from './swords';
+import { getSwordById, isStrongestDemonSword, type SwordDef } from './swords';
 import {
   renderArenaHazard25D,
   renderBossWave25D,
@@ -81,6 +81,17 @@ import {
   getHeroSprite,
   type HeroAnimState,
 } from './sprites';
+import {
+  JOLT_PENETRATION_SLOP,
+  JoltAABoxTree,
+  JoltLinearCurve,
+  JoltStrandChain,
+  buildGridBoxes,
+  obbOverlapsAABB,
+  sharedHeroPoseBlender,
+  sweptBoxOverlapsAABB,
+  type JoltOBB2D,
+} from './joltPhysics';
 import type {
   ArenaHazard,
   ArenaWorldTheme,
@@ -160,12 +171,21 @@ export class ShadowOfAetherEngine {
 
   private player!: Player;
   private scarfNodes: ScarfNode[] = [];
+  private scarfSim: JoltStrandChain | null = null;
+  private worldBVH = new JoltAABoxTree();
+  private squashRecoveryCurve = new JoltLinearCurve([
+    { x: 0, y: 0 },
+    { x: 0.45, y: 0.62 },
+    { x: 0.8, y: 0.91 },
+    { x: 1, y: 1 },
+  ]);
   private squashX = 1;
   private squashY = 1;
   private wasOnGround = false;
 
   private enemies: Enemy[] = [];
   private boss: Boss | null = null;
+  private pendingTrueBoss: LevelConfig['boss'] | null = null;
   private arenaHazards: ArenaHazard[] = [];
   private projectiles: Projectile[] = [];
   private movingPlatforms: MovingPlatform[] = [];
@@ -263,11 +283,19 @@ export class ShadowOfAetherEngine {
   private sanctuaryBonuses: SanctuaryBonuses = {
     bonusHp: 0,
     bonusMp: 0,
-    bonusDamageFlat: 0,
-    bonusDamagePct: 0,
-    bonusCritPct: 0,
-    defensePct: 0,
+    bonusDamageFlat: 2,
+    bonusDamagePct: 4,
+    bonusCritPct: 0.5,
+    defensePct: 4,
     totalRoomLevel: 1,
+    equippedArmorId: 'aether_cloak',
+    hpRegenPerSec: 0.1,
+    mpRegenPerSec: 0.55,
+    dashCooldownMult: 0.98,
+    bossDamagePct: 0,
+    lifeOnKill: 0,
+    diamondBonusChancePct: 0,
+    activeBlessings: [],
   };
   private staticTileChunks: HTMLCanvasElement[] = [];
   private readonly staticChunkLogicalW = 512;
@@ -282,6 +310,7 @@ export class ShadowOfAetherEngine {
     localUid: string;
     localNickname: string;
     localRankId: string;
+    localSwordId: string;
     rivalUid: string;
     rivalNickname: string;
     rivalRace: PlayerRaceId | null;
@@ -567,6 +596,7 @@ export class ShadowOfAetherEngine {
   }
 
   public setEquippedSword(swordId: string): void {
+    if (this.arenaMode) return;
     this.equippedSwordId = swordId || '';
     this.emitHud();
   }
@@ -697,6 +727,11 @@ export class ShadowOfAetherEngine {
     return this.isOwnerMode && !this.arenaMode;
   }
 
+  private canDamageArenaTarget(targetRankId: string, attackerSwordId: string): boolean {
+    if (targetRankId !== 'owner') return true;
+    return isStrongestDemonSword(attackerSwordId);
+  }
+
   public setArenaCallbacks(
     onStatePublish: (duelId: string, isChallenger: boolean, state: ArenaFighterState) => void,
     onHitEmit: (
@@ -768,6 +803,7 @@ export class ShadowOfAetherEngine {
       localUid: config.localUid,
       localNickname: config.localNickname,
       localRankId: config.localRankId,
+      localSwordId: config.localSwordId || '',
       rivalUid: config.rivalUid,
       rivalNickname: config.rivalNickname,
       rivalRace,
@@ -905,6 +941,26 @@ export class ShadowOfAetherEngine {
     const p = this.player;
     const cx = p.x + p.w / 2;
     const cy = p.y + p.h / 2;
+
+    const localIsOwner = this.isOwnerMode || this.arenaMeta.localRankId === 'owner';
+    if (localIsOwner && !isStrongestDemonSword(this.arenaMeta.rivalSwordId)) {
+      audio.playSfx('shieldPulse');
+      this.spawnMagicFx({
+        kind: 'shield_break',
+        x: cx,
+        y: cy,
+        w: 28,
+        h: 28,
+        facing: p.facing,
+        duration: 0.22,
+        frameCount: 3,
+        followPlayer: true,
+      });
+      this.spawnBurst(cx, cy, '#fbbf24', 10, 100, true);
+      this.addFloatingText(p.x, p.y - 10, 'IMMUNE!', '#fbbf24');
+      this.emitHud();
+      return;
+    }
 
     if (p.shadowStepTimer > 0) {
       this.addFloatingText(p.x, p.y - 10, 'DODGED!', '#c084fc');
@@ -1061,6 +1117,25 @@ export class ShadowOfAetherEngine {
 
     const rcx = r.x + 6;
     const rcy = r.y + 7.5;
+    const attackerSwordId = this.arenaMeta.localSwordId || this.equippedSwordId;
+    if (!this.canDamageArenaTarget(this.arenaMeta.rivalRankId, attackerSwordId)) {
+      this.arenaRivalHurtCooldown = opts?.minInterval ?? 0.22;
+      audio.playSfx('shieldPulse');
+      this.spawnMagicFx({
+        kind: 'shield_break',
+        x: rcx,
+        y: rcy,
+        w: 28,
+        h: 28,
+        facing: r.facing,
+        duration: 0.22,
+        frameCount: 3,
+      });
+      this.spawnBurst(rcx, rcy, '#fbbf24', 8, 95, true);
+      this.addFloatingText(rcx - 14, r.y - 12, 'IMMUNE!', '#fbbf24');
+      return false;
+    }
+
     const pcx = this.player.x + this.player.w / 2;
     const dir = rcx >= pcx ? 1 : -1;
     const scaledDmg = this.arenaSuddenDeath
@@ -1320,6 +1395,7 @@ export class ShadowOfAetherEngine {
     this.magicFx = [];
     this.combatBeams = [];
     this.boss = null;
+    this.pendingTrueBoss = null;
     this.burstRing = null;
     this.shardsCollected = 0;
     this.totalShardsInLevel = 0;
@@ -1419,6 +1495,13 @@ export class ShadowOfAetherEngine {
       '*': 'obsidian_gargoyle',
       '?': 'magma_flame_brute',
       '~': 'twin_flame_warlock',
+      '+': 'grave_monarch',
+      ';': 'crystal_reaper',
+      ':': 'dread_leviathan',
+      '<': 'ashen_knight',
+      '>': 'nightmare_weaver',
+      '[': 'doom_herald',
+      ']': 'eclipse_beast',
     };
 
     for (let ty = 0; ty < this.mapH; ty++) {
@@ -1602,10 +1685,17 @@ export class ShadowOfAetherEngine {
     this.raceDomainTickTimer = 0;
     this.angelsGraceRayTimer = 0;
 
-    this.scarfNodes = Array.from({ length: 5 }, (_, i) => ({
-      x: spawnX - i * 2.5,
-      y: spawnY + 6,
-    }));
+    this.scarfSim = new JoltStrandChain(spawnX, spawnY + 6, {
+      nodeCount: 9,
+      segmentLength: 1.85,
+      gravity: 74,
+      linearDamping: 5.2,
+      bendStiffness: 0.28,
+      maxVelocity: 290,
+      subSteps: 4,
+    });
+    this.scarfNodes = this.scarfSim.nodes;
+    sharedHeroPoseBlender.clear();
     this.squashX = 1;
     this.squashY = 1;
     this.wasOnGround = false;
@@ -1622,63 +1712,14 @@ export class ShadowOfAetherEngine {
     this.camKickY = 0;
     this.airPlungeActive = false;
 
-    if (this.level.boss) {
-      const b = this.level.boss;
-      const bossShield = b.shieldHp ?? 0;
-      const bossMaxHp = b.hp;
-      const isTitanBoss =
-        b.kind === 'vorthak_core' ||
-        b.kind === 'yggdrasil' ||
-        b.kind === 'chimera' ||
-        b.kind === 'plague_leviathan' ||
-        b.kind === 'sandstone_golem' ||
-        b.kind === 'magma_colossus' ||
-        b.kind === 'hellforge_titan' ||
-        b.kind === 'malgrath_abyssblade' ||
-        b.kind === 'drakthar_hydra' ||
-        b.kind === 'hell_emperor';
-      const bw = isTitanBoss ? 34 : 28;
-      const bh = isTitanBoss ? 34 : 30;
-      this.boss = {
-        kind: b.kind,
-        name: b.name,
-        title: b.title,
-        x: b.tx * TILE,
-        y: b.ty * TILE - (bh - 14),
-        w: bw,
-        h: bh,
-        vx: 0,
-        vy: 0,
-        facing: -1,
-        hp: bossMaxHp,
-        maxHp: bossMaxHp,
-        shieldHp: bossShield,
-        maxShieldHp: bossShield,
-        shieldRegenTimer: 0,
-        phase: 1,
-        phaseTriggered: false,
-        state: 'idle',
-        stateTimer: 0.75,
-        hurtTimer: 0,
-        animTime: 0,
-        arenaMinX: b.arenaMinTx * TILE,
-        arenaMaxX: (this.mapW - 1) * TILE - portalW - 6,
-        arenaFloorY: (b.ty + 1) * TILE,
-        active: false,
-        defeated: false,
-        dying: false,
-        deathTimer: 0,
-        deathMaxTimer: 2.4,
-        attackCycle: 0,
-        pullTimer: 0,
-        pullDir: 0,
-        suctionTimer: 0,
-        orbitTimer: 0,
-        reactionCooldown: 0,
-        comboChain: 0,
-        immuneTimer: 0,
-        afterimages: [],
-      };
+    this.pendingTrueBoss = null;
+    const arenaMaxX = (this.mapW - 1) * TILE - portalW - 6;
+    const initialBoss = this.level.miniBoss ?? this.level.boss;
+    if (initialBoss) {
+      this.boss = this.createBossFromConfig(initialBoss, false, arenaMaxX);
+      if (this.level.miniBoss && this.level.boss) {
+        this.pendingTrueBoss = this.level.boss;
+      }
     }
 
     this.portal = {
@@ -1689,7 +1730,7 @@ export class ShadowOfAetherEngine {
       sealed: false,
       sealAnim: 0,
       unlockAnimTimer: 0,
-      requiresBoss: Boolean(this.level.boss),
+      requiresBoss: Boolean(this.level.boss || this.level.miniBoss),
     };
 
     if (!this.arenaMode) {
@@ -1708,11 +1749,80 @@ export class ShadowOfAetherEngine {
     }
     prewarmLevelSprites25D(
       this.enemies.map((e) => e.kind),
-      this.boss?.kind
+      initialBoss?.kind
     );
+    if (this.level.miniBoss && this.level.boss) {
+      prewarmLevelSprites25D([], this.level.boss.kind);
+    }
+    this.rebuildWorldBVH();
 
     this.camX = Math.max(0, this.player.x - WORLD_W * 0.35);
     this.camY = 0;
+  }
+
+  private createBossFromConfig(
+    b: NonNullable<LevelConfig['boss']>,
+    active = false,
+    arenaMaxX?: number
+  ): Boss {
+    const bossShield = b.shieldHp ?? 0;
+    const bossMaxHp = b.hp;
+    const isTitanBoss =
+      b.kind === 'vorthak_core' ||
+      b.kind === 'yggdrasil' ||
+      b.kind === 'chimera' ||
+      b.kind === 'plague_leviathan' ||
+      b.kind === 'sandstone_golem' ||
+      b.kind === 'magma_colossus' ||
+      b.kind === 'hellforge_titan' ||
+      b.kind === 'malgrath_abyssblade' ||
+      b.kind === 'drakthar_hydra' ||
+      b.kind === 'abyssal_vanguard' ||
+      b.kind === 'hell_emperor';
+    const bw = isTitanBoss ? 34 : 28;
+    const bh = isTitanBoss ? 34 : 30;
+    const maxArenaX =
+      arenaMaxX ?? (this.mapW - 1) * TILE - (this.portal?.w || 46) - 6;
+    return {
+      kind: b.kind,
+      name: b.name,
+      title: b.title,
+      x: b.tx * TILE,
+      y: b.ty * TILE - (bh - 14),
+      w: bw,
+      h: bh,
+      vx: 0,
+      vy: 0,
+      facing: -1,
+      hp: bossMaxHp,
+      maxHp: bossMaxHp,
+      shieldHp: bossShield,
+      maxShieldHp: bossShield,
+      shieldRegenTimer: 0,
+      phase: 1,
+      phaseTriggered: false,
+      state: 'idle',
+      stateTimer: 0.75,
+      hurtTimer: 0,
+      animTime: 0,
+      arenaMinX: b.arenaMinTx * TILE,
+      arenaMaxX: maxArenaX,
+      arenaFloorY: (b.ty + 1) * TILE,
+      active,
+      defeated: false,
+      dying: false,
+      deathTimer: 0,
+      deathMaxTimer: 2.4,
+      attackCycle: 0,
+      pullTimer: 0,
+      pullDir: 0,
+      suctionTimer: 0,
+      orbitTimer: 0,
+      reactionCooldown: 0,
+      comboChain: 0,
+      immuneTimer: 0,
+      afterimages: [],
+    };
   }
 
   private populateWorldInteractables(spawnX: number, spawnY: number, portalX: number): void {
@@ -1911,6 +2021,13 @@ export class ShadowOfAetherEngine {
       obsidian_gargoyle: { hp: 365, shield: 0, vx: 84, state: 'fly', spState: 'patrol' },
       magma_flame_brute: { hp: 590, shield: 245, vx: 35, state: 'walk', spState: 'patrol' },
       twin_flame_warlock: { hp: 355, shield: 0, vx: 48, state: 'fly', spState: 'patrol' },
+      grave_monarch: { hp: 455, shield: 145, vx: 38, state: 'walk', spState: 'patrol' },
+      crystal_reaper: { hp: 375, shield: 85, vx: 78, state: 'walk', spState: 'patrol' },
+      dread_leviathan: { hp: 425, shield: 110, vx: 56, state: 'fly', spState: 'patrol' },
+      ashen_knight: { hp: 495, shield: 165, vx: 44, state: 'walk', spState: 'patrol' },
+      nightmare_weaver: { hp: 365, shield: 72, vx: 66, state: 'fly', spState: 'patrol' },
+      doom_herald: { hp: 390, shield: 90, vx: 72, state: 'fly', spState: 'patrol' },
+      eclipse_beast: { hp: 560, shield: 210, vx: 48, state: 'walk', spState: 'patrol' },
     };
     const cfg = stats[kind];
     const isSecretHell = this.level?.id === 21;
@@ -2250,7 +2367,14 @@ export class ShadowOfAetherEngine {
     if (r.voidMarkedTimer > 0) r.voidMarkedTimer = Math.max(0, r.voidMarkedTimer - dt);
     if (r.slowTimer > 0) r.slowTimer = Math.max(0, r.slowTimer - dt);
 
-    if (r.burnTimer > 0 && !this.arenaEnded) {
+    if (
+      r.burnTimer > 0 &&
+      !this.arenaEnded &&
+      this.canDamageArenaTarget(
+        this.arenaMeta.rivalRankId,
+        this.arenaMeta.localSwordId || this.equippedSwordId
+      )
+    ) {
       r.burnTimer = Math.max(0, r.burnTimer - dt);
       this.arenaBurnTickTimer += dt;
       if (this.arenaBurnTickTimer >= 0.65) {
@@ -2372,8 +2496,23 @@ export class ShadowOfAetherEngine {
 
   private updateScarf(dt: number): void {
     const p = this.player;
-    const anchorX = p.x + p.w / 2 - p.facing * 2;
-    const anchorY = p.y + 6;
+    const anchorX = p.x + p.w / 2 - p.facing * 2.2;
+    const anchorY = p.y + 5.6;
+    if (this.scarfSim) {
+      const groundFloorY = this.raycastGroundY(p.x + p.w / 2, p.y + p.h - 1, 96);
+      this.scarfSim.step(
+        dt,
+        anchorX,
+        anchorY,
+        p.facing,
+        p.vx,
+        p.vy,
+        this.worldTime,
+        groundFloorY
+      );
+      this.scarfNodes = this.scarfSim.nodes;
+      return;
+    }
     if (this.scarfNodes.length === 0) return;
 
     this.scarfNodes[0].x = anchorX;
@@ -2422,9 +2561,10 @@ export class ShadowOfAetherEngine {
     const p = this.player;
     p.animTime += dt;
 
-    // Recover squash & stretch smoothly
-    this.squashX += (1 - this.squashX) * Math.min(1, dt * 16);
-    this.squashY += (1 - this.squashY) * Math.min(1, dt * 16);
+    // Recover squash & stretch smoothly via JoltLinearCurve
+    const sqT = this.squashRecoveryCurve.getValue(Math.min(1, dt * 16));
+    this.squashX += (1 - this.squashX) * sqT;
+    this.squashY += (1 - this.squashY) * sqT;
 
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
     if (p.hurtAnimTimer > 0) p.hurtAnimTimer -= dt;
@@ -2513,9 +2653,11 @@ export class ShadowOfAetherEngine {
       p.hp = p.maxHp;
       p.mp = p.maxMp;
     } else {
-      p.mp = Math.min(p.maxMp, p.mp + p.mpRegenRate * regenMultiplier * dt);
-      if (raceProfile.hpRegenPerSec > 0 && p.hp < p.maxHp && p.hp > 0) {
-        this.racePassiveRegenAccum += raceProfile.hpRegenPerSec * dt;
+      const sanctuaryMpRegen = Math.max(0, this.sanctuaryBonuses.mpRegenPerSec ?? 0);
+      p.mp = Math.min(p.maxMp, p.mp + (p.mpRegenRate + sanctuaryMpRegen) * regenMultiplier * dt);
+      const totalHpRegen = Math.max(0, raceProfile.hpRegenPerSec) + Math.max(0, this.sanctuaryBonuses.hpRegenPerSec ?? 0);
+      if (totalHpRegen > 0 && p.hp < p.maxHp && p.hp > 0) {
+        this.racePassiveRegenAccum += totalHpRegen * dt;
         if (this.racePassiveRegenAccum >= 1) {
           const healPts = Math.floor(this.racePassiveRegenAccum);
           this.racePassiveRegenAccum -= healPts;
@@ -4408,9 +4550,33 @@ export class ShadowOfAetherEngine {
     let parriedAny = false;
     const killMode = execStyle === 'impale' ? 'impale' : execStyle === 'bisect' ? 'bisect' : undefined;
 
+    // Jolt OrientedBox (SAT) blade sweep volume for angled / diagonal / acrobatic sword arcs
+    const choreo = getSwordChoreography(eqSword);
+    let meleeOBB: JoltOBB2D | null = null;
+    if (
+      Math.abs(choreo.swingTiltRad) > 0.05 ||
+      p.attackStyle === 'rising_backhand' ||
+      p.attackStyle === 'upper_leap' ||
+      p.attackStyle === 'cross_x_rend' ||
+      p.attackStyle === 'acrobatic_flip'
+    ) {
+      const tiltSign = p.attackStyle === 'rising_backhand' || p.attackStyle === 'upper_leap' ? -1 : 1;
+      meleeOBB = {
+        cx: hitX + hitW * 0.5,
+        cy: hitY + hitH * 0.5 - (tiltSign < 0 ? 3 : 0),
+        halfW: hitW * 0.54,
+        halfH: hitH * 0.44,
+        angle: p.facing * (choreo.swingTiltRad + tiltSign * 0.24),
+      };
+    }
+
+    const overlapsMelee = (tx: number, ty: number, tw: number, th: number): boolean =>
+      this.rectsOverlap(hitX, hitY, hitW, hitH, tx, ty, tw, th) ||
+      (meleeOBB !== null && obbOverlapsAABB(meleeOBB, tx, ty, tw, th));
+
     for (const e of this.enemies) {
       if (e.dead || (e.deathTimer ?? 0) > 0) continue;
-      if (this.rectsOverlap(hitX, hitY, hitW, hitH, e.x, e.y, e.w, e.h)) {
+      if (overlapsMelee(e.x, e.y, e.w, e.h)) {
         // Blade Clash / Perfect Parry against telegraphing, dashing, diving, or mid-swing enemies
         const isEnemyStriking =
           e.specialState === 'telegraph' ||
@@ -4531,18 +4697,7 @@ export class ShadowOfAetherEngine {
     }
 
     if (this.boss && this.boss.active && !this.boss.defeated && !this.boss.dying) {
-      if (
-        this.rectsOverlap(
-          hitX,
-          hitY,
-          hitW,
-          hitH,
-          this.boss.x,
-          this.boss.y,
-          this.boss.w,
-          this.boss.h
-        )
-      ) {
+      if (overlapsMelee(this.boss.x, this.boss.y, this.boss.w, this.boss.h)) {
         const b = this.boss;
         if (
           !parriedAny &&
@@ -4609,7 +4764,7 @@ export class ShadowOfAetherEngine {
     }
 
     for (const blk of this.breakables.values()) {
-      if (!blk.broken && this.rectsOverlap(hitX, hitY, hitW, hitH, blk.x, blk.y, 16, 16)) {
+      if (!blk.broken && overlapsMelee(blk.x, blk.y, 16, 16)) {
         this.shatterBlock(blk);
         landedHit = true;
       }
@@ -4619,7 +4774,7 @@ export class ShadowOfAetherEngine {
       if (
         obj.kind === 'lantern' &&
         obj.cooldown <= 0 &&
-        this.rectsOverlap(hitX, hitY, hitW, hitH, obj.x, obj.y, obj.w, obj.h)
+        overlapsMelee(obj.x, obj.y, obj.w, obj.h)
       ) {
         this.igniteLantern(obj);
       }
@@ -4628,7 +4783,7 @@ export class ShadowOfAetherEngine {
     // Deflect incoming demon orbs back as crescent energy (dark abyssal for Demon/Hell!)
     for (const pr of this.projectiles) {
       if (pr.dead || pr.fromPlayer || pr.kind === 'boss_wave') continue;
-      if (this.rectsOverlap(hitX, hitY, hitW, hitH, pr.x, pr.y, pr.w, pr.h)) {
+      if (overlapsMelee(pr.x, pr.y, pr.w, pr.h)) {
         pr.fromPlayer = true;
         pr.kind = 'light_bolt';
         pr.vx = p.facing * 355;
@@ -4991,7 +5146,10 @@ export class ShadowOfAetherEngine {
     p.facing = dir;
     p.dashDir = dir;
     p.dashTimer = DASH_DURATION + (raceProfile.shadowStepBonus ? 0.065 : 0.015);
-    p.dashCooldown = this.isEffectiveOwnerGod() ? 0.16 : DASH_COOLDOWN * raceProfile.dashCooldownMult;
+    const sanctuaryDashMult = Math.max(0.6, Math.min(1, this.sanctuaryBonuses.dashCooldownMult ?? 1));
+    p.dashCooldown = this.isEffectiveOwnerGod()
+      ? 0.16
+      : DASH_COOLDOWN * raceProfile.dashCooldownMult * sanctuaryDashMult;
     p.vy = 0;
     p.invulnTimer = Math.max(p.invulnTimer, raceProfile.shadowStepBonus ? 0.34 : 0.22);
     this.airPlungeActive = false;
@@ -6072,36 +6230,122 @@ export class ShadowOfAetherEngine {
     return false;
   }
 
+  private rebuildWorldBVH(): void {
+    const boxes = buildGridBoxes(
+      this.mapW,
+      this.mapH,
+      TILE,
+      (tx, ty) => this.grid[ty]?.[tx] === '#',
+      (tx, ty) => {
+        const ch = this.grid[ty]?.[tx];
+        if (ch !== 'B' && ch !== 'R') return false;
+        const blk = this.breakables.get(`${tx},${ty}`);
+        return Boolean(blk && !blk.broken);
+      }
+    );
+    const worldPxW = this.mapW * TILE;
+    const worldPxH = this.mapH * TILE;
+    boxes.push(
+      { minX: -TILE * 4, minY: -TILE * 8, maxX: 0, maxY: worldPxH + TILE * 4, kind: 'solid' },
+      { minX: worldPxW, minY: -TILE * 8, maxX: worldPxW + TILE * 4, maxY: worldPxH + TILE * 4, kind: 'solid' },
+      { minX: -TILE * 4, minY: worldPxH, maxX: worldPxW + TILE * 4, maxY: worldPxH + TILE * 4, kind: 'solid' }
+    );
+    this.worldBVH.build(boxes);
+  }
+
+  private raycastGroundY(cx: number, startY: number, maxDist = 140): number {
+    const hit = this.worldBVH.rayCast(cx, startY, 0, maxDist);
+    let groundY = hit.hit ? hit.y : startY + maxDist;
+
+    const tx = Math.floor(cx / TILE);
+    if (tx >= 0 && tx < this.mapW) {
+      const startTy = Math.max(0, Math.floor(startY / TILE));
+      const endTy = Math.min(this.mapH - 1, Math.floor(groundY / TILE));
+      for (let ty = startTy; ty <= endTy; ty++) {
+        if (this.isOneWayTile(tx, ty)) {
+          const topY = ty * TILE;
+          if (topY >= startY - 1 && topY < groundY) {
+            groundY = topY;
+            break;
+          }
+        }
+      }
+    }
+
+    for (const mp of this.movingPlatforms) {
+      if (cx >= mp.x && cx <= mp.x + mp.w && mp.y >= startY - 2 && mp.y < groundY) {
+        groundY = mp.y;
+      }
+    }
+
+    for (const hz of this.arenaHazards) {
+      if (
+        hz.kind === 'chain_platform' &&
+        !hz.dead &&
+        cx >= hz.x &&
+        cx <= hz.x + hz.w &&
+        hz.y >= startY - 2 &&
+        hz.y < groundY
+      ) {
+        groundY = hz.y;
+      }
+    }
+
+    return groundY;
+  }
+
+  private hasLineOfSight(ax: number, ay: number, bx: number, by: number): boolean {
+    return this.worldBVH.hasLineOfSight(ax, ay, bx, by);
+  }
+
   private movePlayerX(dx: number): void {
     const p = this.player;
-    p.x += dx;
     p.onWall = 0;
 
-    const minTy = Math.floor((p.y + 1) / TILE);
-    const maxTy = Math.floor((p.y + p.h - 1) / TILE);
-    const checkTx = dx >= 0 ? Math.floor((p.x + p.w) / TILE) : Math.floor(p.x / TILE);
-
     const fastMeleeLunge = p.swordSlashTimer > 0 && Math.abs(p.vx) > 155;
+    const canBreak = p.dashTimer > 0 || p.shadowStepTimer > 0 || fastMeleeLunge;
+
+    let remDx = dx;
     let hitWall = false;
-    for (let ty = minTy; ty <= maxTy; ty++) {
-      if (this.isSolidTile(checkTx, ty)) {
-        const blk = this.breakables.get(`${checkTx},${ty}`);
-        if (blk && !blk.broken && (p.dashTimer > 0 || p.shadowStepTimer > 0 || fastMeleeLunge)) {
-          this.shatterBlock(blk);
-          continue;
+    let hitSide: -1 | 1 = dx >= 0 ? 1 : -1;
+
+    if (Math.abs(remDx) > 1e-5) {
+      for (let iter = 0; iter < 4; iter++) {
+        const sweep = this.worldBVH.sweepBox(p.x, p.y + 0.6, p.w, p.h - 1.2, remDx, 0);
+        if (!sweep.hit || !sweep.box) {
+          p.x += remDx;
+          remDx = 0;
+          break;
+        }
+        if (
+          sweep.box.kind === 'breakable' &&
+          canBreak &&
+          sweep.box.tx !== undefined &&
+          sweep.box.ty !== undefined
+        ) {
+          const blk = this.breakables.get(`${sweep.box.tx},${sweep.box.ty}`);
+          if (blk && !blk.broken) {
+            const adv = remDx * sweep.fraction;
+            p.x += adv;
+            remDx -= adv;
+            this.shatterBlock(blk);
+            continue;
+          }
+        }
+        if (remDx >= 0) {
+          p.x = Math.min(p.x + remDx, sweep.box.minX - p.w - JOLT_PENETRATION_SLOP);
+          hitSide = 1;
+        } else {
+          p.x = Math.max(p.x + remDx, sweep.box.maxX + JOLT_PENETRATION_SLOP);
+          hitSide = -1;
         }
         hitWall = true;
+        break;
       }
     }
 
     if (hitWall) {
-      if (dx >= 0) {
-        p.x = checkTx * TILE - p.w - 0.01;
-        p.onWall = 1;
-      } else {
-        p.x = (checkTx + 1) * TILE + 0.01;
-        p.onWall = -1;
-      }
+      p.onWall = hitSide;
       if (fastMeleeLunge && dx !== 0) {
         p.vx = -Math.sign(dx) * 62;
         this.spawnBurst(dx >= 0 ? p.x + p.w : p.x, p.y + p.h * 0.5, '#fde047', 6, 85, (this.level.phase ?? 1) !== 2);
@@ -6109,6 +6353,8 @@ export class ShadowOfAetherEngine {
         p.vx = 0;
       }
     } else {
+      const minTy = Math.floor((p.y + 1) / TILE);
+      const maxTy = Math.floor((p.y + p.h - 1) / TILE);
       const probeTxRight = Math.floor((p.x + p.w + 3.0) / TILE);
       const probeTxLeft = Math.floor((p.x - 3.0) / TILE);
       for (let ty = minTy; ty <= maxTy; ty++) {
@@ -6121,26 +6367,39 @@ export class ShadowOfAetherEngine {
   private movePlayerY(dy: number): void {
     const p = this.player;
     const prevBottom = p.y + p.h;
-    p.y += dy;
     p.onGround = false;
 
-    const minTx = Math.floor((p.x + 1) / TILE);
-    const maxTx = Math.floor((p.x + p.w - 1) / TILE);
-
     if (dy >= 0) {
-      const footTy = Math.floor((p.y + p.h) / TILE);
-      for (let tx = minTx; tx <= maxTx; tx++) {
-        if (this.isSolidTile(tx, footTy)) {
-          p.y = footTy * TILE - p.h - 0.01;
-          p.vy = 0;
-          p.onGround = true;
-          return;
+      const sweep = this.worldBVH.sweepBox(p.x + 0.8, p.y, p.w - 1.6, p.h, 0, dy);
+      let targetY = p.y + dy;
+      let hitStaticGround = false;
+      if (sweep.hit && sweep.box) {
+        const stopY = sweep.box.minY - p.h - JOLT_PENETRATION_SLOP;
+        if (stopY <= targetY) {
+          targetY = stopY;
+          hitStaticGround = true;
         }
-        if (this.oneWayDropTimer <= 0 && this.isOneWayTile(tx, footTy) && prevBottom <= footTy * TILE + 3) {
-          p.y = footTy * TILE - p.h - 0.01;
-          p.vy = 0;
-          p.onGround = true;
-          return;
+      }
+
+      const minTx = Math.floor((p.x + 1) / TILE);
+      const maxTx = Math.floor((p.x + p.w - 1) / TILE);
+      if (this.oneWayDropTimer <= 0) {
+        const startTy = Math.max(0, Math.floor((prevBottom - 3) / TILE));
+        const endTy = Math.min(this.mapH - 1, Math.floor((targetY + p.h) / TILE));
+        for (let ty = startTy; ty <= endTy; ty++) {
+          const platTop = ty * TILE;
+          if (prevBottom <= platTop + 3 && targetY + p.h >= platTop) {
+            let hitOneWay = false;
+            for (let tx = minTx; tx <= maxTx; tx++) {
+              if (this.isOneWayTile(tx, ty)) {
+                targetY = platTop - p.h - JOLT_PENETRATION_SLOP;
+                hitStaticGround = true;
+                hitOneWay = true;
+                break;
+              }
+            }
+            if (hitOneWay) break;
+          }
         }
       }
 
@@ -6149,12 +6408,10 @@ export class ShadowOfAetherEngine {
           p.x + p.w > mp.x + 1 &&
           p.x < mp.x + mp.w - 1 &&
           prevBottom <= mp.y + 4 &&
-          p.y + p.h >= mp.y
+          targetY + p.h >= mp.y
         ) {
-          p.y = mp.y - p.h;
-          p.vy = 0;
-          p.onGround = true;
-          return;
+          targetY = mp.y - p.h;
+          hitStaticGround = true;
         }
       }
 
@@ -6165,70 +6422,82 @@ export class ShadowOfAetherEngine {
           p.x + p.w > hz.x + 1 &&
           p.x < hz.x + hz.w - 1 &&
           prevBottom <= hz.y + 5 &&
-          p.y + p.h >= hz.y
+          targetY + p.h >= hz.y
         ) {
-          p.y = hz.y - p.h;
-          p.vy = 0;
-          p.onGround = true;
-          return;
+          targetY = hz.y - p.h;
+          hitStaticGround = true;
         }
+      }
+
+      p.y = targetY;
+      if (hitStaticGround) {
+        p.vy = 0;
+        p.onGround = true;
       }
     } else {
       // Prevent Kael from jumping above the top boundary of the screen/map
-      if (p.y < 6) {
+      if (p.y + dy < 6) {
         p.y = 6;
         if (p.vy < 0) p.vy = 0;
         return;
       }
-      const headTy = Math.floor(p.y / TILE);
+      const sweep = this.worldBVH.sweepBox(p.x + 0.8, p.y, p.w - 1.6, p.h, 0, dy);
+      if (!sweep.hit || !sweep.box) {
+        p.y += dy;
+        return;
+      }
+      const contactY = sweep.box.maxY + JOLT_PENETRATION_SLOP;
+      const minTx = Math.floor((p.x + 1) / TILE);
+      const maxTx = Math.floor((p.x + p.w - 1) / TILE);
+      const headTy = Math.floor((contactY - 0.5) / TILE);
       const blockedTxs: number[] = [];
       for (let tx = minTx; tx <= maxTx; tx++) {
         if (this.isSolidTile(tx, headTy)) {
           blockedTxs.push(tx);
         }
       }
-      if (blockedTxs.length > 0) {
+      if (blockedTxs.length === 1 && maxTx > minTx) {
         // 4px head-bonk corner correction when clipping only one outer tile edge
-        if (blockedTxs.length === 1 && maxTx > minTx) {
-          const btx = blockedTxs[0];
-          const bodyMinTy = Math.floor((p.y + 2) / TILE);
-          const bodyMaxTy = Math.floor((p.y + p.h - 1) / TILE);
-          const isClearAt = (candX: number): boolean => {
-            const cMinTx = Math.floor((candX + 1) / TILE);
-            const cMaxTx = Math.floor((candX + p.w - 1) / TILE);
-            for (let ty = Math.min(headTy, bodyMinTy); ty <= bodyMaxTy; ty++) {
-              for (let tx = cMinTx; tx <= cMaxTx; tx++) {
-                if (this.isSolidTile(tx, ty)) return false;
-              }
-            }
-            return true;
-          };
-          if (btx === minTx) {
-            const overlap = (minTx + 1) * TILE - p.x;
-            const nudgeX = (minTx + 1) * TILE + 0.05;
-            if (overlap > 0 && overlap <= 4.0 && isClearAt(nudgeX)) {
-              p.x = nudgeX;
-              return;
-            }
-          } else if (btx === maxTx) {
-            const overlap = p.x + p.w - maxTx * TILE;
-            const nudgeX = maxTx * TILE - p.w - 0.05;
-            if (overlap > 0 && overlap <= 4.0 && isClearAt(nudgeX)) {
-              p.x = nudgeX;
-              return;
+        const btx = blockedTxs[0];
+        const bodyMinTy = Math.floor((contactY + 2) / TILE);
+        const bodyMaxTy = Math.floor((contactY + p.h - 1) / TILE);
+        const isClearAt = (candX: number): boolean => {
+          const cMinTx = Math.floor((candX + 1) / TILE);
+          const cMaxTx = Math.floor((candX + p.w - 1) / TILE);
+          for (let ty = Math.min(headTy, bodyMinTy); ty <= bodyMaxTy; ty++) {
+            for (let tx = cMinTx; tx <= cMaxTx; tx++) {
+              if (this.isSolidTile(tx, ty)) return false;
             }
           }
+          return true;
+        };
+        if (btx === minTx) {
+          const overlap = (minTx + 1) * TILE - p.x;
+          const nudgeX = (minTx + 1) * TILE + 0.05;
+          if (overlap > 0 && overlap <= 4.0 && isClearAt(nudgeX)) {
+            p.x = nudgeX;
+            p.y += dy;
+            return;
+          }
+        } else if (btx === maxTx) {
+          const overlap = p.x + p.w - maxTx * TILE;
+          const nudgeX = maxTx * TILE - p.w - 0.05;
+          if (overlap > 0 && overlap <= 4.0 && isClearAt(nudgeX)) {
+            p.x = nudgeX;
+            p.y += dy;
+            return;
+          }
         }
-        p.y = (headTy + 1) * TILE + 0.01;
-        p.vy = 0;
-        return;
       }
+      p.y = Math.min(p.y, Math.max(p.y + dy, contactY));
+      p.vy = 0;
     }
   }
 
   private shatterBlock(blk: BreakableBlock): void {
     if (blk.broken) return;
     blk.broken = true;
+    this.rebuildWorldBVH();
     audio.playSfx('breakBlock');
     this.triggerShake(0.1, 1.5);
     this.spawnBurst(blk.x + 8, blk.y + 8, '#cbd5e1', 14, 125);
@@ -6345,8 +6614,12 @@ export class ShadowOfAetherEngine {
       if (proj.gravity) {
         proj.vy += proj.gravity * dt;
       }
-      proj.x += proj.vx * dt;
-      proj.y += proj.vy * dt;
+      const prevX = proj.x;
+      const prevY = proj.y;
+      const moveDx = proj.vx * dt;
+      const moveDy = proj.vy * dt;
+      proj.x += moveDx;
+      proj.y += moveDy;
 
       const isDemonProj = Boolean(proj.swordAbility?.startsWith('demon_'));
       const isHellPhaseProj = (this.level.phase ?? 1) === 2;
@@ -6461,22 +6734,30 @@ export class ShadowOfAetherEngine {
         });
       }
 
-      const tx = Math.floor((proj.x + proj.w / 2) / TILE);
-      const ty = Math.floor((proj.y + proj.h / 2) / TILE);
-      if (this.isSolidTile(tx, ty)) {
-        const blk = this.breakables.get(`${tx},${ty}`);
-        if (blk && !blk.broken && proj.fromPlayer) {
-          this.shatterBlock(blk);
-        }
-        if (proj.kind === 'crescent_wave' && blk && !blk.broken && proj.pierce > 1) {
-          proj.pierce--;
-          continue;
-        }
-        if (isDemonProj) {
-          if (blk || proj.boomerang) {
+      const coreW = Math.min(proj.w, proj.kind === 'crescent_wave' ? 6 : Math.max(4, proj.w * 0.65));
+      const coreH = Math.min(proj.h, proj.kind === 'crescent_wave' ? 6 : Math.max(4, proj.h * 0.65));
+      const corePrevX = prevX + (proj.w - coreW) * 0.5;
+      const corePrevY = prevY + (proj.h - coreH) * 0.5;
+      const envHit = this.worldBVH.sweepBox(corePrevX, corePrevY, coreW, coreH, moveDx, moveDy);
+      if (envHit.hit && envHit.box) {
+        const hitBox = envHit.box;
+        if (hitBox.kind === 'breakable' && hitBox.tx !== undefined && hitBox.ty !== undefined) {
+          const blk = this.breakables.get(`${hitBox.tx},${hitBox.ty}`);
+          if (blk && !blk.broken && proj.fromPlayer) {
+            this.shatterBlock(blk);
+          }
+          if (proj.kind === 'crescent_wave' && blk && !blk.broken && proj.pierce > 1) {
+            proj.pierce--;
             continue;
           }
+          if (isDemonProj && (blk || proj.boomerang)) {
+            continue;
+          }
+        } else if (isDemonProj && proj.boomerang) {
+          continue;
         }
+        proj.x = prevX + moveDx * envHit.fraction;
+        proj.y = prevY + moveDy * envHit.fraction;
         proj.dead = true;
         if (proj.fromPlayer) {
           this.spawnMagicFx({
@@ -6517,7 +6798,7 @@ export class ShadowOfAetherEngine {
         if (proj.kind === 'crescent_wave') {
           for (const other of this.projectiles) {
             if (other.dead || other.fromPlayer) continue;
-            if (this.rectsOverlap(proj.x, proj.y, proj.w, proj.h, other.x, other.y, other.w, other.h)) {
+            if (sweptBoxOverlapsAABB(prevX, prevY, moveDx, moveDy, proj.w, proj.h, other.x, other.y, other.w, other.h)) {
               other.fromPlayer = true;
               other.vx = Math.sign(proj.vx || 1) * Math.max(190, Math.abs(other.vx) * 1.45);
               other.vy = -other.vy * 0.25;
@@ -6583,7 +6864,7 @@ export class ShadowOfAetherEngine {
           } else if (proj.kind === 'crescent_wave' && e.hurtTimer > 0) {
             continue;
           }
-          if (this.rectsOverlap(proj.x, proj.y, proj.w, proj.h, e.x, e.y, e.w, e.h)) {
+          if (sweptBoxOverlapsAABB(prevX, prevY, moveDx, moveDy, proj.w, proj.h, e.x, e.y, e.w, e.h)) {
             if (!proj.hitIds) proj.hitIds = [];
             proj.hitIds.push(e.id);
             this.damageEnemy(e, proj.damage, (Math.sign(proj.vx) || p.facing) as 1 | -1, proj.kind === 'crescent_wave');
@@ -6617,9 +6898,11 @@ export class ShadowOfAetherEngine {
             : proj.kind !== 'crescent_wave' || this.boss.hurtTimer <= 0;
           if (
             canHitBoss &&
-            this.rectsOverlap(
-              proj.x,
-              proj.y,
+            sweptBoxOverlapsAABB(
+              prevX,
+              prevY,
+              moveDx,
+              moveDy,
               proj.w,
               proj.h,
               this.boss.x,
@@ -6683,14 +6966,14 @@ export class ShadowOfAetherEngine {
               if (
                 obj.kind === 'lantern' &&
                 obj.cooldown <= 0 &&
-                this.rectsOverlap(proj.x, proj.y, proj.w, proj.h, obj.x, obj.y, obj.w, obj.h)
+                sweptBoxOverlapsAABB(prevX, prevY, moveDx, moveDy, proj.w, proj.h, obj.x, obj.y, obj.w, obj.h)
               ) {
                 this.igniteLantern(obj);
               }
             }
           }
         } else {
-          if (this.rectsOverlap(proj.x, proj.y, proj.w, proj.h, p.x, p.y, p.w, p.h)) {
+          if (sweptBoxOverlapsAABB(prevX, prevY, moveDx, moveDy, proj.w, proj.h, p.x, p.y, p.w, p.h)) {
             this.damagePlayer(proj.damage, proj.x);
             proj.dead = true;
           }
@@ -6795,6 +7078,19 @@ export class ShadowOfAetherEngine {
           return scale(42);
         case 'magma_flame_brute':
           return scale(46);
+        case 'nightmare_weaver':
+          return scale(37);
+        case 'crystal_reaper':
+        case 'doom_herald':
+          return scale(38);
+        case 'grave_monarch':
+          return scale(39);
+        case 'dread_leviathan':
+          return scale(40);
+        case 'ashen_knight':
+          return scale(43);
+        case 'eclipse_beast':
+          return scale(45);
         default:
           return 16;
       }
@@ -6883,6 +7179,8 @@ export class ShadowOfAetherEngine {
         isVaulter ||
         e.kind === 'hellfire_hound' ||
         e.kind === 'flame_whip_knight' ||
+        e.kind === 'crystal_reaper' ||
+        e.kind === 'eclipse_beast' ||
         (isWorldHighIQ &&
           (e.kind === 'frostfang_beast' ||
             e.kind === 'dual_slasher' ||
@@ -6948,7 +7246,10 @@ export class ShadowOfAetherEngine {
         e.kind === 'sea_wraith' ||
         e.kind === 'rune_scythe_reaper' ||
         e.kind === 'obsidian_gargoyle' ||
-        e.kind === 'twin_flame_warlock'
+        e.kind === 'twin_flame_warlock' ||
+        e.kind === 'dread_leviathan' ||
+        e.kind === 'nightmare_weaver' ||
+        e.kind === 'doom_herald'
       ) {
         // 85+ IQ Flyers: weave vertically away from incoming waves & hero slashes!
         if ((incomingWave || heroAttackThreat) && (e.dodgeCooldown ?? 0) <= 0) {
@@ -6969,13 +7270,15 @@ export class ShadowOfAetherEngine {
         const bobAmp =
           e.kind === 'soul_censer_wraith'
             ? 14
-            : e.kind === 'sun_pyromancer' || e.kind === 'soul_leech'
+            : e.kind === 'dread_leviathan'
+            ? 13
+            : e.kind === 'sun_pyromancer' || e.kind === 'soul_leech' || e.kind === 'doom_herald'
             ? 12
-            : e.kind === 'star_devourer' || e.kind === 'bell_cursed' || e.kind === 'rune_scythe_reaper'
+            : e.kind === 'star_devourer' || e.kind === 'bell_cursed' || e.kind === 'rune_scythe_reaper' || e.kind === 'nightmare_weaver'
             ? 11
             : 10;
         const bobSpeed =
-          e.kind === 'soul_censer_wraith' ? 2.4 : e.kind === 'starlight_wraith' || e.kind === 'sea_wraith' ? 2.9 : 3.6;
+          e.kind === 'soul_censer_wraith' ? 2.4 : e.kind === 'dread_leviathan' ? 2.7 : e.kind === 'starlight_wraith' || e.kind === 'sea_wraith' ? 2.9 : 3.6;
         e.y = e.baseY + Math.sin(e.animTime * bobSpeed) * bobAmp;
         if (e.x < e.patrolMinX) {
           e.x = e.patrolMinX;
@@ -6989,6 +7292,10 @@ export class ShadowOfAetherEngine {
         e.shootCooldown -= dt;
         const aggroX = e.kind === 'star_devourer' || e.kind === 'starlight_wraith' ? 245 : isSmartDemon ? 230 : 215;
         if (e.shootCooldown <= 0 && absX < aggroX && absY < 135) {
+          if (isSmartDemon && !this.hasLineOfSight(ecx, ecy, p.x + p.w / 2, p.y + p.h / 2)) {
+            e.shootCooldown = 0.25;
+            continue;
+          }
           e.shootCooldown =
             e.kind === 'portal_fragment'
               ? 1.85
@@ -7011,7 +7318,72 @@ export class ShadowOfAetherEngine {
           const cy = ecy;
           const hellProjMult = this.level.id === 21 ? 1.38 : 1;
 
-          if (e.kind === 'sun_pyromancer' || e.kind === 'soul_leech' || e.kind === 'twin_flame_warlock') {
+          if (e.kind === 'dread_leviathan') {
+            const offsets = this.level.id === 21 ? [-0.28, -0.1, 0.1, 0.28] : [-0.2, 0, 0.2];
+            for (const off of offsets) {
+              const ang = aim + off;
+              this.projectiles.push({
+                id: this.nextEntityId++,
+                fromPlayer: false,
+                kind: 'demon_orb',
+                projStyle: 'void_tendril',
+                x: cx - 4,
+                y: cy - 4,
+                w: 8,
+                h: 8,
+                vx: Math.cos(ang) * (this.level.id === 21 ? 198 : 174),
+                vy: Math.sin(ang) * (this.level.id === 21 ? 198 : 174),
+                damage: Math.round(30 * hellProjMult),
+                life: 2.35,
+                pierce: 1,
+                tint: '#22d3ee',
+                dead: false,
+              });
+            }
+            this.spawnMagicFx({
+              kind: 'cyan_rune_burst',
+              x: cx,
+              y: cy,
+              w: 32,
+              h: 32,
+              facing: e.facing,
+              duration: 0.26,
+              frameCount: 5,
+            });
+          } else if (e.kind === 'nightmare_weaver') {
+            const offsets = [-0.22, 0, 0.22];
+            for (const off of offsets) {
+              const ang = aim + off;
+              this.projectiles.push({
+                id: this.nextEntityId++,
+                fromPlayer: false,
+                kind: 'demon_orb',
+                projStyle: off === 0 ? 'void_tendril' : 'violet_fire',
+                x: cx - 3,
+                y: cy - 3,
+                w: 7,
+                h: 7,
+                vx: Math.cos(ang) * (this.level.id === 21 ? 186 : 162),
+                vy: Math.sin(ang) * (this.level.id === 21 ? 186 : 162),
+                damage: Math.round(28 * hellProjMult),
+                life: 2.5,
+                pierce: 1,
+                homing: off === 0 ? 1.45 : 0,
+                tint: '#c084fc',
+                dead: false,
+              });
+            }
+            this.spawnMagicFx({
+              kind: 'void_impact',
+              x: cx,
+              y: cy,
+              w: 28,
+              h: 28,
+              facing: e.facing,
+              duration: 0.24,
+              frameCount: 4,
+            });
+          } else if (e.kind === 'sun_pyromancer' || e.kind === 'soul_leech' || e.kind === 'twin_flame_warlock') {
             const offsets = e.kind === 'twin_flame_warlock' ? (this.level.id === 21 ? [-0.34, -0.14, 0.14, 0.34] : [-0.24, 0, 0.24]) : [-0.15, 0.15];
             for (const off of offsets) {
               const ang = aim + off;
@@ -7043,11 +7415,11 @@ export class ShadowOfAetherEngine {
               duration: 0.28,
               frameCount: 5,
             });
-          } else if (e.kind === 'star_devourer' || e.kind === 'harpy_crossbow' || e.kind === 'obsidian_gargoyle' || e.kind === 'crimson_wing_imp') {
+          } else if (e.kind === 'star_devourer' || e.kind === 'harpy_crossbow' || e.kind === 'obsidian_gargoyle' || e.kind === 'crimson_wing_imp' || e.kind === 'doom_herald') {
             const spread = e.kind === 'crimson_wing_imp' ? [-0.12, 0.12] : e.kind === 'harpy_crossbow' ? [-0.18, 0, 0.18] : [-0.26, 0, 0.26];
             for (const off of spread) {
               const ang = aim + off;
-              const isObs = e.kind === 'obsidian_gargoyle';
+              const isObs = e.kind === 'obsidian_gargoyle' || e.kind === 'doom_herald';
               const isWingImp = e.kind === 'crimson_wing_imp';
               this.projectiles.push({
                 id: this.nextEntityId++,
@@ -7068,14 +7440,14 @@ export class ShadowOfAetherEngine {
               });
             }
             this.spawnMagicFx({
-              kind: 'golden_starburst',
+              kind: e.kind === 'doom_herald' ? 'flame_ring' : 'golden_starburst',
               x: cx,
               y: cy,
               w: 30,
               h: 30,
               facing: e.facing,
               duration: 0.26,
-              frameCount: 4,
+              frameCount: e.kind === 'doom_herald' ? 5 : 4,
             });
           } else if (e.kind === 'starlight_wraith' || e.kind === 'bell_cursed' || e.kind === 'sea_wraith' || e.kind === 'rune_scythe_reaper') {
             const isReaper = e.kind === 'rune_scythe_reaper';
@@ -7309,7 +7681,8 @@ export class ShadowOfAetherEngine {
           e.kind === 'lava_stalker' ||
           e.kind === 'dual_slasher' ||
           e.kind === 'hellfire_hound' ||
-          e.kind === 'flame_whip_knight')
+          e.kind === 'flame_whip_knight' ||
+          e.kind === 'crystal_reaper')
       ) {
         // 85+ IQ Smart Threat Dodge / Platform Vault over incoming Crescent Waves & K-Skill!
         if ((incomingWave || heroAttackThreat) && (e.dodgeCooldown ?? 0) <= 0) {
@@ -7376,22 +7749,24 @@ export class ShadowOfAetherEngine {
               e.attackTimer = 0.36;
               e.vx = e.facing * (isSmartDemon ? 215 : 195);
               this.playDemonSfx('demonAttack', 0.14);
-              if (e.kind === 'flame_whip_knight') {
+              if (e.kind === 'flame_whip_knight' || e.kind === 'crystal_reaper') {
+                const isCry = e.kind === 'crystal_reaper';
                 this.projectiles.push({
                   id: this.nextEntityId++,
                   fromPlayer: false,
-                  kind: 'boss_wave',
-                  projStyle: 'flame_whip',
+                  kind: isCry ? 'crescent_wave' : 'boss_wave',
+                  projStyle: isCry ? 'scythe_wave' : 'flame_whip',
+                  spinSpeed: isCry ? 15 : undefined,
                   x: ecx + e.facing * 6,
                   y: ecy - 4,
                   w: 9,
-                  h: 8,
+                  h: 9,
                   vx: e.facing * (this.level.id === 21 ? 210 : 184),
                   vy: 0,
                   damage: Math.round(30 * (this.level.id === 21 ? 1.38 : 1)),
-                  life: 0.75,
+                  life: isCry ? 1.15 : 0.75,
                   pierce: 1,
-                  tint: '#fb923c',
+                  tint: isCry ? '#c084fc' : '#fb923c',
                   dead: false,
                 });
               }
@@ -7432,7 +7807,10 @@ export class ShadowOfAetherEngine {
             e.kind === 'iron_anchorite' ||
             e.kind === 'obsidian_golem' ||
             e.kind === 'dread_horn_knight' ||
-            e.kind === 'magma_flame_brute';
+            e.kind === 'magma_flame_brute' ||
+            e.kind === 'grave_monarch' ||
+            e.kind === 'ashen_knight' ||
+            e.kind === 'eclipse_beast';
           if (isShieldedGuard) {
             e.facing = distX >= 0 ? 1 : -1;
             e.blockTimer = 0.68;
@@ -7691,29 +8069,76 @@ export class ShadowOfAetherEngine {
             e.kind === 'obsidian_golem' ||
             e.kind === 'crimson_butcher' ||
             e.kind === 'dread_horn_knight' ||
-            e.kind === 'magma_flame_brute') &&
+            e.kind === 'magma_flame_brute' ||
+            e.kind === 'grave_monarch' ||
+            e.kind === 'ashen_knight' ||
+            e.kind === 'eclipse_beast') &&
           e.vy === 0 &&
-          absX < 165 &&
-          absY < 55 &&
+          absX < 175 &&
+          absY < 58 &&
           e.shootCooldown <= 0
         ) {
           e.shootCooldown = this.level.id === 21 ? 1.45 : 2.05;
           e.attackTimer = 0.48;
           e.facing = distX >= 0 ? 1 : -1;
           this.spawnMagicFx({
-            kind: 'flame_ring',
+            kind: e.kind === 'grave_monarch' ? 'void_impact' : 'flame_ring',
             x: ecx,
             y: e.y + e.h - 4,
             w: 44,
             h: 28,
             facing: e.facing,
             duration: 0.34,
-            frameCount: 5,
+            frameCount: e.kind === 'grave_monarch' ? 4 : 5,
           });
-          const isMagmaBrute = e.kind === 'magma_flame_brute';
+          const isMagmaBrute = e.kind === 'magma_flame_brute' || e.kind === 'ashen_knight';
           const isCrystalBeh = e.kind === 'crystal_behemoth';
-          const isDreadKnight = e.kind === 'dread_horn_knight';
-          if (isMagmaBrute) {
+          const isDreadKnight = e.kind === 'dread_horn_knight' || e.kind === 'grave_monarch' || e.kind === 'eclipse_beast';
+          if (e.kind === 'grave_monarch') {
+            const aim = Math.atan2(aimDistY, aimDistX);
+            for (const off of [-0.22, 0, 0.22]) {
+              const ang = aim + off;
+              this.projectiles.push({
+                id: this.nextEntityId++,
+                fromPlayer: false,
+                kind: 'demon_orb',
+                projStyle: off === 0 ? 'violet_fire' : 'bone_shard',
+                x: ecx + e.facing * 4,
+                y: e.y + 4,
+                w: 8,
+                h: 8,
+                vx: Math.cos(ang) * (this.level.id === 21 ? 188 : 162),
+                vy: Math.sin(ang) * (this.level.id === 21 ? 188 : 162),
+                damage: Math.round(29 * (this.level.id === 21 ? 1.38 : 1)),
+                life: 2.1,
+                pierce: 1,
+                tint: off === 0 ? '#c084fc' : '#f5f0dc',
+                dead: false,
+              });
+            }
+          } else if (e.kind === 'eclipse_beast') {
+            const aim = Math.atan2(aimDistY, aimDistX);
+            for (const off of [-0.16, 0.16]) {
+              const ang = aim + off;
+              this.projectiles.push({
+                id: this.nextEntityId++,
+                fromPlayer: false,
+                kind: 'crystal_shard',
+                projStyle: 'crimson_fang',
+                x: ecx + e.facing * 6,
+                y: e.y + 6,
+                w: 8,
+                h: 8,
+                vx: Math.cos(ang) * (this.level.id === 21 ? 202 : 176),
+                vy: Math.sin(ang) * (this.level.id === 21 ? 202 : 176),
+                damage: Math.round(31 * (this.level.id === 21 ? 1.4 : 1)),
+                life: 1.9,
+                pierce: 1,
+                tint: '#f43f5e',
+                dead: false,
+              });
+            }
+          } else if (isMagmaBrute) {
             const aim = Math.atan2(aimDistY - 30, aimDistX);
             this.projectiles.push({
               id: this.nextEntityId++,
@@ -7738,7 +8163,7 @@ export class ShadowOfAetherEngine {
             id: this.nextEntityId++,
             fromPlayer: false,
             kind: 'boss_wave',
-            projStyle: isCrystalBeh ? 'crystal_spike' : isDreadKnight || isMagmaBrute ? 'shockwave_crest' : undefined,
+            projStyle: isCrystalBeh ? 'crystal_spike' : e.kind === 'ashen_knight' ? 'flame_whip' : isDreadKnight || isMagmaBrute ? 'shockwave_crest' : undefined,
             x: e.x + (e.facing === 1 ? e.w : -6),
             y: e.y + e.h - 10,
             w: 8,
@@ -7748,7 +8173,7 @@ export class ShadowOfAetherEngine {
             damage: Math.round(26 * (this.level.id === 21 ? 1.4 : 1)),
             life: 1.4,
             pierce: 1,
-            tint: isCrystalBeh ? '#e879f9' : e.kind === 'rune_breaker' ? '#38bdf8' : e.kind === 'crimson_butcher' || e.kind === 'obsidian_golem' ? '#f43f5e' : '#fb923c',
+            tint: isCrystalBeh ? '#e879f9' : e.kind === 'grave_monarch' ? '#a855f7' : e.kind === 'rune_breaker' ? '#38bdf8' : e.kind === 'crimson_butcher' || e.kind === 'obsidian_golem' || e.kind === 'eclipse_beast' ? '#f43f5e' : '#fb923c',
             dead: false,
           });
         } else if (e.kind === 'astral_templar' && absX < 165 && absY < 50 && e.shootCooldown <= 0) {
@@ -7796,7 +8221,10 @@ export class ShadowOfAetherEngine {
               e.kind === 'iron_anchorite' ||
               e.kind === 'obsidian_golem' ||
               e.kind === 'dread_horn_knight' ||
-              e.kind === 'magma_flame_brute') &&
+              e.kind === 'magma_flame_brute' ||
+              e.kind === 'grave_monarch' ||
+              e.kind === 'ashen_knight' ||
+              e.kind === 'eclipse_beast') &&
             absX < 58 &&
             absY < 24 &&
             e.attackTimer <= 0 &&
@@ -7812,7 +8240,10 @@ export class ShadowOfAetherEngine {
               e.kind === 'phantom_rider' ||
               e.kind === 'frost_wraith' ||
               e.kind === 'iron_anchorite' ||
-              e.kind === 'forest_warden') &&
+              e.kind === 'forest_warden' ||
+              e.kind === 'grave_monarch' ||
+              e.kind === 'ashen_knight' ||
+              e.kind === 'eclipse_beast') &&
             absX < 94 &&
             absX > 28 &&
             absY < 26 &&
@@ -7824,9 +8255,13 @@ export class ShadowOfAetherEngine {
             const waveCol =
               e.kind === 'forest_warden'
                 ? '#34d399'
+                : e.kind === 'grave_monarch'
+                ? '#c084fc'
+                : e.kind === 'eclipse_beast'
+                ? '#f43f5e'
                 : e.kind === 'phantom_rider'
                 ? '#38bdf8'
-                : e.kind === 'iron_anchorite'
+                : e.kind === 'iron_anchorite' || e.kind === 'ashen_knight'
                 ? '#fb923c'
                 : e.kind === 'steel_juggernaut'
                 ? '#93c5fd'
@@ -7910,7 +8345,11 @@ export class ShadowOfAetherEngine {
             e.kind === 'plague_doctor' ||
             e.kind === 'obsidian_golem' ||
             e.kind === 'crimson_pouncer' ||
-            e.kind === 'void_vaulter'
+            e.kind === 'void_vaulter' ||
+            e.kind === 'grave_monarch' ||
+            e.kind === 'crystal_reaper' ||
+            e.kind === 'ashen_knight' ||
+            e.kind === 'eclipse_beast'
           ) {
             const fxKind =
               e.kind === 'void_vaulter' ||
@@ -7925,9 +8364,10 @@ export class ShadowOfAetherEngine {
                   e.kind === 'flame_whip_knight' ||
                   e.kind === 'hellfire_hound' ||
                   e.kind === 'lava_stalker' ||
-                  e.kind === 'obsidian_golem'
+                  e.kind === 'obsidian_golem' ||
+                  e.kind === 'ashen_knight'
                 ? 'flame_ring'
-                : e.kind === 'chaos_mimic' || e.kind === 'spider_queen'
+                : e.kind === 'chaos_mimic' || e.kind === 'spider_queen' || e.kind === 'grave_monarch' || e.kind === 'crystal_reaper'
                 ? 'void_impact'
                 : 'crimson_slash';
             this.spawnMagicFx({
@@ -7955,7 +8395,11 @@ export class ShadowOfAetherEngine {
           e.kind === 'iron_anchorite' ||
           e.kind === 'obsidian_golem' ||
           e.kind === 'dread_horn_knight' ||
-          e.kind === 'magma_flame_brute';
+          e.kind === 'magma_flame_brute' ||
+          e.kind === 'grave_monarch' ||
+          e.kind === 'crystal_reaper' ||
+          e.kind === 'ashen_knight' ||
+          e.kind === 'eclipse_beast';
         e.animState =
           e.hurtTimer > 0
             ? 'hurt'
@@ -8196,7 +8640,10 @@ export class ShadowOfAetherEngine {
         e.kind === 'iron_anchorite' ||
         e.kind === 'obsidian_golem' ||
         e.kind === 'dread_horn_knight' ||
-        e.kind === 'magma_flame_brute') &&
+        e.kind === 'magma_flame_brute' ||
+        e.kind === 'grave_monarch' ||
+        e.kind === 'ashen_knight' ||
+        e.kind === 'eclipse_beast') &&
       (e.blockTimer ?? 0) > 0 &&
       knockDir !== e.facing
     ) {
@@ -8458,12 +8905,13 @@ export class ShadowOfAetherEngine {
       this.score += pts;
       this.spawnBurst(e.x + e.w / 2, e.y + e.h / 2, '#c084fc', 16, 125, true);
 
-      if (sword && sword.healOnKill > 0 && this.player.hp < this.player.maxHp) {
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + sword.healOnKill);
+      const killHealTotal = (sword?.healOnKill ?? 0) + Math.max(0, this.sanctuaryBonuses.lifeOnKill ?? 0);
+      if (killHealTotal > 0 && this.player.hp < this.player.maxHp) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + killHealTotal);
         this.addFloatingText(
           this.player.x + this.player.w / 2 - 4,
           this.player.y - 16,
-          `+${sword.healOnKill} HP`,
+          `+${killHealTotal} HP`,
           '#4ade80',
           'heal'
         );
@@ -8664,6 +9112,97 @@ export class ShadowOfAetherEngine {
         b.defeated = true;
         this.onBossDefeatedCallback?.(b.kind);
         audio.playSfx(isHellPhase ? 'bossHellDefeat' : 'bossDefeat');
+        if (this.pendingTrueBoss) {
+          const nextTrueBoss = this.pendingTrueBoss;
+          this.pendingTrueBoss = null;
+          this.triggerShake(0.75, 8.2);
+          this.score += 2200;
+          const cx = b.x + b.w / 2;
+          const cy = b.y + b.h / 2;
+          this.spawnMagicFx({
+            kind: 'demon_shadow_eruption',
+            x: cx,
+            y: cy,
+            w: 96,
+            h: 96,
+            facing: 1,
+            duration: 0.56,
+            frameCount: 6,
+          });
+          this.spawnMagicFx({
+            kind: 'demon_abyss_slash',
+            x: cx,
+            y: cy,
+            w: 88,
+            h: 72,
+            facing: b.facing,
+            duration: 0.42,
+            frameCount: 5,
+          });
+          this.spawnBurst(cx, cy, '#c084fc', 42, 200, false);
+          this.spawnBurst(cx, cy, '#9333ea', 36, 175, false);
+          this.spawnBurst(cx, cy, '#f43f5e', 26, 150, false);
+          this.addFloatingText(b.x - 10, b.y - 10, 'MALZAR SLAIN!', '#c084fc', 'boss');
+
+          // Reward diamonds + a mid-fight health orb before the true Emperor descends
+          const bonusDrops = 7;
+          for (let d = 0; d < bonusDrops; d++) {
+            this.diamondsDroppedInLevel++;
+            const dCol = this.createCollectible('diamond', cx - 6, cy - 6);
+            dCol.dropped = true;
+            dCol.vx = (d - (bonusDrops - 1) / 2) * 16 + (Math.random() - 0.5) * 10;
+            dCol.vy = -142 - Math.random() * 48;
+            this.collectibles.push(dCol);
+          }
+          const healCol = this.createCollectible('health_orb', cx - 5, cy - 8);
+          healCol.dropped = true;
+          healCol.vx = 0;
+          healCol.vy = -155;
+          this.collectibles.push(healCol);
+
+          // Clear stale hazards & enemy shots, then summon Hell Emperor Azrathor
+          this.arenaHazards = [];
+          this.projectiles = this.projectiles.filter((pr) => pr.fromPlayer);
+
+          const nextBoss = this.createBossFromConfig(nextTrueBoss, true, b.arenaMaxX);
+          nextBoss.y = nextTrueBoss.ty * TILE - 94;
+          nextBoss.immuneTimer = 0.85;
+          nextBoss.state = 'idle';
+          nextBoss.stateTimer = 0.85;
+          this.boss = nextBoss;
+          {
+            const nCx = nextBoss.x + nextBoss.w / 2;
+            const nCy = nextBoss.y + nextBoss.h / 2;
+            this.spawnMagicFx({
+              kind: 'demon_shadow_eruption',
+              x: nCx,
+              y: this.boss.arenaFloorY - 8,
+              w: 108,
+              h: 108,
+              facing: -1,
+              duration: 0.62,
+              frameCount: 6,
+            });
+            this.spawnMagicFx({
+              kind: 'demon_chain_snare',
+              x: nCx,
+              y: nCy,
+              w: 98,
+              h: 80,
+              facing: -1,
+              duration: 0.52,
+              frameCount: 5,
+            });
+            this.spawnBurst(nCx, nCy, '#f43f5e', 44, 210, false);
+            this.spawnBurst(nCx, nCy, '#f97316', 36, 185, false);
+          }
+          audio.playSfx('bossPhase2');
+          audio.playSfx('bossRoar');
+          audio.playMusic('boss_p2');
+          this.showBanner(`Malzar Slain! ${nextTrueBoss.name} Descends!`, 3.6);
+          this.emitHud();
+          return;
+        }
         audio.playSfx('portalSeal');
         this.triggerShake(isSecretBoss ? 0.95 : 0.6, isSecretBoss ? 9.5 : 7.0);
         this.score += b.kind === 'hell_emperor' ? 6000 : b.kind === 'malakor' ? 4500 : isHellPhase ? 2500 : 1500;
@@ -9003,6 +9542,10 @@ export class ShadowOfAetherEngine {
         ? b.phase === 2
           ? 1.24
           : 0.9
+        : b.kind === 'abyssal_vanguard'
+        ? b.phase === 2
+          ? 1.62
+          : 1.26
         : b.kind === 'hell_emperor'
         ? b.phase === 2
           ? 1.85
@@ -9011,10 +9554,12 @@ export class ShadowOfAetherEngine {
         ? 1.52
         : 1;
 
-    if ((b.phase === 2 || b.kind === 'malakor') && Math.random() < 0.5) {
+    if ((b.phase === 2 || b.kind === 'malakor' || b.kind === 'abyssal_vanguard') && Math.random() < 0.5) {
       const bossAuraCol =
         b.kind === 'malakor'
           ? '#fde047'
+          : b.kind === 'abyssal_vanguard'
+          ? '#c084fc'
           : b.kind === 'portal_keeper' || b.kind === 'chimera'
           ? '#c084fc'
           : b.kind === 'yggdrasil'
@@ -9028,7 +9573,7 @@ export class ShadowOfAetherEngine {
         x: b.x + 4 + Math.random() * (b.w - 8),
         y: b.y + b.h - 4,
         primaryColor: bossAuraCol,
-        secondaryColor: b.kind === 'malakor' ? '#fb923c' : '#e879f9',
+        secondaryColor: b.kind === 'malakor' ? '#fb923c' : b.kind === 'abyssal_vanguard' ? '#9333ea' : '#e879f9',
         count: 1,
         speedMin: 10,
         speedMax: 24,
@@ -9189,6 +9734,8 @@ export class ShadowOfAetherEngine {
           this.stepSandstoneGolemAI(b, floorY);
         } else if (b.kind === 'malakor') {
           this.stepMalakorAI(b, floorY);
+        } else if (b.kind === 'abyssal_vanguard') {
+          this.stepAbyssalVanguardAI(b, floorY);
         } else if ((this.level.phase ?? 1) === 2) {
           this.stepHellBossAI(b, floorY);
         } else {
@@ -9375,6 +9922,8 @@ export class ShadowOfAetherEngine {
             ? 30
             : b.kind === 'malakor'
             ? 28
+            : b.kind === 'abyssal_vanguard'
+            ? 48
             : b.kind === 'hell_emperor'
             ? 56
             : (this.level.phase ?? 1) === 2
@@ -9385,6 +9934,8 @@ export class ShadowOfAetherEngine {
             ? 4
             : b.kind === 'malakor'
             ? 6
+            : b.kind === 'abyssal_vanguard'
+            ? 14
             : b.kind === 'hell_emperor'
             ? 16
             : (this.level.phase ?? 1) === 2
@@ -10619,6 +11170,176 @@ export class ShadowOfAetherEngine {
     }
   }
 
+  private stepAbyssalVanguardAI(b: Boss, floorY: number): void {
+    const p = this.player;
+    const midX = (b.arenaMinX + b.arenaMaxX) / 2;
+    const predPx = Math.max(b.arenaMinX + 26, Math.min(b.arenaMaxX - 26, p.x + p.w / 2 + p.vx * 0.25));
+    const predPy = p.y + p.h / 2;
+    b.facing = predPx >= b.x + b.w / 2 ? 1 : -1;
+    const mod = b.phase === 2 ? 5 : 4;
+    const cycle = b.attackCycle % mod;
+    const dmgScale = b.phase === 2 ? 42 : 32;
+
+    if (cycle === 0) {
+      // Violet Aether Flame Pillars erupting beneath Kael & flanking lanes
+      const count = b.phase === 2 ? 5 : 3;
+      for (let i = 0; i < count; i++) {
+        const px =
+          i === 0
+            ? predPx - 12
+            : Math.max(b.arenaMinX + 20, Math.min(b.arenaMaxX - 46, midX + (i - Math.floor(count / 2)) * 54));
+        this.arenaHazards.push({
+          id: this.nextEntityId++,
+          kind: 'violet_pillar',
+          x: px,
+          y: 22,
+          w: 24,
+          h: floorY - 22,
+          vx: 0,
+          vy: 0,
+          damage: dmgScale,
+          timer: 1.35,
+          maxTimer: 1.35,
+          telegraph: 0.4,
+          dir: 1,
+          tint: '#a855f7',
+          dead: false,
+        });
+      }
+      this.addFloatingText(b.x - 10, b.y - 10, 'VIOLET HELLFLAME!', '#c084fc');
+      b.state = 'cast';
+      b.stateTimer = 0.56;
+      audio.playSfx('bossCast');
+    } else if (cycle === 1) {
+      // Dread Claw Rush + Violet Fan Volley
+      b.state = 'charge';
+      b.stateTimer = b.phase === 2 ? 0.44 : 0.52;
+      b.vx = b.facing * (b.phase === 2 ? 325 : 255);
+      audio.playSfx('bossCharge');
+      this.fireBossVolley(b, b.phase === 2 ? 7 : 5);
+    } else if (cycle === 2) {
+      // Abyssal Leap Slam + Falling Violet Meteors
+      b.state = 'slam';
+      b.stateTimer = 0.92;
+      b.vx = b.facing * (b.phase === 2 ? 185 : 145);
+      b.vy = -345;
+      audio.playSfx('bossRoar');
+      const meteorCount = b.phase === 2 ? 5 : 3;
+      const span = b.arenaMaxX - b.arenaMinX - 48;
+      for (let i = 0; i < meteorCount; i++) {
+        const sx =
+          i === 0
+            ? predPx
+            : b.arenaMinX + 24 + (span * i) / Math.max(1, meteorCount - 1);
+        this.arenaHazards.push({
+          id: this.nextEntityId++,
+          kind: 'astral_meteor',
+          x: sx - 8,
+          y: 18,
+          w: 16,
+          h: 16,
+          vx: (i % 2 === 0 ? 1 : -1) * 34,
+          vy: b.phase === 2 ? 305 : 250,
+          damage: dmgScale,
+          timer: 1.65,
+          maxTimer: 1.65,
+          telegraph: 0.24 + i * 0.04,
+          dir: 1,
+          tint: '#c084fc',
+          dead: false,
+        });
+      }
+    } else if (cycle === 3) {
+      // Void Claw Vortex + Abyss Shockring + Homing Violet Crystal Shards
+      this.arenaHazards.push({
+        id: this.nextEntityId++,
+        kind: 'abyss_shockring',
+        x: b.x + b.w / 2 - 22,
+        y: floorY - 18,
+        w: 44,
+        h: 18,
+        vx: 0,
+        vy: 0,
+        damage: dmgScale + 6,
+        timer: 1.5,
+        maxTimer: 1.5,
+        telegraph: 0.34,
+        dir: 1,
+        tint: '#a855f7',
+        dead: false,
+      });
+      b.suctionTimer = b.phase === 2 ? 1.3 : 0.95;
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      const baseAng = Math.atan2(predPy - cy, predPx - cx);
+      const shardCount = b.phase === 2 ? 6 : 4;
+      for (let s = 0; s < shardCount; s++) {
+        const offset = (s - (shardCount - 1) / 2) * 0.22;
+        const ang = baseAng + offset;
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          fromPlayer: false,
+          kind: 'crystal_shard',
+          x: cx - 4,
+          y: cy - 4,
+          w: 8,
+          h: 8,
+          vx: Math.cos(ang) * (b.phase === 2 ? 210 : 180),
+          vy: Math.sin(ang) * (b.phase === 2 ? 210 : 180),
+          damage: dmgScale - 4,
+          life: 2.35,
+          pierce: 1,
+          tint: '#c084fc',
+          dead: false,
+        });
+      }
+      b.state = 'barrage';
+      b.stateTimer = 0.52;
+      audio.playSfx('bossCast');
+    } else {
+      // Phase 2 Enrage: Abyssal Claw Chains + Twin Violet Shockring
+      this.addFloatingText(b.x - 14, b.y - 12, 'DREADLORD OVERDRIVE!', '#c084fc');
+      audio.playSfx('bossRoar');
+      const dir = predPx >= b.x ? 1 : -1;
+      this.arenaHazards.push({
+        id: this.nextEntityId++,
+        kind: 'inferno_chain_snare',
+        x: dir === 1 ? b.arenaMinX + 6 : b.arenaMaxX - 36,
+        y: floorY - 26,
+        w: 30,
+        h: 22,
+        vx: dir * 305,
+        vy: 0,
+        damage: dmgScale,
+        timer: 2.0,
+        maxTimer: 2.0,
+        telegraph: 0.22,
+        dir: dir as 1 | -1,
+        tint: '#a855f7',
+        dead: false,
+      });
+      this.arenaHazards.push({
+        id: this.nextEntityId++,
+        kind: 'abyss_shockring',
+        x: midX - 24,
+        y: floorY - 20,
+        w: 48,
+        h: 20,
+        vx: 0,
+        vy: 0,
+        damage: dmgScale + 8,
+        timer: 1.55,
+        maxTimer: 1.55,
+        telegraph: 0.3,
+        dir: 1,
+        tint: '#c084fc',
+        dead: false,
+      });
+      b.state = 'special';
+      b.stateTimer = 0.54;
+    }
+  }
+
   private spawnCrystalSpikeLanes(b: Boss): void {
     const floorY = b.arenaFloorY;
     const count = b.phase === 2 ? 5 : 3;
@@ -11004,7 +11725,12 @@ export class ShadowOfAetherEngine {
     } else if ((this.level.phase ?? 1) === 2) {
       b.shieldHp = b.maxShieldHp;
       const isSecretEmperor = b.kind === 'hell_emperor';
-      const h1 = this.createEnemy(isSecretEmperor ? 'dread_horn_knight' : 'crimson_wing_imp', Math.max(b.arenaMinX + 28, cx - 62), b.arenaFloorY - 22);
+      const isMiniBoss = b.kind === 'abyssal_vanguard';
+      const h1 = this.createEnemy(
+        isSecretEmperor ? 'dread_horn_knight' : isMiniBoss ? 'shadow_blade_fiend' : 'crimson_wing_imp',
+        Math.max(b.arenaMinX + 28, cx - 62),
+        b.arenaFloorY - 22
+      );
       const h2 = this.createEnemy(
         b.kind === 'hell_emperor' || b.kind === 'malgrath_abyssblade' || b.kind === 'drakthar_hydra' ? 'magma_flame_brute' : 'twin_flame_warlock',
         Math.min(b.arenaMaxX - 42, cx + 62),
@@ -11117,6 +11843,16 @@ export class ShadowOfAetherEngine {
     const b = this.boss;
     if (!b || b.defeated || b.dying) return;
 
+    // Activate boss & reveal HP bar immediately if struck from range before stepping into arena
+    if (!b.active) {
+      b.active = true;
+      audio.playSfx('bossStart');
+      audio.playSfx('bossRoar');
+      audio.playMusic('boss');
+      this.showBanner(`${b.name} — ${b.title}!`, 2.6);
+      this.emitHud();
+    }
+
     // Sovereign Ward Adaptive Immunity for Worlds 6-11 & Secret Boss
     if ((b.immuneTimer ?? 0) > 0) {
       audio.playSfx('shieldPulse');
@@ -11153,6 +11889,7 @@ export class ShadowOfAetherEngine {
     // Phase 2 Hell Bosses: 2x immune (0.5x dmg) to ALL swords up through Mythic; Divine/Demon bypass & deal heavy strikes
     const isPhase2World = (this.level.phase ?? 1) === 2;
     const isSecretEmperor = b.kind === 'hell_emperor';
+    const isMiniBoss = b.kind === 'abyssal_vanguard';
     const isHighBoss = this.level.id >= 5 || isPhase2World;
     let tierArmorMult = 1;
     let resistTag = '';
@@ -11166,17 +11903,27 @@ export class ShadowOfAetherEngine {
         sword.rarity === 'legendary' ||
         sword.rarity === 'mythic'
       ) {
-        tierArmorMult = isSecretEmperor ? 0.36 : 0.5;
-        resistTag = isSecretEmperor ? ' (SECRET WARD)' : ' (2x IMMUNE)';
+        tierArmorMult = isSecretEmperor ? 0.36 : isMiniBoss ? 0.42 : 0.5;
+        resistTag = isSecretEmperor ? ' (SECRET WARD)' : isMiniBoss ? ' (DREAD WARD)' : ' (2x IMMUNE)';
       } else if (sword.rarity === 'immortal') {
-        tierArmorMult = isSecretEmperor ? 0.56 : 0.72;
+        tierArmorMult = isSecretEmperor ? 0.56 : isMiniBoss ? 0.64 : 0.72;
         resistTag = ' (HELL WARD)';
       } else {
         // Divine & Demon ranks slice through Hell Boss defenses (Azrathor still carries supreme armor)
-        tierArmorMult = isSecretEmperor ? (sword.rarity === 'demon' ? 0.92 : 0.82) : sword.rarity === 'demon' ? 1.0 : 0.92;
+        tierArmorMult = isSecretEmperor
+          ? sword.rarity === 'demon'
+            ? 0.92
+            : 0.82
+          : isMiniBoss
+          ? sword.rarity === 'demon'
+            ? 1.0
+            : 0.9
+          : sword.rarity === 'demon'
+          ? 1.0
+          : 0.92;
       }
       if (b.phase === 2) {
-        tierArmorMult *= isSecretEmperor ? 0.82 : 0.9;
+        tierArmorMult *= isSecretEmperor ? 0.82 : isMiniBoss ? 0.86 : 0.9;
       }
     } else if (isHighBoss) {
       if (!sword || sword.rarity === 'common' || sword.rarity === 'uncommon' || sword.rarity === 'rare') {
@@ -11197,9 +11944,10 @@ export class ShadowOfAetherEngine {
       }
     }
 
+    const bossSlayerMult = 1 + Math.max(0, this.sanctuaryBonuses.bossDamagePct ?? 0) / 100;
     const baseDmg = Math.max(
       1,
-      Math.round(boostedAmount * raceOffenseTotalMult * critMult * elemMult * executeMult * staggerMult)
+      Math.round(boostedAmount * raceOffenseTotalMult * critMult * elemMult * executeMult * staggerMult * bossSlayerMult)
     );
     const maxSingleHitCap = isPhase2World
       ? Math.max(90, Math.round(b.maxHp * (isSecretEmperor ? 0.042 : 0.085)))
@@ -12117,8 +12865,10 @@ export class ShadowOfAetherEngine {
       if (this.rectsOverlap(p.x - 3, p.y - 3, p.w + 6, p.h + 6, c.x, c.y, c.w, c.h)) {
         c.collected = true;
         if (c.kind === 'diamond') {
-          this.diamondsInLevel++;
-          this.score += 120;
+          const bonusChance = Math.max(0, this.sanctuaryBonuses.diamondBonusChancePct ?? 0) / 100;
+          const gainAmount = bonusChance > 0 && Math.random() < bonusChance ? 2 : 1;
+          this.diamondsInLevel += gainAmount;
+          this.score += 120 * gainAmount;
           audio.playSfx('diamond');
           this.spawnMagicFx({
             kind: 'cyan_rune_burst',
@@ -12144,8 +12894,14 @@ export class ShadowOfAetherEngine {
           this.spawnBurst(c.x + 6, c.y + 6, isHellPick ? '#fb923c' : '#a5f3fc', 14, 115, !isHellPick);
           this.spawnBurst(c.x + 6, c.y + 6, isHellPick ? '#f43f5e' : '#6366f1', 8, 95, !isHellPick);
           this.spawnBurst(c.x + 6, c.y + 6, isHellPick ? '#fde047' : '#ffffff', 8, 85, !isHellPick);
-          this.addFloatingText(c.x - 2, c.y - 7, '+1 ◆', '#a5f3fc', 'diamond');
-          this.onDiamondCollectedCallback?.(1);
+          this.addFloatingText(
+            c.x - 2,
+            c.y - 7,
+            gainAmount > 1 ? `+${gainAmount} ◆ BONUS!` : '+1 ◆',
+            gainAmount > 1 ? '#fde047' : '#a5f3fc',
+            'diamond'
+          );
+          this.onDiamondCollectedCallback?.(gainAmount);
         } else if (c.kind === 'aether_shard') {
           this.shardsCollected++;
           this.score += 100;
@@ -18377,17 +19133,17 @@ export class ShadowOfAetherEngine {
         ctx.save();
         ctx.globalCompositeOperation = isHellPhase ? 'source-over' : 'lighter';
         const auraColor =
-          e.kind === 'crystal_behemoth' || e.kind === 'bombardier' || e.kind === 'barrel_grenadier' || e.kind === 'lava_stalker' || e.kind === 'obsidian_golem' || e.kind === 'hellfire_hound' || e.kind === 'magma_flame_brute' || e.kind === 'flame_whip_knight'
+          e.kind === 'crystal_behemoth' || e.kind === 'bombardier' || e.kind === 'barrel_grenadier' || e.kind === 'lava_stalker' || e.kind === 'obsidian_golem' || e.kind === 'hellfire_hound' || e.kind === 'magma_flame_brute' || e.kind === 'flame_whip_knight' || e.kind === 'ashen_knight'
             ? 'rgba(249, 115, 22, 0.24)'
             : e.kind === 'venom_reptile_brute' || e.kind === 'swamp_horror' || e.kind === 'thorn_weaver' || e.kind === 'forest_warden'
             ? 'rgba(52, 211, 153, 0.2)'
             : e.kind === 'sun_pyromancer' || e.kind === 'astral_templar' || e.kind === 'starlight_wraith' || e.kind === 'gold_gorgon' || e.kind === 'scarab_swarm' || e.kind === 'sand_reaver' || e.kind === 'automaton'
             ? 'rgba(251, 191, 36, 0.22)'
-            : e.kind === 'soul_censer_wraith' || e.kind === 'razor_moth' || e.kind === 'steel_juggernaut' || e.kind === 'frost_wraith' || e.kind === 'thunder_fiend' || e.kind === 'phantom_rider' || e.kind === 'rune_breaker' || e.kind === 'frostfang_beast' || e.kind === 'pirate_cannoneer' || e.kind === 'harpy_crossbow' || e.kind === 'sea_wraith' || e.kind === 'iron_anchorite' || e.kind === 'abyssal_tendril_horror' || e.kind === 'void_vaulter'
+            : e.kind === 'soul_censer_wraith' || e.kind === 'razor_moth' || e.kind === 'steel_juggernaut' || e.kind === 'frost_wraith' || e.kind === 'thunder_fiend' || e.kind === 'phantom_rider' || e.kind === 'rune_breaker' || e.kind === 'frostfang_beast' || e.kind === 'pirate_cannoneer' || e.kind === 'harpy_crossbow' || e.kind === 'sea_wraith' || e.kind === 'iron_anchorite' || e.kind === 'abyssal_tendril_horror' || e.kind === 'void_vaulter' || e.kind === 'dread_leviathan'
             ? 'rgba(56, 189, 248, 0.24)'
             : e.kind === 'aether_drainer' || e.kind === 'plague_rat' || e.kind === 'plague_doctor' || e.kind === 'toxic_spitter' || e.kind === 'spore_eye'
             ? 'rgba(163, 230, 53, 0.2)'
-            : e.kind === 'crimson_wing_imp' || e.kind === 'blood_raven' || e.kind === 'crimson_butcher' || e.kind === 'dual_slasher' || e.kind === 'dark_tracker' || e.kind === 'crimson_pouncer' || e.kind === 'obsidian_gargoyle' || e.kind === 'dread_horn_knight'
+            : e.kind === 'crimson_wing_imp' || e.kind === 'blood_raven' || e.kind === 'crimson_butcher' || e.kind === 'dual_slasher' || e.kind === 'dark_tracker' || e.kind === 'crimson_pouncer' || e.kind === 'obsidian_gargoyle' || e.kind === 'dread_horn_knight' || e.kind === 'doom_herald' || e.kind === 'eclipse_beast'
             ? 'rgba(244, 63, 94, 0.26)'
             : 'rgba(168, 85, 247, 0.24)';
         ctx.fillStyle = auraColor;
@@ -18413,7 +19169,17 @@ export class ShadowOfAetherEngine {
 
       ctx.save();
       if (e.animState !== 'death') {
-        renderGroundShadow25D(ctx, cx, e.y + e.h + 0.4, Math.max(6, e.w * 0.56));
+        const eGroundY = this.raycastGroundY(cx, e.y + e.h - 1, 96);
+        const eAlt = Math.max(0, eGroundY - (e.y + e.h));
+        const eShadowScale = 1 / (1 + eAlt * 0.018);
+        renderGroundShadow25D(
+          ctx,
+          cx,
+          eGroundY + 0.4,
+          Math.max(5, e.w * 0.56 * eShadowScale),
+          1.8 * eShadowScale,
+          Math.max(0.16, 0.52 * eShadowScale)
+        );
       }
       if (e.kind === 'shadow_blade_fiend' && e.specialState === 'telegraph' && Math.floor(this.worldTime * 24) % 2 === 0) {
         ctx.globalAlpha = 0.45;
@@ -18517,7 +19283,13 @@ export class ShadowOfAetherEngine {
 
       if (e.shieldHp > 0 && e.animState !== 'death') {
         const sc =
-          e.kind === 'astral_templar' || e.kind === 'gold_gorgon'
+          e.kind === 'dread_leviathan'
+            ? '#22d3ee'
+            : e.kind === 'grave_monarch' || e.kind === 'crystal_reaper' || e.kind === 'nightmare_weaver'
+            ? '#c084fc'
+            : e.kind === 'doom_herald' || e.kind === 'eclipse_beast'
+            ? '#f43f5e'
+            : e.kind === 'astral_templar' || e.kind === 'gold_gorgon'
             ? '#fde047'
             : e.kind === 'crystal_behemoth' || e.kind === 'iron_anchorite' || e.kind === 'obsidian_golem' || isHellBar
             ? '#fb923c'
@@ -18646,6 +19418,7 @@ export class ShadowOfAetherEngine {
       b.kind === 'hellforge_titan' ||
       b.kind === 'malgrath_abyssblade' ||
       b.kind === 'drakthar_hydra' ||
+      b.kind === 'abyssal_vanguard' ||
       b.kind === 'hell_emperor';
     const shakeX = b.dying ? (Math.random() - 0.5) * 4.5 : 0;
     const shakeY = b.dying ? (Math.random() - 0.5) * 4.5 : 0;
@@ -18816,10 +19589,12 @@ export class ShadowOfAetherEngine {
           ? '#e879f9'
           : b.kind === 'plague_leviathan'
           ? '#a3e635'
+          : b.kind === 'abyssal_vanguard'
+          ? '#c084fc'
           : b.kind === 'dread_captain' || isHell
           ? '#fb923c'
           : '#67e8f9';
-      const rimHex = (b.immuneTimer ?? 0) > 0 ? '#fde047' : isHell ? '#f43f5e' : '#ffffff';
+      const rimHex = (b.immuneTimer ?? 0) > 0 ? '#fde047' : b.kind === 'abyssal_vanguard' ? '#9333ea' : isHell ? '#f43f5e' : '#ffffff';
       renderShieldDome25D(ctx, cx, cy, isTitan ? 25 : 22, this.worldTime, shieldHex, rimHex, isHell);
     }
 
@@ -18927,6 +19702,7 @@ export class ShadowOfAetherEngine {
       x: footX - r.facing * (i * 2.5 + 2),
       y: r.y + 5 + Math.sin(this.worldTime * 8 + i) * 1.2,
     }));
+    const rivalGroundY = this.raycastGroundY(footX, footY - 1, 120);
     renderHero25DBackPass(
       ctx,
       footX,
@@ -18939,7 +19715,8 @@ export class ShadowOfAetherEngine {
       flareCol,
       accentCol,
       isDemonSword,
-      rivalRace
+      rivalRace,
+      rivalGroundY
     );
 
     const attacking = r.slashTimer > 0 || r.castTimer > 0 || r.slashAnimTimer > 0;
@@ -18982,6 +19759,7 @@ export class ShadowOfAetherEngine {
       hybridOverdriveActive: r.balanceAuraTimer > 0,
       shadowDomainActive: r.shadowDomainTimer > 0,
       rageRatio: rivalRace === 'demon' && r.maxHp > 0 ? Math.max(0, Math.min(1, 1 - r.hp / r.maxHp)) : 0,
+      poseKey: 'rival',
     });
 
     renderHero25DFrontRim(ctx, footX, footY, r.facing, 1, 1, accentCol, isDemonSword, rivalRace);
@@ -19082,6 +19860,7 @@ export class ShadowOfAetherEngine {
     const footX = p.x + p.w / 2;
     const footY = p.y + p.h;
     const rageRatio = this.selectedRace === 'demon' && p.maxHp > 0 ? Math.max(0, Math.min(1, 1 - p.hp / p.maxHp)) : 0;
+    const groundShadowY = this.raycastGroundY(footX, footY - 1, 120);
     renderHero25DBackPass(
       ctx,
       footX,
@@ -19094,7 +19873,8 @@ export class ShadowOfAetherEngine {
       flareCol,
       accentCol,
       noWhiteHero,
-      this.selectedRace
+      this.selectedRace,
+      groundShadowY
     );
 
     const attacking = p.swordSlashTimer > 0 || p.swordCastTimer > 0 || p.castAnimTimer > 0;
@@ -19141,6 +19921,7 @@ export class ShadowOfAetherEngine {
       hybridOverdriveActive: p.balanceAuraTimer > 0,
       shadowDomainActive: p.shadowDomainTimer > 0,
       rageRatio,
+      poseKey: 'hero',
     });
 
     renderHero25DFrontRim(ctx, footX, footY, p.facing, this.squashX, this.squashY, accentCol, noWhiteHero, this.selectedRace);

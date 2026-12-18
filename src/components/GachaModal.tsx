@@ -223,6 +223,9 @@ function getGachaUiCopy(lang: LanguageCode, t?: TranslationBundle) {
       equipped: 'Jihozlangan',
       equip: 'Jihozlash (Equip)',
       cont: 'Davom etish',
+      tierCompleteTag: 'OLINGAN',
+      tierCompleteBtn: (name: string) => `${name} — Barcha qilichlar olingan`,
+      tierCompleteAlert: (name: string) => `${name} darajasidagi barcha qilichlar allaqachon tushgan! Qayta tushmaydi.`,
     };
   }
   if (lang === 'ru') {
@@ -267,6 +270,9 @@ function getGachaUiCopy(lang: LanguageCode, t?: TranslationBundle) {
       equipped: 'Экипирован',
       equip: 'Экипировать',
       cont: 'Продолжить',
+      tierCompleteTag: 'СОБРАНО',
+      tierCompleteBtn: (name: string) => `${name} — Все клинки получены`,
+      tierCompleteAlert: (name: string) => `Все клинки из ${name} уже получены! Дубликаты отключены.`,
     };
   }
   if (lang === 'tr') {
@@ -311,6 +317,9 @@ function getGachaUiCopy(lang: LanguageCode, t?: TranslationBundle) {
       equipped: 'Kuşanıldı',
       equip: 'Kuşan (Equip)',
       cont: 'Devam Et',
+      tierCompleteTag: 'TAMAMLANDI',
+      tierCompleteBtn: (name: string) => `${name} — Tüm Kılıçlar Alındı`,
+      tierCompleteAlert: (name: string) => `${name} kademesindeki tüm kılıçlar zaten alındı! Tekrar düşmez.`,
     };
   }
   return {
@@ -342,6 +351,9 @@ function getGachaUiCopy(lang: LanguageCode, t?: TranslationBundle) {
     clickPreview: 'Click a blade to preview',
     lockedBtn: (name: string, time: string) => `${name} Locked · ${time}`,
     spinBtn: (name: string) => `Summon ${name}`,
+    tierCompleteTag: 'COMPLETE',
+    tierCompleteBtn: (name: string) => `${name} — All Swords Owned`,
+    tierCompleteAlert: (name: string) => `Every sword in ${name} has already dropped! Duplicates are disabled.`,
     lockedAlert: (name: string, time: string) => `${name} is currently locked! Opens in ${time}`,
     noDiamonds: "You don't have enough diamonds!",
     wonLine: (name: string) => `Summoned: ${name}!`,
@@ -726,6 +738,14 @@ export function GachaModal({
       return;
     }
 
+    const tierPool = getSwordsByRarity(banner.id);
+    const remainingInTier = tierPool.filter((s) => !ownedSwords.includes(s.id));
+    if (remainingInTier.length === 0) {
+      audio.playSfx('uiClose');
+      setErrorBanner(ui.tierCompleteAlert(banner.gachaName));
+      return;
+    }
+
     if (!isInfiniteDiamonds && diamonds < banner.cost) {
       audio.playSfx('uiClose');
       setErrorBanner(ui.noDiamonds);
@@ -740,8 +760,6 @@ export function GachaModal({
       setErrorBanner(res.error ?? ui.noDiamonds);
       return;
     }
-
-    const tierPool = getSwordsByRarity(banner.id);
     const reel: SwordDef[] = [];
     for (let i = 0; i < REEL_LENGTH; i++) {
       if (i === WIN_INDEX) {
@@ -765,6 +783,7 @@ export function GachaModal({
 
   const pool = getSwordsByRarity(selectedBanner.id);
   const ownedInTier = pool.filter((s) => ownedSwords.includes(s.id)).length;
+  const isTierComplete = ownedInTier >= pool.length;
   const spotlightSword = pool.find((s) => s.id === previewSwordId) ?? pool[0];
   const spotlightAbility = spotlightSword ? getLocalizedSwordAbility(spotlightSword, lang) : null;
   const canAffordSelected = isInfiniteDiamonds || diamonds >= selectedBanner.cost;
@@ -1289,6 +1308,11 @@ export function GachaModal({
                           <span className="text-[10px] text-slate-300 tabular-nums font-semibold">
                             {tierOwned}/{tierPool.length}
                           </span>
+                          {tierOwned >= tierPool.length && (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold border bg-emerald-500/20 border-emerald-400/60 text-emerald-200">
+                              {ui.tierCompleteTag}
+                            </span>
+                          )}
                           {bannerWin.isTimed && (
                             <span
                               className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[9px] font-extrabold tabular-nums border ${
@@ -1782,17 +1806,24 @@ export function GachaModal({
             {/* Primary Summon CTA */}
             <button
               type="button"
-              disabled={Boolean(spinSession) || !canSpinSelectedWindow}
+              disabled={Boolean(spinSession) || !canSpinSelectedWindow || isTierComplete}
               onClick={() => handleSpin(selectedBanner)}
               className={`aaa-btn-forged relative w-full py-3.5 px-5 rounded-xl font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 border cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed whitespace-nowrap ${
-                !canSpinSelectedWindow
+                isTierComplete
+                  ? 'bg-emerald-950/85 text-emerald-100 border-emerald-400/55'
+                  : !canSpinSelectedWindow
                   ? 'bg-slate-900/95 text-slate-300 border-slate-600'
                   : canAffordSelected
                   ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 hover:brightness-105 text-slate-950 border-amber-200 shadow-[0_8px_28px_rgba(251,191,36,0.42)]'
                   : 'bg-rose-950/85 hover:bg-rose-900/90 text-rose-100 border-rose-400/60'
               }`}
             >
-              {!canSpinSelectedWindow ? (
+              {isTierComplete ? (
+                <>
+                  <Crown className="w-4 h-4 text-emerald-300" />
+                  <span>{ui.tierCompleteBtn(selectedBanner.gachaName)}</span>
+                </>
+              ) : !canSpinSelectedWindow ? (
                 <>
                   <Lock className="w-4 h-4 text-amber-300" />
                   <span>{ui.lockedBtn(selectedBanner.gachaName, formatCountdownMs(selectedWindow.remainingMs))}</span>
